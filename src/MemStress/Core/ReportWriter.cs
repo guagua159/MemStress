@@ -33,6 +33,15 @@ public static class ReportWriter
         public required bool Completed { get; init; }
         public required string StopReason { get; init; }
 
+        /// <summary>run.log 路径。空串表示本次没有过程日志（命令行自检不写它）。</summary>
+        public string RunLogPath { get; init; } = "";
+        /// <summary>run.log 写入失败的原因。非空即在报告里提示「需查看运行日志」。</summary>
+        public string RunLogError { get; init; } = "";
+        /// <summary>结构化日志（CSV/JSONL）写入失败的原因。非空同样要提示。</summary>
+        public string LogWriteError { get; init; } = "";
+        /// <summary>软件侧失败记录（启动失败、交叉验证异常等）。空表示没有。</summary>
+        public List<string> SoftwareFailures { get; init; } = new();
+
         public string Verdict
         {
             get
@@ -153,6 +162,34 @@ public static class ReportWriter
         }
 
         sb.AppendLine();
+        // 异常诊断只在「软件自身出问题」时出现。内存校验报错不算——那是被测对象的
+        // 问题，正是这个工具要测出来的东西，不该和「工具自己没记全」混为一谈。
+        // 没有异常时整节省略，不留空标题。
+        bool hasDiagnosis = d.RunLogError.Length > 0 || d.LogWriteError.Length > 0 || d.SoftwareFailures.Count > 0;
+        if (hasDiagnosis)
+        {
+            sb.AppendLine("## 异常诊断");
+            sb.AppendLine();
+            sb.AppendLine("本次运行中，工具自身出现了下列问题。**这不影响已记录的测试数据，但过程记录可能不完整。**");
+            sb.AppendLine();
+            if (d.LogWriteError.Length > 0)
+                sb.AppendLine($"- 结构化日志（errors.csv / errors.jsonl）写入失败：{d.LogWriteError}");
+            if (d.RunLogError.Length > 0)
+                sb.AppendLine($"- 过程日志写入失败：{d.RunLogError}");
+            foreach (var f in d.SoftwareFailures)
+                sb.AppendLine($"- {f}");
+            if (d.RunLogPath.Length > 0)
+            {
+                sb.AppendLine();
+                // 只有 run.log 确实写成功过，「去看它」才是个有效建议。
+                // 写失败时它可能根本不存在，还叫用户去看等于把一个死胡同当成解决方案。
+                sb.AppendLine(d.RunLogError.Length > 0
+                    ? $"运行日志 `{d.RunLogPath}` 未能写入，无法提供过程记录。"
+                    : $"需查看运行日志：`{d.RunLogPath}`");
+            }
+            sb.AppendLine();
+        }
+
         sb.AppendLine("## 判定依据与局限");
         sb.AppendLine("- 通过不等于内存绝对可靠：单一工具、单一负载类型无法覆盖所有失效模式，业界做法是用不同类型负载的第二个工具交叉验证（本项目内置 y-cruncher 交叉验证阶段，默认关闭）。");
         sb.AppendLine("- 出现任一内存错误或 WHEA 事件即判不通过；错误集中在同一块、同一模式时，优先怀疑该地址区间或时序参数。");

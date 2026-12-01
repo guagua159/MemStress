@@ -49,6 +49,12 @@ public partial class MainWindow : Window
     /// 用户可能在跑测试期间改了输入框，那样写出的「达到上限 N」会与引擎实际用的 N 不一致。</summary>
     private int _startedStopOnErrors;
 
+    /// <summary>
+    /// 软件侧失败记录（启动失败、交叉验证异常等）。只用于报告里的「异常诊断」段，
+    /// 与内存错误严格分开：内存报错是被测对象的问题，不该被当成工具故障。
+    /// </summary>
+    private readonly List<string> _softwareFailures = new();
+
     public MainWindow()
     {
         InitializeComponent();
@@ -94,6 +100,12 @@ public partial class MainWindow : Window
     private async void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (_running) return;
+        // 先开日志再解析参数：BuildOptions() 里解析时长/阈值时会写 AppendLog，
+        // 而 AppendLog 现在写的是 _log。若仍按原顺序（先 BuildOptions 后 new LogWriter），
+        // 那些「输入无效，回退到 X」的提示会落进**上一轮**的 run.log，
+        // 本轮日志里看不到导致结果不同的真正原因。上一轮的 LogWriter 此时已经
+        // 在 StopInternal 的释放任务里 Dispose，但 _log 字段还指着它，故这里直接覆盖。
+        _log = new LogWriter(AppPaths.LogsRoot, "gui");
         var opt = BuildOptions();
         _errors.Clear();
         _pendingErrors.Clear();  // 上一轮可能还有没来得及上屏的错误，不清会串到这一轮的界面
@@ -103,9 +115,9 @@ public partial class MainWindow : Window
         _stopReason = opt.Passes > 0 ? $"{opt.Passes} 轮完成" : $"{SecondsToHoursText(opt.DurationSeconds)} 小时到";
         _completedNaturally = false;
         _startedStopOnErrors = opt.StopOnErrors;
+        _softwareFailures.Clear();   // 上一轮的失败不能串到这一轮的报告里
 
         _systemInfo ??= SystemInfo.Collect();
-        _log = new LogWriter(AppPaths.LogsRoot, "gui");
         var header = _systemInfo.DeepClone().AsObject();
         header["options"] = opt.Describe();
         header["mode"] = "gui";
@@ -133,7 +145,15 @@ public partial class MainWindow : Window
             _log?.WriteError(err);
             _pendingErrors.Enqueue(err);
         };
-        _engine.StatusChanged += s => Dispatcher.Invoke(() => { StatusText.Text = s; AppendLog($"[状态] {s}"); });
+        _engine.StatusChanged += s => Dispatcher.Invoke(() =>
+        {
+            StatusText.Text = s;
+            // 内存分配进度只在状态栏显示，不落 run.log：它是每 64 MiB 一条的瞬时反馈，
+            // 一条 4 GiB 的分配就是 66 行噪声，会把真正有价值的事件（开始/停止/报告）
+            // 淹掉。日志里只保留「正在分配 …」的起始行与「分配完成」的结论行。
+            if (!s.StartsWith("已分配 ", StringComparison.Ordinal) && !s.StartsWith("正在分配 ", StringComparison.Ordinal))
+                AppendLog($"[状态] {s}");
+        });
 
         StartButton.IsEnabled = false;
         StopButton.IsEnabled = true;
@@ -168,6 +188,7 @@ public partial class MainWindow : Window
             RestartElevatedButton.IsEnabled = true;
             StatusText.Text = "启动失败：" + ex.Message;
             AppendLog($"[错误] 启动失败：{ex.Message}");
+            _softwareFailures.Add($"启动失败：{ex.Message}");
             MessageBox.Show(this, $"分配失败：{ex.Message}\n\n常见原因：内存占用率过高、页面文件不足、或系统已无连续内存。\n可调低「内存占用」或关闭大页后重试。",
                 "MemStress", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -247,7 +268,8 @@ public partial class MainWindow : Window
             {
                 _stopReason = $"错误数达到上限 {_startedStopOnErrors}，自动停止";
                 _completedNaturally = false;
-                AppendLog($"[停止] {_stopReason}");
+                // 不在这里 AppendLog：紧接着的 StopInternal 会统一写一行
+                // 「[停止] 原因，累计 N GiB，错误 M」——那里已含原因，再写一次会重复。
             }
             else
             {

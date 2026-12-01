@@ -112,7 +112,16 @@ public static partial class SelfTest
         };
 
         string reportPath = GetString(args, "--report", Path.Combine(log.SessionDir, "report.md"));
-        File.WriteAllText(reportPath, ReportWriter.BuildMarkdown(report));
+        // 写报告失败不能把进程带走：磁盘满、安装目录只读、会话目录没建出来，
+        // 这时压测数据其实全都拿到了，直接崩会让已跑完的测试白费，
+        // 也看不到「到底哪些断言过了」。改为记下失败原因，最后按 FAIL 退出。
+        bool reportWritten = true;
+        try { File.WriteAllText(reportPath, ReportWriter.BuildMarkdown(report)); }
+        catch (Exception ex)
+        {
+            reportWritten = false;
+            Console.WriteLine($"[selftest] 报告写入失败：{ex.Message}（路径 {reportPath}）");
+        }
 
         Console.WriteLine($"[selftest] 完成: {snap.BytesDone / Metrics.BytesPerGiB:F2} GiB 读写, {snap.GigaBytesPerSecond:F2} GiB/s, 错误 {errors.Count}, WHEA {wheaCount}");
         if (stoppedByLimit) Console.WriteLine($"[selftest] {stopReason}");
@@ -134,6 +143,8 @@ public static partial class SelfTest
             if (!ok) Console.WriteLine("[selftest] 失败：注入的错误没有完整落盘");
         }
         if (snap.BytesDone <= 0) { Console.WriteLine("[selftest] 失败：没有产生任何读写量"); ok = false; }
+        // 报告写不出来也算失败：报告是给用户看的唯一交付物，缺了它测试数据拿不到人手里。
+        if (!reportWritten) { Console.WriteLine("[selftest] 失败：报告没有写入"); ok = false; }
         Console.WriteLine(ok ? "[selftest] PASS" : "[selftest] FAIL");
         return ok ? 0 : 2;
     }

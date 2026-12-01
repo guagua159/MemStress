@@ -191,6 +191,10 @@ public static partial class SelfTest
     /// <summary>边读边数，避免与仍打开的写入句柄抢文件。</summary>
     private static int CountLines(string path, string? contains = null)
     {
+        // 文件不存在返回 0 而不是抛异常：日志目录不可写时 LogWriter 会降级为
+        // StreamWriter.Null，此时文件根本没被创建。让这里抛会把进程带走，
+        // 而调用方本来就有「行数为 0 → 判定失败」的语义，返回 0 正好落到那条路径上。
+        if (!File.Exists(path)) return 0;
         int n = 0;
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(fs);

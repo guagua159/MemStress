@@ -250,20 +250,9 @@
         </DockPanel>
       </TabItem>
 
-      <!-- ========== 运行日志页 ========== -->
-      <TabItem Header="运行日志">
-        <DockPanel Margin="4">
-          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
-            <Button Content="清空" Click="ClearLogButton_Click" Padding="10,2" />
-            <Button Content="打开日志目录" Click="OpenLogButton_Click" Padding="10,2" />
-            <TextBlock Text="日志按行写入 errors.csv / errors.jsonl，每条写完立即落盘，断电不丢。" Style="{StaticResource MetricLabel}"
-                       VerticalAlignment="Center" Margin="12,0,0,0" />
-          </StackPanel>
-          <TextBox x:Name="LogBox" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
-                   HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12"
-                   Background="#1E1E1E" Foreground="#D4D4D4" BorderThickness="0" Padding="8" />
-        </DockPanel>
-      </TabItem>
+      <!-- 运行日志不再是前景页面：过程记录写入会话目录的 run.log。
+           日志对开发者有用、对使用者价值低，占一个主 Tab 反而让用户以为那是要看的东西。
+           软件自身出问题时由报告页提示「需查看运行日志」并给路径。 -->
 
       <!-- ========== y-cruncher 页 ========== -->
       <!-- y-cruncher 原生没有 GUI，只有一个控制台窗口。这一页是给它写的前端：

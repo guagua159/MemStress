@@ -14,6 +14,7 @@ public sealed class LogWriter : IDisposable
     private readonly string _dir;
     private readonly TextWriter _csv;
     private readonly TextWriter _jsonl;
+    private readonly TextWriter _runLog;
     private readonly object _lock = new();
     private bool _disposed;
 
@@ -28,6 +29,20 @@ public sealed class LogWriter : IDisposable
     public string JsonlPath { get; }
     public string MetaPath { get; }
 
+    /// <summary>
+    /// 会话级纯文本过程日志（原界面「运行日志」面板的内容）。
+    /// 结构化错误走 CSV/JSONL，这里只记「什么时候做了什么」——启动、分配、停止、
+    /// 交叉验证、参数回退。它是事后解释「这次为什么是这个结果」的唯一凭据，
+    /// 所以必须落盘，不能只活在界面控件里。
+    /// </summary>
+    public string RunLogPath { get; }
+
+    /// <summary>run.log 写入失败过。界面据此在报告里提示「需查看运行日志」。</summary>
+    public bool RunLogFailed { get; private set; }
+
+    /// <summary>run.log 首次写入失败的原因。</summary>
+    public string? LastRunLogError { get; private set; }
+
     public LogWriter(string? rootDir = null, string? tag = null)
     {
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
@@ -37,12 +52,17 @@ public sealed class LogWriter : IDisposable
         CsvPath = Path.Combine(SessionDir, "errors.csv");
         JsonlPath = Path.Combine(SessionDir, "errors.jsonl");
         MetaPath = Path.Combine(SessionDir, "session.json");
+        RunLogPath = Path.Combine(SessionDir, "run.log");
 
         try
         {
             Directory.CreateDirectory(SessionDir);
             _csv = new StreamWriter(new FileStream(CsvPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(true)) { AutoFlush = true };
             _jsonl = new StreamWriter(new FileStream(JsonlPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
+            // run.log 用 FileShare.Read：用户可以在测试进行中用记事本/VS Code 打开跟读，
+            // 不共享会因句柄被占导致打不开。AutoFlush 与另两个文件一致——
+            // 压测会把机器压到蓝屏，缓冲区里的过程记录等于没记。
+            _runLog = new StreamWriter(new FileStream(RunLogPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
             // BOM 让 Excel 正确识别 UTF-8 中文
             _csv.Write("timestamp,thread,pass,pattern,block,offset,address,expected,actual,width_bytes\n");
             _csv.Flush();
@@ -53,8 +73,36 @@ public sealed class LogWriter : IDisposable
             // 降级为「无日志继续跑」，WriteFailed 让界面去显示提示。
             _csv = StreamWriter.Null;
             _jsonl = StreamWriter.Null;
+            _runLog = StreamWriter.Null;
             WriteFailed = true;
             LastWriteError = ex.Message;
+            // 整个会话目录都建不出来时 run.log 当然也没写成功。不置这个标志的话，
+            // 报告会写「需查看运行日志：<路径>」，而那个文件根本不存在——
+            // 等于让用户去找一个不存在的东西。
+            RunLogFailed = true;
+            LastRunLogError = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// 追加一行过程日志。格式与界面原先显示的一致（调用方传 "HH:mm:ss 内容" 或裸内容，
+    /// 这里不补时间戳——补了会让已经带时间的内容出现两个时间）。
+    /// </summary>
+    public void WriteRunLog(string line)
+    {
+        if (_disposed) return;
+        lock (_lock)
+        {
+            try
+            {
+                _runLog.WriteLine(line);
+                _runLog.Flush();
+            }
+            catch (Exception ex)
+            {
+                RunLogFailed = true;
+                LastRunLogError ??= ex.Message;
+            }
         }
     }
 
@@ -151,7 +199,7 @@ public sealed class LogWriter : IDisposable
     /// <summary>立刻把缓冲刷到磁盘（自检要在仍持有句柄时核对行数）。</summary>
     public void Flush()
     {
-        lock (_lock) { _csv.Flush(); _jsonl.Flush(); }
+        lock (_lock) { _csv.Flush(); _jsonl.Flush(); _runLog.Flush(); }
     }
 
     public void Dispose()
@@ -162,6 +210,7 @@ public sealed class LogWriter : IDisposable
         {
             _csv.Flush(); _csv.Dispose();
             _jsonl.Flush(); _jsonl.Dispose();
+            try { _runLog.Flush(); _runLog.Dispose(); } catch { /* 已无内容可写 */ }
         }
     }
 }

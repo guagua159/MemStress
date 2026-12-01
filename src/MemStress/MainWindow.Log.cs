@@ -12,13 +12,22 @@ namespace MemStress;
 
 public partial class MainWindow
 {
+    /// <summary>
+    /// 记一行过程日志。只写文件，不再上屏——「运行日志」面板已移除。
+    ///
+    /// 为什么撤掉面板：日志对开发者有用、对使用者价值低，而它占着一个主 Tab，
+    /// 让用户以为那是要看的东西。真正要看的是报告。过程记录改写到会话目录的
+    /// run.log，软件自身出问题时由报告页给一句「需查看运行日志」并附路径。
+    ///
+    /// 位置选择（侦察结论）：run.log 挂在 LogWriter 上，而不是主窗口自己开 StreamWriter。
+    /// 理由：LogWriter 已经持有会话目录、已经用 WriteFailed 表达了「写不进去」的降级
+    /// 语义；另开一条会形成第二套日志设施，两套对「写失败」的判断迟早不一致。
+    /// </summary>
     private void AppendLog(string line)
     {
-        LogBox.AppendText($"{DateTime.Now:HH:mm:ss} {line}\n");
-        LogBox.ScrollToEnd();
+        var text = $"{DateTime.Now:HH:mm:ss} {line}";
+        _log?.WriteRunLog(text);
     }
-
-    private void ClearLogButton_Click(object sender, RoutedEventArgs e) => LogBox.Clear();
 
     private void OpenLogButton_Click(object sender, RoutedEventArgs e)
     {
@@ -45,13 +54,58 @@ public partial class MainWindow
     /// </summary>
     private void WriteReportFiles()
     {
-        var data = BuildReportData();
-        if (data == null) return;
+        // 先探一次可写性，再把结论写进正文。顺序反过来会有一个死角：
+        // 报告内容是照「已经写成功」的假设生成的，写盘失败后正文里就看不出这件事，
+        // 而它恰恰是用户最该知道的——「你以为有报告，其实没写出来」。
         string dir = _log?.SessionDir ?? AppPaths.LogsRoot;
         string mdPath = Path.Combine(dir, "report.md");
-        File.WriteAllText(mdPath, ReportWriter.BuildMarkdown(data), new UTF8Encoding(false));
+        string probeError = ProbeWritable(dir);
+        // 探针结果必须在 BuildReportData 之前落进 _softwareFailures，
+        // 这样「报告写不出来」这件事才会出现在本次生成的正文里。
+        if (probeError.Length > 0 && !_softwareFailures.Any(f => f.StartsWith("报告写入失败")))
+            _softwareFailures.Add($"报告写入失败：{probeError}");
+
+        var data = BuildReportData();
+        if (data == null) return;
+        string md = ReportWriter.BuildMarkdown(data);
+        ShowReportText(md);
+
+        if (probeError.Length > 0)
+        {
+            AppendLog($"[报告] 写入失败：{probeError}");
+            StatusText.Text = $"报告写入失败：{probeError}";
+            return;
+        }
+        try
+        {
+            File.WriteAllText(mdPath, md, new UTF8Encoding(false));
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[报告] 写入失败：{ex.Message}");
+            StatusText.Text = $"报告写入失败：{ex.Message}";
+            return;
+        }
         AppendLog($"[报告] {mdPath}");
         StatusText.Text = $"报告已生成：{mdPath}";
+    }
+
+    /// <summary>
+    /// 探测会话目录还能不能写。返回空串表示可写，否则返回原因。
+    /// 用真实的「建目录 + 建临时文件并删除」来判断，不去查 ACL——
+    /// ACL 读出来的权限与进程实际令牌（是否提权、是否有 SeBackupPrivilege）不一定一致。
+    /// </summary>
+    private static string ProbeWritable(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string probe = Path.Combine(dir, ".write-probe");
+            using (var fs = new FileStream(probe, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+                fs.WriteByte(0);
+            return "";
+        }
+        catch (Exception ex) { return ex.Message; }
     }
 
     /// <summary>取已固化的值，空则用兜底文案。避免把界面提示语当成数据写进报告。</summary>
@@ -88,7 +142,13 @@ public partial class MainWindow
             // 也会被算成已完成，报告顶部直接给出「通过」——把一次 5% 就中止的测试说成通过。
             Completed = _completedNaturally,
             CrossCheck = _crossCheck,
-            StopReason = _stopReason
+            StopReason = _stopReason,
+            // 这三项决定报告里是否出现「异常诊断」段。内存校验报错不进这里——
+            // 那是被测对象的问题，正是本工具要测出来的东西。
+            RunLogPath = _log?.RunLogPath ?? "",
+            RunLogError = _log?.RunLogFailed == true ? (_log.LastRunLogError ?? "未知原因") : "",
+            LogWriteError = _log?.WriteFailed == true ? (_log.LastWriteError ?? "未知原因") : "",
+            SoftwareFailures = _softwareFailures.ToList()
         };
     }
 }

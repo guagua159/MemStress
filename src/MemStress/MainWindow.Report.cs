@@ -23,8 +23,13 @@ public partial class MainWindow
     {
         var data = BuildReportData();
         if (data == null) return false;
+        ShowReportText(ReportWriter.BuildMarkdown(data));
+        return true;
+    }
 
-        string md = ReportWriter.BuildMarkdown(data);
+    /// <summary>把报告正文放进报告页。生成与显示分开：写盘路径要能先拿到正文再决定是否落盘。</summary>
+    private void ShowReportText(string md)
+    {
         _lastReportText = md;
         ReportBox.Text = md;
 
@@ -33,7 +38,6 @@ public partial class MainWindow
         // 表格用等宽字体对齐已经够用，且纯文本能直接粘到论坛/工单里。
         ReportBox.FontFamily = new System.Windows.Media.FontFamily("Consolas, Microsoft YaHei");
         ReportTab.Visibility = Visibility.Visible;
-        return true;
     }
 
     private void CopyReportButton_Click(object sender, RoutedEventArgs e)
