@@ -159,6 +159,11 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// 取不到 L3 时退回 64 MiB（大于绝大多数桌面 CPU 的 L3）。
     /// 依据 Chipress《How to avoid cache interference in SoC DRAM testing》：
     /// 测试区间大于缓存时，缓存才无法代替 DRAM 供数。
+    ///
+    /// L3 用**最小实例**（2026-12-01 起）：多 CCD（5950X = 2×32 MB）与不对称 X3D
+    /// （7950X3D = 96+32 MB）的缓存不共享，取总量会高估。必须与
+    /// <see cref="ChunkSizing"/> 的上限同源，否则在 X3D 上会出现
+    /// 「块上限 128 而切片 384」的内部矛盾。
     /// 实测：4 MiB 与 64 MiB 切片吞吐相差不到 2%，故这是几乎免费的改动。
     /// </summary>
     internal static readonly long SliceBytes = ComputeSlice();

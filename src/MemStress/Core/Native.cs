@@ -169,25 +169,27 @@ internal static class Native
     }
 
     /// <summary>
-    /// 最后一级缓存（L3）的大小，字节。取不到时返回 0。
+    /// 最后一级缓存（L3）的**每个实例**的大小，字节。读不到返回空数组。
     ///
-    /// 为什么要这个数：压测的「写入后回读」若切片小于 L3，回读会命中缓存而**根本没碰到 DRAM**，
-    /// 于是测的是缓存不是内存——缺陷检测直接失效，但吞吐数字反而更漂亮。
+    /// 为什么需要实例而不是总和：多 CCD 的锐龙（5950X = 2×32 MB）与不对称的 X3D
+    /// （7950X3D = 96 + 32 MB）里，缓存并不共享。压测的「写完回读」若小于 L3，
+    /// 回读会命中缓存而**根本没碰到 DRAM**——测的是缓存不是内存。
+    /// 用总量会高估任何一次读写能遇到的缓存；只有**最小实例**才是安全下界。
     /// 依据 Chipress《How to avoid cache interference in SoC DRAM testing》：
     /// 测试区间必须大于缓存容量，否则缓存会代替 DRAM 供数。
     /// </summary>
-    public static long LastLevelCacheBytes()
+    public static long[] LastLevelCacheInstances()
     {
         try
         {
             uint len = 0;
             GetLogicalProcessorInformationEx(RelationCache, IntPtr.Zero, ref len);
-            if (len == 0) return 0;
+            if (len == 0) return Array.Empty<long>();
             IntPtr buf = Marshal.AllocHGlobal((int)len);
             try
             {
-                if (!GetLogicalProcessorInformationEx(RelationCache, buf, ref len)) return 0;
-                long max = 0;
+                if (!GetLogicalProcessorInformationEx(RelationCache, buf, ref len)) return Array.Empty<long>();
+                var sizes = new List<long>();
                 int offset = 0;
                 while (offset < len)
                 {
@@ -199,14 +201,31 @@ internal static class Native
                         // CACHE_DESCRIPTOR：Level(1B) @+8, Associativity @+9, LineSize(2B) @+10, CacheSize(4B) @+12
                         byte level = Marshal.ReadByte(buf, offset + 8);
                         int cacheSize = Marshal.ReadInt32(buf, offset + 12);
-                        if (level >= 3 && cacheSize > max) max = cacheSize;
+                        if (level >= 3 && cacheSize > 0) sizes.Add(cacheSize);
                     }
                     offset += size;
                 }
-                return max;
+                return sizes.ToArray();
             }
             finally { Marshal.FreeHGlobal(buf); }
         }
-        catch { return 0; }
+        catch { return Array.Empty<long>(); }
+    }
+
+    /// <summary>
+    /// 最后一级缓存（L3）大小，字节。取**最小实例**，取不到时返回 0。
+    ///
+    /// 语义变更说明（2026-12-01）：此前返回所有 L3 实例中的**最大值**。
+    /// 在 7950X3D 上那会把 96 MB 当成普遍缓存，使块下限虚高到 512 MiB，
+    /// 而实际有一半核心面对的是 32 MB。改为最小值后是安全下界。
+    /// </summary>
+    public static long LastLevelCacheBytes()
+    {
+        var sizes = LastLevelCacheInstances();
+        if (sizes.Length == 0) return 0;
+        long min = long.MaxValue;
+        foreach (var s in sizes) if (s < min) min = s;
+        return min == long.MaxValue ? 0 : min;
     }
 }
+
