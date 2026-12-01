@@ -1,5 +1,7 @@
 # MemStress — Windows 内存压力测试工具
 
+**中文** | [English](README.en.md)
+
 用 .NET 10 + WPF 实现的内存压力测试工具，带图形界面与结构化报错日志。
 
 [![release](https://img.shields.io/github/v/release/guagua159/MemStress)](https://github.com/guagua159/MemStress/releases/latest)
@@ -107,6 +109,9 @@ L3 容量、能分成几块）。块大小同时影响两件事：块数决定�
 
 报告的正文跟随界面语言，但字段名（「结论」「有效覆盖」等）固定用中文，
 这样中英两种报告的解析口径一致。
+
+本 README 也有英文版：[README.en.md](README.en.md)。两份内容一一对应，
+改动时请同步（中文版是默认展示的那份）。
 
 ### 界面页签
 
