@@ -228,4 +228,26 @@ public static partial class SelfTest
         if (i >= 0 && i + 1 < args.Length) return args[i + 1];
         return def;
     }
+
+    /// <summary>
+    /// 解析 --stop-on-errors。0 = 不自动停止（默认）。负数按 0 处理并留一行日志——
+    /// 静默变成 0 会让用户以为开了这个功能，实际一次都不会停。
+    /// </summary>
+    private static int ParseStopOnErrors(string[] args)
+    {
+        int i = Array.IndexOf(args, "--stop-on-errors");
+        if (i < 0) return 0;   // 未指定：默认不自动停止，既有行为不变
+        if (i + 1 >= args.Length || !double.TryParse(args[i + 1],
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v))
+        {
+            Console.WriteLine("[selftest] --stop-on-errors 缺少数值，按 0（不自动停止）处理");
+            return 0;
+        }
+        if (v < 0)
+        {
+            Console.WriteLine($"[selftest] --stop-on-errors 传入负数 {v}，按 0（不自动停止）处理");
+            return 0;
+        }
+        return (int)v;
+    }
 }

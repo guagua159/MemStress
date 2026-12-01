@@ -24,6 +24,12 @@ public sealed unsafe partial class StressEngine : IDisposable
     private DateTime _startedAt;
     private readonly System.Diagnostics.Stopwatch _clock = new();
     private TimeSpan _finalElapsed;
+    /// <summary>
+    /// 本次停止是否由「错误数达到上限」触发。只增不减：一旦置位，界面层据此把收尾原因
+    /// 写成「错误数达到上限 N，自动停止」，而不能记成「全部轮次完成 / 时长到」。
+    /// 用 int 而非 bool，是为了能用 Interlocked.CompareExchange 做「只有第一次跨越阈值才触发取消」的门闩。
+    /// </summary>
+    private int _stoppedByErrorLimit;
     private readonly object _reportLock = new();
     private readonly Dictionary<(int, string), int> _reportedPerScope = new();
     /// <summary>已逐条上报过的 (块, 模式, 绝对地址)，用于跨轮去重。</summary>
@@ -42,6 +48,12 @@ public sealed unsafe partial class StressEngine : IDisposable
     public long TotalBytes => _arena?.TotalBytes ?? 0;
     public long Errors => Interlocked.Read(ref _errors);
 
+    /// <summary>
+    /// 本次停止是否由错误阈值触发。界面层必须在「引擎已停但用户没点停止」的分支里先判断它，
+    /// 否则阈值停止会被当成自然跑完，报告里出现「全部轮次完成」——把中止说成通过。
+    /// </summary>
+    public bool StoppedByErrorLimit => Volatile.Read(ref _stoppedByErrorLimit) != 0;
+
     public StressEngine(TestOptions opt) { _opt = opt; _faultKind = opt.FaultKind; }
 
     public void Start()
@@ -53,6 +65,7 @@ public sealed unsafe partial class StressEngine : IDisposable
         _finalElapsed = TimeSpan.Zero;
         Interlocked.Exchange(ref _bytesDone, 0);
         Interlocked.Exchange(ref _errors, 0);
+        Interlocked.Exchange(ref _stoppedByErrorLimit, 0);
         lock (_reportLock) { _reportedPerScope.Clear(); _reportedAddrs.Clear(); }
 
         long target = _opt.FixedMiB > 0
@@ -206,7 +219,19 @@ public sealed unsafe partial class StressEngine : IDisposable
 
     private void Report(MemoryError err, long scopeTotal)
     {
-        Interlocked.Increment(ref _errors);
+        // 阈值判定放在去重锁**之前**：锁内只有字典更新，取消后不该被去重逻辑拖住。
+        // stopLimit == 0 时热路径只有一次字段读 + 一次比较，不加锁、不分配。
+        //
+        // 一旦置位就整条丢弃后续错误，有两个理由：
+        // 1. 取消要等模式循环走到检查点才生效（i & 0x3FFFF 那一拍），中间还能再报几十条，
+        //    计数就会冲到远超阈值，报告里的「错误数」与「上限 N」自相矛盾。
+        // 2. 触发停止的那一条仍然照常记录——--inject-error 验收的正是「报错链路能落盘」，
+        //    若把跨阈值那条也吞掉，N=1 时 CSV 会一行都没有。
+        int limit = _opt.StopOnErrors;
+        if (limit > 0 && Volatile.Read(ref _stoppedByErrorLimit) != 0) return;
+        long total = Interlocked.Increment(ref _errors);
+        if (limit > 0 && total >= limit) RequestStopForErrorLimit();
+
         var key = (err.BlockIndex, err.Pattern);
         int n;
         // 同一 (块, 模式, 绝对地址) 只逐条上报一次。
@@ -233,6 +258,23 @@ public sealed unsafe partial class StressEngine : IDisposable
         if (n <= MaxReportsPerScope) ErrorFound?.Invoke(err);
         else if (n == MaxReportsPerScope + 1)
             StatusChanged?.Invoke($"块 {err.BlockIndex} 的 {err.Pattern} 错误超过 {MaxReportsPerScope} 条，后续仅计数不逐条记录");
+    }
+
+    /// <summary>
+    /// 只有第一次跨越阈值才真正请求停止。错误风暴下每条错误都会进这里，
+    /// 若每次都调 _cts.Cancel()，取消回调会被几千次重复调用淹没。
+    /// </summary>
+    private void RequestStopForErrorLimit()
+    {
+        // 门闩：0 → 1 只有一次成功，其余线程直接返回。
+        if (Interlocked.CompareExchange(ref _stoppedByErrorLimit, 1, 0) != 0) return;
+        try
+        {
+            // _cts 可能已被 Dispose（Dispose 与 worker 并发），Cancel 会抛 ObjectDisposedException。
+            // 这时 worker 本来也快退出了，吞掉即可，但不能让异常冒出 Report() 把 worker 打崩。
+            _cts?.Cancel();
+        }
+        catch (ObjectDisposedException) { }
     }
 
     public void Stop()

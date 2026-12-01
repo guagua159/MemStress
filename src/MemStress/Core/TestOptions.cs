@@ -44,6 +44,13 @@ public sealed class TestOptions
     /// <summary>验收用：在第 1 块的第 1 个模式里故意写坏一个字节，验证报错链路。</summary>
     public bool InjectError { get; set; }
 
+    /// <summary>
+    /// 累计错误数达到此值时请求停止压测。0 = 永不自动停止（默认）。
+    /// 计数用引擎的原始错误累加值，与界面「错误数」、报告「错误数」同一口径；
+    /// 因此受逐条上报上限（每块/模式 200 条）影响的是 CSV 明细行数，不是这个计数。
+    /// </summary>
+    public int StopOnErrors { get; set; }
+
     /// <summary>维护用：--inject-fault 指定注入的故障类型。默认 ByteFlip（兼容 --inject-error 原语义）。</summary>
     public FaultKind FaultKind { get; set; } = FaultKind.ByteFlip;
 
@@ -76,6 +83,8 @@ public sealed class TestOptions
         string size = FixedMiB > 0 ? $"{FixedMiB} MiB" : $"{MemoryPercent:P0} 可用内存";
         // 给人看的描述用小时（与界面输入单位一致）；引擎与命令行仍用秒。
         string dur = Passes > 0 ? $"{Passes} 轮" : $"{DurationSeconds / 3600.0:F1} 小时";
-        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 大页 {(UseLargePages ? "开" : "关")}";
+        // 阈值停止为 0（默认）时不追加，保证既有日志与报告文本逐字不变。
+        string stop = StopOnErrors > 0 ? $" | 错误达 {StopOnErrors} 自动停" : "";
+        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 大页 {(UseLargePages ? "开" : "关")}{stop}";
     }
 }

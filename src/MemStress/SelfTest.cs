@@ -34,7 +34,9 @@ public static partial class SelfTest
             // 维护用：--pattern MovingInversion 只跑这一个模式，用于单独量化它的吞吐与检测力。
             OnlyPattern = GetString(args, "--pattern", "") is { Length: > 0 } op ? op : null,
             // 维护用：--inject-fault <类型> 指定注入的故障类型（默认 ByteFlip，保持 --inject-error 原语义）。
-            FaultKind = ParseFaultKind(GetString(args, "--inject-fault", ""))
+            FaultKind = ParseFaultKind(GetString(args, "--inject-fault", "")),
+            // 错误数达到 N 即自动停止；0 = 不自动停止（默认）。负数按 0 处理并在下面留痕。
+            StopOnErrors = ParseStopOnErrors(args)
         };
 
         Console.WriteLine($"[selftest] 参数: {opt.Describe()}");
@@ -83,6 +85,12 @@ public static partial class SelfTest
         sw.Stop();
 
         var snap = engine.Snapshot();
+        // 阈值停止 ≠ 自然跑完。报告里 Completed 直接喂给 Verdict 的「未完成（测试被中止）」
+        // 分支，写成 true 会把中止说成完整测试。
+        bool stoppedByLimit = engine.StoppedByErrorLimit;
+        string stopReason = stoppedByLimit
+            ? $"错误数达到上限 {opt.StopOnErrors}，自动停止"
+            : "selftest 时长到";
         var report = new ReportWriter.ReportData
         {
             SystemInfo = header,
@@ -99,14 +107,15 @@ public static partial class SelfTest
             Errors = errors,
             Whea = whea.Events.ToList(),
             WheaQueryable = whea.Queryable,
-            Completed = true,
-            StopReason = "selftest 时长到"
+            Completed = !stoppedByLimit,
+            StopReason = stopReason
         };
 
         string reportPath = GetString(args, "--report", Path.Combine(log.SessionDir, "report.md"));
         File.WriteAllText(reportPath, ReportWriter.BuildMarkdown(report));
 
         Console.WriteLine($"[selftest] 完成: {snap.BytesDone / Metrics.BytesPerGiB:F2} GiB 读写, {snap.GigaBytesPerSecond:F2} GiB/s, 错误 {errors.Count}, WHEA {wheaCount}");
+        if (stoppedByLimit) Console.WriteLine($"[selftest] {stopReason}");
         Console.WriteLine($"[selftest] 日志: {log.SessionDir}");
         Console.WriteLine($"[selftest] 报告: {reportPath}");
         log.Flush();

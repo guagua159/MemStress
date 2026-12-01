@@ -35,6 +35,7 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --inject-fault NAME   注入的故障类型（ByteFlip / StuckAt / BitFlip / BusLane /
                         AddressAlias / Coupling / RowStripe / Burst / Intermittent）
   --no-large-pages      强制用 4 KB 页，便于对比大页影响
+  --stop-on-errors N    累计错误数达到 N 时自动停止；0=不自动停止（默认）
   --report PATH         报告输出路径（默认会话目录 report.md）
 
 说明：

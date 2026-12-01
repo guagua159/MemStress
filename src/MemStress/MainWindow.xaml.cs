@@ -45,6 +45,9 @@ public partial class MainWindow : Window
     /// <summary>本次是否跑满预定轮次/时长。只有它为 true 时报告才敢给「通过」结论。</summary>
     private bool _completedNaturally;
     private string _stopReason = "手动停止";
+    /// <summary>本轮启动时生效的错误阈值。收尾文案要用它而不是重新 BuildOptions()——
+    /// 用户可能在跑测试期间改了输入框，那样写出的「达到上限 N」会与引擎实际用的 N 不一致。</summary>
+    private int _startedStopOnErrors;
 
     public MainWindow()
     {
@@ -99,6 +102,7 @@ public partial class MainWindow : Window
         ErrorValue.Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32));
         _stopReason = opt.Passes > 0 ? $"{opt.Passes} 轮完成" : $"{SecondsToHoursText(opt.DurationSeconds)} 小时到";
         _completedNaturally = false;
+        _startedStopOnErrors = opt.StopOnErrors;
 
         _systemInfo ??= SystemInfo.Collect();
         _log = new LogWriter(AppPaths.LogsRoot, "gui");
@@ -237,8 +241,19 @@ public partial class MainWindow : Window
         if (!_engine.IsRunning && _running)
         {
             var opt = BuildOptions();
-            _stopReason = opt.Passes > 0 ? "全部轮次完成" : "时长到";
-            _completedNaturally = true;
+            // 阈值停止先判：引擎被取消后 IsRunning 同样是 false，若直接落到下面那行，
+            // 「错误数达到上限」会被记成「全部轮次完成 / 时长到」，报告里就是把中止说成跑完。
+            if (_engine.StoppedByErrorLimit)
+            {
+                _stopReason = $"错误数达到上限 {_startedStopOnErrors}，自动停止";
+                _completedNaturally = false;
+                AppendLog($"[停止] {_stopReason}");
+            }
+            else
+            {
+                _stopReason = opt.Passes > 0 ? "全部轮次完成" : "时长到";
+                _completedNaturally = true;
+            }
             var released = StopInternal();
 
             // 自研压测自然跑完后，若用户勾了交叉验证，接着跑第二工具。

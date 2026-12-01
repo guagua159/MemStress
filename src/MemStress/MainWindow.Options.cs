@@ -29,6 +29,7 @@ public partial class MainWindow
             UseLargePages = LargePageCheck.IsChecked == true,
             InjectError = InjectCheck.IsChecked == true,
             CrossCheck = CrossCheckBox.IsChecked == true,
+            StopOnErrors = StopOnErrorsFromUi(),
             Profile = (StressProfile)ProfileBox.SelectedIndex
         };
     }
@@ -56,6 +57,29 @@ public partial class MainWindow
         if (hours > MaxHours)
             return Clamp(MaxHours, $"时长上限 {MaxHours} 小时");
         return (int)Math.Round(hours * 3600);
+    }
+
+    /// <summary>
+    /// 解析「错误数达到 N 时自动停止」。0 = 不自动停止（默认）。
+    /// 非整数、越界、负数一律回退 0 并同时写状态栏与日志——静默变成 0 会让用户
+    /// 以为开了这个功能，实际一次都不会停，与 HoursToSeconds 的处理保持一致。
+    /// </summary>
+    private int StopOnErrorsFromUi()
+    {
+        int Reject(string why)
+        {
+            string msg = $"{why}，已按 0（不自动停止）计";
+            StatusText.Text = msg;
+            AppendLog($"[自动停止] {msg}");
+            return 0;
+        }
+
+        string text = StopOnErrorsBox.Text.Trim();
+        if (!int.TryParse(text, out int n))
+            return Reject($"自动停止阈值「{text}」不是整数");
+        if (n < 0)
+            return Reject($"自动停止阈值不能为负数（{n}）");
+        return n;
     }
 
     /// <summary>秒 → 界面用的小时文本，保留 1 位小数（与输入框一致）。</summary>
