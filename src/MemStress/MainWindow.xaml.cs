@@ -285,7 +285,7 @@ public partial class MainWindow : Window
         StatusText.Text = $"已停止（{_stopReason}）";
         // 复用上面刚取到的 _lastSnapshot：再调一次 Snapshot() 拿到的是同一时刻的同一组数，
         // 而引擎马上要在后台线程被释放，多取一次既浪费也可能取到 null。
-        AppendLog($"[停止] {_stopReason}，累计 {(_lastSnapshot?.BytesDone ?? 0) / Metrics.BytesPerGiB:F1} GiB，错误 {_errors.Count}");
+        AppendLog($"[停止] {_stopReason}，累计 {Metrics.FormatBytes(_lastSnapshot?.BytesDone ?? 0)}，错误 {_errors.Count}");
         if (_lastSnapshot is { } snap) UpdateProgress(snap);
         // 自动生成报告（方案 B/C）：用户不必再点「查看报告」。
         // 位置必须在释放内存之前——BuildReportData 读 _engine.Arena 拿分配方式与说明，
@@ -312,7 +312,7 @@ public partial class MainWindow : Window
         _lastElapsed = m.Elapsed;
         ElapsedValue.Text = m.Elapsed.ToString(@"hh\:mm\:ss");
         ThroughputValue.Text = $"{m.GigaBytesPerSecond:F2} GiB/s";
-        BytesValue.Text = $"{m.BytesDone / Metrics.BytesPerGiB:F1} GiB";
+        BytesValue.Text = Metrics.FormatBytes(m.BytesDone);
         PassValue.Text = m.Pass.ToString();
         UpdateProgress(m);
 

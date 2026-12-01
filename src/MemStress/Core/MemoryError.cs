@@ -41,6 +41,9 @@ public sealed class Metrics
     /// <summary>1 GiB 的字节数。界面、自检、报告都按它换算，避免各写一份字面量。</summary>
     public const double BytesPerGiB = 1073741824.0;
 
+    private const double BytesPerMiB = 1048576.0;
+    private const double BytesPerTiB = 1099511627776.0;
+
     public TimeSpan Elapsed { get; init; }
     public long BytesDone { get; init; }
     public long BytesTotal { get; init; }
@@ -50,4 +53,25 @@ public sealed class Metrics
     /// <summary>单轮内进度：BytesDone 跨轮累加，取模避免第二轮起一直显示 100%。</summary>
     public double Percent => BytesTotal > 0 ? Math.Min(100, BytesDone % BytesTotal * 100.0 / BytesTotal) : 0;
     public string[] ActivePatterns { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// 把字节数格式化成带自适应单位的字符串。
+    ///
+    /// 为什么需要：13 GiB/s 的机器跑 8 小时累计约 48000 GiB，界面那一格只剩 5 位整数
+    /// 外加一个 "GiB"，读数时要自己数位数。按量级换到 TiB 后是 "46.9 TiB"，一眼可读。
+    ///
+    /// 分档：< 1 GiB 用 MiB（刚开始跑时不会显示 "0.0 GiB" 让人以为卡住）、
+    /// < 1024 GiB 用 GiB、否则用 TiB。1024 而不是 1000：GiB/TiB 本身就是 1024 进制，
+    /// 混用会让 "1023.5 GiB" 与 "1.0 TiB" 之间出现跳变。
+    ///
+    /// 小数位随单位收窄：MiB 给 0 位（"512 MiB"），GiB 给 1 位（"135.8 GiB"），
+    /// TiB 给 2 位（"46.87 TiB"）——单位越大，小数越有意义。
+    /// </summary>
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes < 0) bytes = 0;
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / BytesPerMiB:F0} MiB";
+        if (bytes < 1024L * 1024 * 1024 * 1024) return $"{bytes / BytesPerGiB:F1} GiB";
+        return $"{bytes / BytesPerTiB:F2} TiB";
+    }
 }

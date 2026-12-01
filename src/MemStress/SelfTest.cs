@@ -123,7 +123,7 @@ public static partial class SelfTest
             Console.WriteLine($"[selftest] 报告写入失败：{ex.Message}（路径 {reportPath}）");
         }
 
-        Console.WriteLine($"[selftest] 完成: {snap.BytesDone / Metrics.BytesPerGiB:F2} GiB 读写, {snap.GigaBytesPerSecond:F2} GiB/s, 错误 {errors.Count}, WHEA {wheaCount}");
+        Console.WriteLine($"[selftest] 完成: {Metrics.FormatBytes(snap.BytesDone)} 读写, {snap.GigaBytesPerSecond:F2} GiB/s, 错误 {errors.Count}, WHEA {wheaCount}");
         if (stoppedByLimit) Console.WriteLine($"[selftest] {stopReason}");
         Console.WriteLine($"[selftest] 日志: {log.SessionDir}");
         Console.WriteLine($"[selftest] 报告: {reportPath}");

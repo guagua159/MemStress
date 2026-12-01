@@ -70,14 +70,16 @@ public static class ReportWriter
         sb.AppendLine($"- 分配方式：{d.AllocationKind}（{d.AllocationNote}）");
         // 注意：TotalBytes 是「分配量 × 模式数」，即跑满一轮需要读写的字节总量，
         // 不是分配了多少内存。早先这里写成「GiB 分配」，在 100 GiB 的机器上会写出不可能的数字。
-        double allocGiB = d.AllocationBytes / Metrics.BytesPerGiB;
-        double roundGiB = d.TotalBytes / Metrics.BytesPerGiB;
-        sb.AppendLine($"- 内存占用：{allocGiB:F1} GiB 已分配（整轮不释放）");
+        // 三个量都用 FormatBytes 自适应单位：长跑时累计读写会到几十 TiB，
+        // 固定 GiB 会让「有效覆盖」那行出现 6 位整数，与旁边「单轮 16.0 GiB」量级悬殊却同单位。
+        string allocText = Metrics.FormatBytes(d.AllocationBytes);
+        string roundText2 = Metrics.FormatBytes(d.TotalBytes);
+        sb.AppendLine($"- 内存占用：{allocText} 已分配（整轮不释放）");
         // 不足一整轮时写「0 轮」会让人误以为没跑，改为按轮次的百分比表述
         string roundText = d.Passes > 0
             ? $"完成 {d.Passes} 轮"
             : d.TotalBytes > 0 ? $"完成 {d.BytesDone * 100.0 / d.TotalBytes:F0}% 的单轮（未满 1 轮）" : "未产生读写";
-        sb.AppendLine($"- 有效覆盖：{d.BytesDone / Metrics.BytesPerGiB:F1} GiB 读写 / 单轮 {roundGiB:F1} GiB，{roundText}");
+        sb.AppendLine($"- 有效覆盖：{Metrics.FormatBytes(d.BytesDone)} 读写 / 单轮 {roundText2}，{roundText}");
         sb.AppendLine($"- 错误数：{d.ErrorCount}");
         sb.AppendLine($"- WHEA 事件：{d.Whea.Count}");
         sb.AppendLine($"- 日志目录：`{d.SessionDir}`");
