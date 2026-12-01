@@ -82,7 +82,25 @@ public sealed class LogWriter : IDisposable
             RunLogFailed = true;
             LastRunLogError = ex.Message;
         }
+
+        // 淘汰超额的历史会话。挂在这里而不是各个入口：GUI 与四类自检都经由此构造函数，
+        // 逐个入口调用迟早漏掉一个（自检是新增最多的一类，正是它们堆出了 2670 个目录）。
+        // 放在文件句柄打开之后：此时本次会话目录已存在且不被算进待删列表。
+        // 清理失败不影响本次会话，它只返回删除数量。
+        PrunedCount = AppPaths.PruneOldSessions();
+        if (PrunedCount > 0)
+        {
+            try
+            {
+                _runLog.WriteLine($"{DateTime.Now:HH:mm:ss} [清理] 已删除 {PrunedCount} 个超期会话目录");
+                _runLog.Flush();
+            }
+            catch { /* 清理记录失败无碍主流程 */ }
+        }
     }
+
+    /// <summary>本次构造时删除的超期会话目录数。0 表示未触发清理或全部失败。</summary>
+    public int PrunedCount { get; private set; }
 
     /// <summary>
     /// 追加一行过程日志。格式与界面原先显示的一致（调用方传 "HH:mm:ss 内容" 或裸内容，
