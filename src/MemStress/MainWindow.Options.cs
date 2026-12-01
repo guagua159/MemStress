@@ -23,7 +23,11 @@ public partial class MainWindow
         {
             MemoryPercent = MemPercentSlider.Value / 100.0,
             Threads = Math.Max(0, Int(ThreadsBox, 0)),
-            ChunkMiB = Math.Max(16, Int(ChunkBox, 256)),
+            // 块大小填 0 表示「放弃自定义，回到自动」。TextChanged 里会立即重算并写入
+            // 真实数字，所以正常流程中这里读到的已是重算后的值。但若重算因故没发生
+            // （例如硬件探针全失败），不能让 0 直接落到 Math.Max(16, 0) = 16 ——
+            // 那会把「自动」静默变成「16 MiB」，比缓存还小。此时退回推荐值。
+            ChunkMiB = ChunkFromUi(),
             Passes = Math.Max(0, Int(PassesBox, 1)),
             DurationSeconds = HoursToSeconds(DurationBox.Text),
             UseLargePages = LargePageCheck.IsChecked == true,
@@ -32,6 +36,21 @@ public partial class MainWindow
             StopOnErrors = StopOnErrorsFromUi(),
             Profile = (StressProfile)ProfileBox.SelectedIndex
         };
+    }
+
+    /// <summary>
+    /// 从输入框取块大小。0 或非法值时不静默落到下限 16 MiB（那比部分 CPU 的 L3 还小，
+    /// 会测到缓存），而是退回当前硬件的推荐值。
+    /// </summary>
+    private int ChunkFromUi()
+    {
+        if (int.TryParse(ChunkBox.Text.Trim(), out int v) && v >= 16) return v;
+        try
+        {
+            long target = (long)(Native.AvailablePhysicalBytes() * (MemPercentSlider.Value / 100.0));
+            return ChunkSizing.RecommendChunkMiB(target, Native.PhysicalCoreCount());
+        }
+        catch { return 256; }   // 探针全失败：退回 XAML 的默认值
     }
 
     /// <summary>

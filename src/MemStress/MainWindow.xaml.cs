@@ -58,6 +58,10 @@ public partial class MainWindow : Window
     /// <summary>用户是否亲手改过块大小。改过之后不再自动覆盖他的选择。</summary>
     private bool _chunkTouched;
 
+    /// <summary>界面是否已初始化完成。XAML 里的 Text="256" 会在 InitializeComponent
+    /// 期间触发 ChunkBox_TextChanged，那时收到的不是用户输入——用它把这些早期事件挡掉。</summary>
+    private bool _uiReady;
+
     /// <summary>正在由程序写入 ChunkBox。用于把「程序赋值」与「用户输入」区分开——
     /// 两者都会触发 TextChanged，不区分就会把自己算的值当成用户输入。</summary>
     private bool _suppressChunkTouch;
@@ -65,10 +69,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        // XAML 里的 Text="256" 在 InitializeComponent 期间就会触发 TextChanged，
-        // 那时还没有任何用户操作，但 _chunkTouched 已经被置为 true，
-        // 于是自动推荐永远不生效（实测：提示写着推荐 128 MiB，输入框仍是 256）。
-        // 构造完成即视为「用户还没碰过」，把标志清回去。
+        // InitializeComponent 期间 XAML 的 Text="256" 会触发 TextChanged，但那时 _uiReady
+        // 还是 false，事件已被挡掉，_chunkTouched 不会被误置。这里显式清零是双保险：
+        // 万一将来有人把 _uiReady 的赋值挪到构造里，这条仍能保证自动推荐生效。
         _chunkTouched = false;
         ErrorGrid.ItemsSource = _errors;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -82,6 +85,9 @@ public partial class MainWindow : Window
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        // 从这里开始，输入框的变化才算用户操作。之前 InitializeComponent 期间的
+        // Text="256" 不算——不隔开它会被当成手填值持久化（实测踩过）。
+        _uiReady = true;
         InitElevationUi();
         UpdatePatternText();
         UpdateLogDir();
@@ -104,11 +110,16 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 按硬件填推荐块大小。只在用户没改过输入框时覆盖。
+    /// 按硬件填推荐块大小，并把结果跨进程保留。
     ///
-    /// 放在机器信息采集完成之后（同一个 Dispatcher.Invoke 内）：Native 的 L3 探针
-    /// 虽然不慢，但界面上「块大小」与「运行信息」应当同时就绪，否则会出现
-    /// 提示写着推荐值而 CPU/内存字段还是「读取中…」的自相矛盾瞬间。
+    /// 三种情形（见 <see cref="ChunkPreference"/>）：
+    /// - 用户上次手填过 → 直接用他填的数字，硬件变了也不动；
+    /// - 硬件指纹与上次相同 → 沿用上次算出的值，**不重算**（推荐值只依赖硬件，
+    ///   硬件不变结果必然相同，重算是无用功）；
+    /// - 其余情况（首次启动 / 换过硬件）→ 重算并存盘。
+    ///
+    /// 放在机器信息采集完成之后（同一个 Dispatcher.Invoke 内）：界面上「块大小」
+    /// 与「运行信息」应当同时就绪，否则会出现提示写着推荐值而 CPU/内存还在读取中。
     /// </summary>
     private void ApplyChunkRecommendation()
     {
@@ -118,13 +129,37 @@ public partial class MainWindow : Window
             // 用户把滑块拉到 20% 时，推荐值应当基于那 20%，否则块数会对不上。
             long target = (long)(Native.AvailablePhysicalBytes() * (MemPercentSlider.Value / 100.0));
             int cores = Native.PhysicalCoreCount();
-            int chunk = ChunkSizing.RecommendChunkMiB(target, cores);
-            ChunkHint.Text = ChunkSizing.Explain(target, cores);
-            if (_chunkTouched) return;   // 用户改过就别覆盖，但提示照样给（它反映硬件推荐）
+            string fp = ChunkPreference.CurrentFingerprint();
 
-            _suppressChunkTouch = true;
-            try { ChunkBox.Text = chunk.ToString(); }
-            finally { _suppressChunkTouch = false; }
+            var pref = ChunkPreference.Load();
+
+            if (pref.IsManual && pref.ChunkMiB > 0)
+            {
+                // 手填值优先于任何计算。提示仍显示硬件推荐，用户能看到「自动会给多少」。
+                ChunkHint.Text = ChunkSizing.Explain(target, cores) + "（当前用手填值）";
+                SetChunkBoxText(pref.ChunkMiB);
+                return;
+            }
+
+            bool hardwareChanged = pref.Fingerprint.Length == 0 || pref.Fingerprint != fp;
+            int chunk;
+            if (!hardwareChanged && pref.ChunkMiB > 0)
+            {
+                // 指纹一致：沿用上次的值，不重算。
+                chunk = pref.ChunkMiB;
+                ChunkHint.Text = ChunkSizing.Explain(target, cores) + "（沿用上次结果）";
+            }
+            else
+            {
+                chunk = ChunkSizing.RecommendChunkMiB(target, cores);
+                ChunkHint.Text = ChunkSizing.Explain(target, cores)
+                    + (pref.Fingerprint.Length > 0 ? "（硬件已变化，已重算）" : "");
+                pref.ChunkMiB = chunk;
+                pref.Fingerprint = fp;
+                pref.Save();
+            }
+
+            SetChunkBoxText(chunk);
         }
         catch (Exception ex)
         {
@@ -133,12 +168,51 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>程序写入输入框，不触发「用户改过」标志。</summary>
+    private void SetChunkBoxText(int chunk)
+    {
+        if (_chunkTouched) return;   // 用户在本进程内改过：不覆盖
+        _suppressChunkTouch = true;
+        try { ChunkBox.Text = chunk.ToString(); }
+        finally { _suppressChunkTouch = false; }
+    }
+
     private void ChunkBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
         // 程序自己赋值也会触发本事件。不跳过的话，推荐值会被当成「用户输入」，
         // 第一次采集完成后 _chunkTouched 就永久为真，之后换硬件也不再更新。
         if (_suppressChunkTouch) return;
+
+        // 界面还没初始化完（XAML 的 Text="256" 在 InitializeComponent 期间触发本事件）
+        // 时收到的不是用户输入。把它当成手填会把 256 写进偏好文件，
+        // 导致「首次启动就被判为手填值」，自动推荐永远不生效（实测踩过）。
+        if (!_uiReady) return;
+
         _chunkTouched = true;
+
+        // 填 0 = 放弃自定义，回到自动模式并立即重算。这是本轮新增的语义，
+        // 空值与非数字不算——那多半是用户正在清空重打，立刻重算会把他打断。
+        if (int.TryParse(ChunkBox.Text.Trim(), out int v) && ChunkPreference.RequestsAuto(v))
+        {
+            var pref = ChunkPreference.Load();
+            pref.IsManual = false;
+            pref.ChunkMiB = 0;
+            pref.Fingerprint = "";      // 强制下次重算
+            pref.Save();
+            _chunkTouched = false;      // 允许自动值写回来
+            ApplyChunkRecommendation();
+            return;
+        }
+
+        // 正常的手填数字：记下并持久化，重启后仍用它。
+        if (int.TryParse(ChunkBox.Text.Trim(), out int manual) && manual > 0)
+        {
+            var pref = ChunkPreference.Load();
+            pref.IsManual = true;
+            pref.ChunkMiB = manual;
+            pref.Fingerprint = ChunkPreference.CurrentFingerprint();
+            pref.Save();
+        }
     }
 
     /// <summary>
