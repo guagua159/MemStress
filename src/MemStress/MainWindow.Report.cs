@@ -1,5 +1,6 @@
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using MemStress.Core;
 
 namespace MemStress;
@@ -15,6 +16,69 @@ public partial class MainWindow
 {
     /// <summary>缓存最近一次生成的报告正文，供复制按钮使用。</summary>
     private string _lastReportText = "";
+
+    /// <summary>
+    /// 压测收尾时自动生成并落盘报告，不需要用户点任何按钮。
+    ///
+    /// 为什么不直接切到报告页：手动停止时用户往往正在看错误表格或别的页，
+    /// 强制跳走会打断他。改为显示横幅提示，同时在「结论不是通过」时自动切过去——
+    /// 那种情况用户需要立刻看到问题，晚一步都可能漏掉。
+    /// </summary>
+    private void AutoGenerateReport()
+    {
+        string dir = _log?.SessionDir ?? AppPaths.LogsRoot;
+        string mdPath = Path.Combine(dir, "report.md");
+        string probeError = ProbeWritable(dir);
+        if (probeError.Length > 0 && !_softwareFailures.Any(f => f.StartsWith("报告写入失败")))
+            _softwareFailures.Add($"报告写入失败：{probeError}");
+
+        var data = BuildReportData();
+        if (data == null) return;
+        string md = ReportWriter.BuildMarkdown(data);
+        ShowReportText(md);
+
+        bool written = probeError.Length == 0;
+        if (written)
+        {
+            try { File.WriteAllText(mdPath, md, new UTF8Encoding(false)); }
+            catch (Exception ex) { written = false; AppendLog($"[报告] 写入失败：{ex.Message}"); }
+        }
+
+        // 横幅文案区分三种情形：写成功、写失败、以及软件侧有异常。
+        // 「报告已生成」却指向不存在的文件，是这个功能最容易变成谎话的地方。
+        string verdict = data.Verdict;
+        if (written)
+        {
+            ReportBannerText.Text = $"报告已写入 {Path.Combine(dir, "report.md")}";
+            AppendLog($"[报告] {mdPath}");
+        }
+        else
+        {
+            ReportBannerText.Text = $"报告已显示，但写入文件失败：{probeError}。可用「复制全文」保存。";
+            StatusText.Text = "报告写入失败，详见报告页";
+        }
+        ReportBanner.Visibility = Visibility.Visible;
+
+        // 自动切页只在「用户没主动打断、但结论不是通过」时发生。
+        // 手动停止本身是用户的选择，他明确表示不要继续了，此时把他从正在看的页面
+        // 弹走是打断，不是帮忙——横幅已经告诉他报告在哪，让他自己决定看不看。
+        bool userStopped = _stopReason == "手动停止";
+        if (!userStopped && !verdict.StartsWith("通过", StringComparison.Ordinal))
+        {
+            ReportTab.IsSelected = true;
+            ReportTab.Focus();
+        }
+    }
+
+    private void ShowReportBanner_Click(object sender, RoutedEventArgs e)
+    {
+        ReportTab.IsSelected = true;
+        ReportTab.Focus();
+        ReportBox.Focus();
+    }
+
+    private void DismissReportBanner_Click(object sender, RoutedEventArgs e) =>
+        ReportBanner.Visibility = Visibility.Collapsed;
 
     /// <summary>
     /// 生成报告并显示在程序内。返回是否成功（失败时已提示用户）。

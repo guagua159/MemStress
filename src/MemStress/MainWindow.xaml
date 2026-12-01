@@ -159,6 +159,7 @@
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
               <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -203,7 +204,21 @@
               </StackPanel>
             </Border>
 
-            <Border Grid.Row="2" Style="{StaticResource Card}">
+            <!-- 报告就绪横幅：收尾时报告已自动生成，这里是「去看」的入口而不是生成开关。
+                 用横幅而不是自动切页，是因为手动停止时用户往往正在看错误表格，
+                 强制跳走会打断他；只有结论不是「通过」时才自动切过去。 -->
+            <Border x:Name="ReportBanner" Grid.Row="2" Background="#E8F4FD" BorderBrush="#1E88E5" BorderThickness="1"
+                    CornerRadius="6" Padding="10,8" Margin="0,0,0,10" Visibility="Collapsed">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="✕" Click="DismissReportBanner_Click"
+                        Padding="6,0" Margin="8,0,0,0" ToolTip="关闭提示" />
+                <Button DockPanel.Dock="Right" Content="查看报告" Click="ShowReportBanner_Click" Padding="10,2" />
+                <TextBlock x:Name="ReportBannerText" Foreground="#0D47A1" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Text="报告已生成" />
+              </DockPanel>
+            </Border>
+
+            <Border Grid.Row="3" Style="{StaticResource Card}">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
                   <TextBlock Text="错误明细" Style="{StaticResource H2}" Margin="0" VerticalAlignment="Center" />

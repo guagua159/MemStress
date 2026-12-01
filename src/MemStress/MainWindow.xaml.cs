@@ -111,6 +111,7 @@ public partial class MainWindow : Window
         _pendingErrors.Clear();  // 上一轮可能还有没来得及上屏的错误，不清会串到这一轮的界面
         _wheaEvents.Clear();
         WheaBanner.Visibility = Visibility.Collapsed;
+        ReportBanner.Visibility = Visibility.Collapsed;   // 上一轮的报告提示不能串到这一轮
         ErrorValue.Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32));
         _stopReason = opt.Passes > 0 ? $"{opt.Passes} 轮完成" : $"{SecondsToHoursText(opt.DurationSeconds)} 小时到";
         _completedNaturally = false;
@@ -235,6 +236,11 @@ public partial class MainWindow : Window
         // 而引擎马上要在后台线程被释放，多取一次既浪费也可能取到 null。
         AppendLog($"[停止] {_stopReason}，累计 {(_lastSnapshot?.BytesDone ?? 0) / Metrics.BytesPerGiB:F1} GiB，错误 {_errors.Count}");
         if (_lastSnapshot is { } snap) UpdateProgress(snap);
+        // 自动生成报告（方案 B/C）：用户不必再点「查看报告」。
+        // 位置必须在释放内存之前——BuildReportData 读 _engine.Arena 拿分配方式与说明，
+        // 释放后 Arena 为 null，只能退回「已释放」这类固化文案，报告里就看不到
+        // 那次到底用的是大页还是 4 KB 页。这一步只在收尾路径跑，不进热路径。
+        AutoGenerateReport();
         // 释放内存，任务管理器里应能看到回落
         // 返回释放任务：交叉验证要等它完成才能启动。
         // 两者都抢大页，压测内存没放干净就去申请，y-cruncher 会直接拿到 Win32 1450
