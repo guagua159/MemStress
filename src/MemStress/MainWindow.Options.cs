@@ -27,6 +27,12 @@ public partial class MainWindow
     /// </summary>
     private bool _syncingDuration;
 
+    /// <summary>
+    /// 当前是「按轮数」还是「按时长」模式。用显式状态而不是「看哪个框非零」：
+    /// 切换的瞬间两个框都是 0（用户刚把它清空），从值推断会立刻反向切回、来回跳。
+    /// </summary>
+    private bool _byPasses = true;
+
     private TestOptions BuildOptions()
     {
         int Int(TextBox box, int def) => int.TryParse(box.Text.Trim(), out int v) ? v : def;
@@ -52,75 +58,112 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// 同步轮数与时长的互斥状态。
+    /// 同步轮数与时长的互斥状态。**任一时刻只有一栏可编辑**，靠「把它填 0」切换。
     ///
-    /// 规则：
-    /// - 轮数 &gt; 0 → 时长框置灰并归零；
-    /// - 轮数 == 0 → 时长框可填；若时长也为 0，填入默认值（否则引擎会按 0 秒立即结束）。
+    /// 状态机（<paramref name="byPasses"/> 由当前状态决定，不由输入值推断）：
+    /// - 轮数模式：PassesBox 可填、DurationBox 置灰且值为 0；
+    ///   用户把轮数填 0 → 切到时长模式，时长填默认值。
+    /// - 时长模式：DurationBox 可填、PassesBox 置灰且值为 0；
+    ///   用户把时长填 0 → 切回轮数模式，轮数填默认值。
     ///
-    /// <paramref name="fromPasses"/> 表示这次是被轮数框的变化触发的，
-    /// 用来决定提示文案说「按轮数运行」还是「按时长运行」。
+    /// 为什么必须置灰而非「两个都能填但只认一个」：此前只有时长会被置灰，
+    /// 轮数在时长模式下仍可点可填，用户看到两个都能改就不知道哪个在生效——
+    /// 上一轮修的正是这个问题的另一半。
+    ///
+    /// 为什么用状态变量而不是「看哪个框非零」：切换的瞬间两个框都是 0
+    ///（用户刚把它清空），从值推断会立刻反向切回，形成来回跳。
     /// </summary>
-    private void SyncDurationMode(bool fromPasses)
+    private void SyncDurationMode(bool toPasses)
     {
         if (_syncingDuration) return;
         _syncingDuration = true;
         try
         {
-            bool byPasses = int.TryParse(PassesBox.Text.Trim(), out int passes) && passes > 0;
+            _byPasses = toPasses;
 
-            if (byPasses)
+            if (toPasses)
             {
-                // 按轮数：时长框置灰并归零，用户看得见「它不参与」。
-                if (DurationBox.Text.Trim() != "0")
-                {
-                    _suppressDurationTouch = true;
-                    try { DurationBox.Text = "0"; }
-                    finally { _suppressDurationTouch = false; }
-                }
+                // 轮数模式：时长不可碰，值为 0 让「未参与」一眼可见。
                 DurationBox.IsEnabled = false;
-                DurationModeHint.Text = "按轮数运行；轮数填 0 可改为按时长。";
+                SetBoxTextSilently(DurationBox, "0");
+                // 轮数不能是 0 —— 那是「切到时长模式」的信号，留在这里会让状态自相矛盾。
+                if (!int.TryParse(PassesBox.Text.Trim(), out int p) || p <= 0)
+                    SetBoxTextSilently(PassesBox, "1");
+                PassesBox.IsEnabled = true;
+                DurationModeHint.Text = "按轮数运行；把轮数填 0 可改为按时长。";
             }
             else
             {
+                // 时长模式：轮数不可碰，值为 0。
+                PassesBox.IsEnabled = false;
+                SetBoxTextSilently(PassesBox, "0");
+                // 时长不能是 0 —— 引擎会按 0 秒立即结束。
+                if (!double.TryParse(DurationBox.Text.Trim(),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.CurrentCulture, out double h) || h <= 0)
+                    SetBoxTextSilently(DurationBox, $"{DefaultHours:F1}");
                 DurationBox.IsEnabled = true;
-                // 刚切到时长模式且时长还是 0：填默认值，否则引擎按 0 秒立刻结束。
-                if (!double.TryParse(DurationBox.Text.Trim(), out double h) || h <= 0)
-                {
-                    _suppressDurationTouch = true;
-                    try { DurationBox.Text = $"{DefaultHours:F1}"; }
-                    finally { _suppressDurationTouch = false; }
-                }
-                DurationModeHint.Text = "按时长运行；时长填 0 可改为按轮数。";
+                DurationModeHint.Text = "按时长运行；把时长填 0 可改为按轮数。";
             }
         }
         finally { _syncingDuration = false; }
     }
 
-    private void PassesBox_TextChanged(object sender, TextChangedEventArgs e)
+    /// <summary>程序改写输入框内容，不触发 TextChanged 里的用户输入处理。</summary>
+    private void SetBoxTextSilently(TextBox box, string text)
     {
-        if (!_uiReady || _syncingDuration) return;
-        SyncDurationMode(fromPasses: true);
+        if (box.Text == text) return;
+        _syncingDuration = true;   // 与 SyncDurationMode 共用同一个重入锁
+        try { box.Text = text; }
+        finally { _syncingDuration = false; }
     }
 
     /// <summary>
-    /// 时长框的手动输入。用户把时长也填 0 时，两个框都是 0 —— 引擎会按 0 秒立即结束，
-    /// 用户看到的是「点了开始但什么都没发生」。此时补回默认时长，避免落入这个死状态。
-    /// 注意：这里不反向把轮数改成非零，因为「轮数 0」正是本次切换的入口。
+    /// 轮数框的手动输入。只在轮数模式（本框可编辑）下会发生。
+    /// 填 0 = 交出控制权，切到时长模式；否则留在轮数模式。
+    /// </summary>
+    private void PassesBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_uiReady || _syncingDuration) return;
+
+        // 当前已是时长模式时本框是灰的，不应收到用户输入；但程序写入会触发本事件，
+        // 那条路径已被 _syncingDuration 挡掉。这里再判一次模式，避免意外的旁路输入
+        // 把状态切回去。
+        if (!_byPasses) return;
+
+        if (int.TryParse(PassesBox.Text.Trim(), out int p) && p == 0)
+        {
+            SyncDurationMode(toPasses: false);   // 用户放弃轮数 → 切时长
+        }
+        else
+        {
+            // 仍在轮数模式：只需要把提示里的块数等派生信息刷新一次（此处无派生量），
+            // 保持时长框置灰归零即可。
+            SyncDurationMode(toPasses: true);
+        }
+    }
+
+    /// <summary>
+    /// 时长框的手动输入。只在时长模式（本框可编辑）下会发生。
+    /// 填 0 = 交出控制权，切回轮数模式。
     /// </summary>
     private void DurationBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (!_uiReady || _syncingDuration || _suppressDurationTouch) return;
+        if (!_uiReady || _syncingDuration) return;
+        if (_byPasses) return;   // 轮数模式下本框是灰的
 
         string text = DurationBox.Text.Trim();
-        bool zeroOrInvalid = !double.TryParse(text, out double h) || h <= 0;
+        bool zeroOrInvalid = !double.TryParse(text,
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.CurrentCulture, out double h) || h <= 0;
+
         if (zeroOrInvalid)
         {
-            _suppressDurationTouch = true;
-            try { DurationBox.Text = $"{DefaultHours:F1}"; }
-            finally { _suppressDurationTouch = false; }
-            StatusText.Text = $"时长不能为 0，已按 {DefaultHours:F1} 小时计";
-            AppendLog($"[时长] 时长输入「{text}」无效，已按 {DefaultHours} 小时计");
+            // 填 0 = 交出控制权，回到轮数模式（轮数会被补成 1）。
+            // 非法文本（如 "abc"）走同一分支：与其让引擎按 0 秒结束，不如回到一个确定状态。
+            SyncDurationMode(toPasses: true);
+            StatusText.Text = $"时长「{text}」无效，已改为按轮数运行";
+            AppendLog($"[时长] 时长输入「{text}」无效，已改为按轮数运行");
         }
     }
 
