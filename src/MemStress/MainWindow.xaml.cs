@@ -88,9 +88,10 @@ public partial class MainWindow : Window
         // 从这里开始，输入框的变化才算用户操作。之前 InitializeComponent 期间的
         // Text="256" 不算——不隔开它会被当成手填值持久化（实测踩过）。
         _uiReady = true;
-        // XAML 默认 Passes=1 / Duration=0，但互斥状态还没建立：
-        // 轮数框可填、时长框置灰归零、提示文案写「按轮数运行」。
-        SyncDurationMode(toPasses: true);
+        // XAML 默认 Passes=1 / Duration=0，把互斥状态建立起来：
+        // 轮数框可填、时长框置灰显示 0、提示写「按轮数运行」。
+        _byPasses = true;
+        ApplyDurationMode();
         InitElevationUi();
         UpdatePatternText();
         UpdateLogDir();
