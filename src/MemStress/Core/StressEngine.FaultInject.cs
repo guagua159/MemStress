@@ -49,7 +49,13 @@ public enum FaultKind
 public sealed unsafe partial class StressEngine
 {
     private FaultKind _faultKind = FaultKind.ByteFlip;
-    private bool _faultPending;
+    /// <summary>
+    /// 「本线程下一次 ApplyFault 要落地」的标志。[ThreadStatic]：注入只对 worker 0 的块 0 置位，
+    /// 但 ApplyFault 被所有 worker 调用；若字段是全引擎共享的，其他 worker 在
+    /// 置位到清位的几微秒窗口内撞进来就会「偷走」注入（审计 B 项，实测错误落在块 11）。
+    /// </summary>
+    [ThreadStatic]
+    private static bool _faultPending;
     private int _faultSerial;   // 每轮递增，让间歇故障的出现时机不同
 
     /// <summary>块内均匀注入的错点数量。足够覆盖任何子采样模式（如 ModuloX 的 1/20 跨步）。</summary>

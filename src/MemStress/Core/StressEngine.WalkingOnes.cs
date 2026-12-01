@@ -76,7 +76,7 @@ public sealed unsafe partial class StressEngine
         }
         for (; i < bytes; i++)
         {
-            if (p[i] != expected) owner.Report(Mk("WalkingOnes", block, p + i, pass, expected, p[i]), bytes);
+            if (p[i] != expected) owner.Report(Mk("WalkingOnes", block, p + i, pass, expected, p[i]));
             p[i] = next;
         }
     }

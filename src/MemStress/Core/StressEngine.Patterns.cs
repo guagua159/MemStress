@@ -58,7 +58,7 @@ public sealed unsafe partial class StressEngine
                 }
                 for (long i = alignedEnd; i < bytes; i++)
                 {
-                    if (p[i] != expected) owner.Report(Mk("MovingInversion", block, p + i, pass, expected, p[i]), bytes);
+                    if (p[i] != expected) owner.Report(Mk("MovingInversion", block, p + i, pass, expected, p[i]));
                     p[i] = inv;
                 }
             }
@@ -66,7 +66,7 @@ public sealed unsafe partial class StressEngine
             {
                 for (long i = bytes - 1; i >= alignedEnd; i--)
                 {
-                    if (p[i] != expected) owner.Report(Mk("MovingInversion", block, p + i, pass, expected, p[i]), bytes);
+                    if (p[i] != expected) owner.Report(Mk("MovingInversion", block, p + i, pass, expected, p[i]));
                     p[i] = inv;
                 }
                 for (long i = alignedEnd - 32; i >= 0; i -= 32)
@@ -91,7 +91,7 @@ public sealed unsafe partial class StressEngine
         {
             ulong expect = (addrBase + (ulong)i * 8) ^ 0x9E3779B97F4A7C15UL;
             ulong actual = q[i];
-            if (actual != expect) owner.Report(Mk("AddressAsData", block, p + i * 8, pass, expect, actual), count);
+            if (actual != expect) owner.Report(Mk("AddressAsData", block, p + i * 8, pass, expect, actual));
             if ((i & 0x3FFFF) == 0) ct.ThrowIfCancellationRequested();
         }
     }
@@ -140,17 +140,17 @@ public sealed unsafe partial class StressEngine
                 // 向量整体相等时完全跳过逐数比较，热路径只剩两次比较
                 if (!Vector256.EqualsAll(got, exp))
                 {
-                    if (got.GetElement(0) != e0) owner.Report(Mk("RandomFill", block, p + i * 8, pass, e0, got.GetElement(0)), count);
-                    if (got.GetElement(1) != e1) owner.Report(Mk("RandomFill", block, p + i * 8 + 8, pass, e1, got.GetElement(1)), count);
-                    if (got.GetElement(2) != e2) owner.Report(Mk("RandomFill", block, p + i * 8 + 16, pass, e2, got.GetElement(2)), count);
-                    if (got.GetElement(3) != e3) owner.Report(Mk("RandomFill", block, p + i * 8 + 24, pass, e3, got.GetElement(3)), count);
+                    if (got.GetElement(0) != e0) owner.Report(Mk("RandomFill", block, p + i * 8, pass, e0, got.GetElement(0)));
+                    if (got.GetElement(1) != e1) owner.Report(Mk("RandomFill", block, p + i * 8 + 8, pass, e1, got.GetElement(1)));
+                    if (got.GetElement(2) != e2) owner.Report(Mk("RandomFill", block, p + i * 8 + 16, pass, e2, got.GetElement(2)));
+                    if (got.GetElement(3) != e3) owner.Report(Mk("RandomFill", block, p + i * 8 + 24, pass, e3, got.GetElement(3)));
                 }
                 if (!Vector256.EqualsAll(got2, exp2))
                 {
-                    if (got2.GetElement(0) != e4) owner.Report(Mk("RandomFill", block, p + i * 8 + 32, pass, e4, got2.GetElement(0)), count);
-                    if (got2.GetElement(1) != e5) owner.Report(Mk("RandomFill", block, p + i * 8 + 40, pass, e5, got2.GetElement(1)), count);
-                    if (got2.GetElement(2) != e6) owner.Report(Mk("RandomFill", block, p + i * 8 + 48, pass, e6, got2.GetElement(2)), count);
-                    if (got2.GetElement(3) != e7) owner.Report(Mk("RandomFill", block, p + i * 8 + 56, pass, e7, got2.GetElement(3)), count);
+                    if (got2.GetElement(0) != e4) owner.Report(Mk("RandomFill", block, p + i * 8 + 32, pass, e4, got2.GetElement(0)));
+                    if (got2.GetElement(1) != e5) owner.Report(Mk("RandomFill", block, p + i * 8 + 40, pass, e5, got2.GetElement(1)));
+                    if (got2.GetElement(2) != e6) owner.Report(Mk("RandomFill", block, p + i * 8 + 48, pass, e6, got2.GetElement(2)));
+                    if (got2.GetElement(3) != e7) owner.Report(Mk("RandomFill", block, p + i * 8 + 56, pass, e7, got2.GetElement(3)));
                 }
                 if ((i & 0x3FFFF) == 0) ct.ThrowIfCancellationRequested();
             }
@@ -158,7 +158,7 @@ public sealed unsafe partial class StressEngine
         for (; i < count; i++)
         {
             ulong e = XorShift(ref s0);
-            if (q[i] != e) owner.Report(Mk("RandomFill", block, p + i * 8, pass, e, q[i]), count);
+            if (q[i] != e) owner.Report(Mk("RandomFill", block, p + i * 8, pass, e, q[i]));
         }
     }
 
@@ -197,15 +197,6 @@ public sealed unsafe partial class StressEngine
         VerifyUniform(p, half, 0xC3, block, pass, "BlockCopy", ct, owner);
     }
 
-
-    /// <summary>向量块发现不一致后逐字定位。<paramref name="p"/> 已是块内绝对地址，报错才能指到真实位置。</summary>
-    private static void ScanWordRun(byte* p, int words, ulong expected, MemoryBlock block, int pass, string pattern, StressEngine owner)
-    {
-        ulong* q = (ulong*)p;
-        for (int i = 0; i < words; i++)
-            if (q[i] != expected) owner.Report(Mk(pattern, block, p + i * 8, pass, expected, q[i]), words);
-    }
-
     /// <summary>
     /// 棋盘格：交替 0x55/0xAA 填充，抓相邻存储单元耦合故障。
     ///
@@ -230,7 +221,7 @@ public sealed unsafe partial class StressEngine
             for (long i = 0; i < count; i++)
             {
                 ulong expect = (i & 1) == 0 ? a : b;
-                if (q[i] != expect) owner.Report(Mk("Checkerboard", block, p + i * 8, pass, expect, q[i]), count);
+                if (q[i] != expect) owner.Report(Mk("Checkerboard", block, p + i * 8, pass, expect, q[i]));
                 if ((i & 0x3FFFF) == 0) ct.ThrowIfCancellationRequested();
             }
             ct.ThrowIfCancellationRequested();

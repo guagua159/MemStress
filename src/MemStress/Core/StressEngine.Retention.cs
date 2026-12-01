@@ -34,8 +34,9 @@ public sealed unsafe partial class StressEngine
     /// 结构上分三段，中间那段**不能有任何内存访问**——包括读别的块。
     /// 这也是它必须独占 worker 的原因：若该 worker 在静置期间去跑下一个块，
     /// 那段访问会刷新行缓冲，静置就白等了。
+    /// <paramref name="workerIndex"/> 只用于心跳（见 <see cref="Settle"/>）。
     /// </summary>
-    private void Retention(byte* p, long len, MemoryBlock block, int pass, CancellationToken ct, StressEngine owner)
+    private void Retention(byte* p, long len, MemoryBlock block, int pass, int workerIndex, CancellationToken ct, StressEngine owner)
     {
         // 极性 0：0x55 / 0xAA 交替；极性 1：两者互换。
         // 两趟都要跑：耦合故障通常是方向性的，只测一种极性会漏一半。
@@ -55,7 +56,7 @@ public sealed unsafe partial class StressEngine
             owner.ApplyFault(p, len);
 
             // ---- 第二段：静置 ----
-            Settle(owner, pass, block.Index, ct);
+            Settle(owner, workerIndex, pass, block.Index, ct);
 
             // ---- 第三段：回读校验 ----
             owner.SetBeatState(Heartbeat.State.Verifying);
@@ -105,13 +106,13 @@ public sealed unsafe partial class StressEngine
                 ((ulong)even << 48) | ((ulong)odd << 56);
             ulong actual = q[i];
             if (actual != expect)
-                owner.Report(Mk("Retention", block, p + i * 8, pass, expect, actual), count);
+                owner.Report(Mk("Retention", block, p + i * 8, pass, expect, actual));
             if ((i & 0x3FFFF) == 0) ct.ThrowIfCancellationRequested();
         }
         for (long i = count * 8; i < len; i++)
         {
             byte expect = ((i & 1) == 0) ? even : odd;
-            if (p[i] != expect) owner.Report(Mk("Retention", block, p + i, pass, expect, p[i]), len / 8);
+            if (p[i] != expect) owner.Report(Mk("Retention", block, p + i, pass, expect, p[i]));
         }
     }
 
@@ -125,14 +126,19 @@ public sealed unsafe partial class StressEngine
     /// 同时阻止系统睡眠：静置期间 CPU/内存全空闲，正是 Windows 判定可以睡眠的条件。
     /// 一旦睡过去，计时基准与真实时间不符，静置时长就失真了。
     /// </summary>
-    private void Settle(StressEngine owner, int pass, int blockIndex, CancellationToken ct)
+    private void Settle(StressEngine owner, int workerIndex, int pass, int blockIndex, CancellationToken ct)
     {
         int seconds = Math.Clamp(_opt.RetentionSeconds, RetentionMinSeconds, RetentionMaxSeconds);
 
         owner.SetBeatState(Heartbeat.State.Settling);
         // 先写一次心跳，让「正在静置」这个状态落到文件里。
         // 否则用户看到的心跳会停在静置前的最后一个块，误以为卡死了。
-        Beat(0, pass, PatternKind.Retention, blockIndex, ct);
+        //
+        // 只有 worker 0 写（审计 D 项）：Beat() 的规矩就是「多 worker 同时覆写同一文件
+        // 会互相踩」。Retention 下每个 worker 各自静置不同的块，若都写心跳，
+        // 蓝屏后文件里停在哪个块全看运气。此前这里写的是 Beat(0, ...)——冒充 worker 0，
+        // 恰好绕过了那条规矩。
+        if (workerIndex == 0) Beat(0, pass, PatternKind.Retention, blockIndex, ct);
 
         bool sleepBlocked = Native.PreventSleep();
         if (!sleepBlocked)

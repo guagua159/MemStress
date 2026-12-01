@@ -53,7 +53,7 @@ public sealed unsafe partial class StressEngine
             for (int offset = 0; offset < ModuloStride; offset++)
             {
                 ct.ThrowIfCancellationRequested();
-                WriteMarkers(p, len, offset, marker);
+                WriteMarkers(p, len, offset, marker, ct);
             }
             // 注入点必须落在**标记位**上：ModuloX 只校验第 offset、offset+20… 这些位置，
             // 注入到非标记位不会被任何一轮校验覆盖到，会得到「注入了却检出 0 条」的假象，
@@ -64,7 +64,7 @@ public sealed unsafe partial class StressEngine
             for (int offset = 0; offset < ModuloStride; offset++)
             {
                 ct.ThrowIfCancellationRequested();
-                VerifyMarkers(p, len, offset, marker, block, pass, owner);
+                VerifyMarkers(p, len, offset, marker, block, pass, owner, ct);
             }
         }
     }
@@ -76,11 +76,20 @@ public sealed unsafe partial class StressEngine
     /// 却只改其中 1 字节。这不是实现问题，是 Modulo-X 的固有代价
     ///（官方亦说明「20 是速度与彻底性之间的折中」）。
     /// 因此本模式不放进任何档位，只作为专项检查用 `--pattern ModuloX` 单独运行。
+    ///
+    /// 每 4096 次迭代查一次取消（审计 E 项）：跨步遍历一次要走 len/20 个字节，
+    /// 128 MiB 切片下是 670 万次、数秒；内层没有检查点时 Stop() 要等它走完，
+    /// UI 最坏冻结 5 秒。4096 次 ≈ 80 KiB 跨步，检查开销可忽略（一次 volatile 读）。
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static void WriteMarkers(byte* p, long len, int offset, byte value)
+    private static void WriteMarkers(byte* p, long len, int offset, byte value, CancellationToken ct)
     {
-        for (long i = offset; i < len; i += ModuloStride) p[i] = value;
+        int k = 0;
+        for (long i = offset; i < len; i += ModuloStride)
+        {
+            p[i] = value;
+            if ((++k & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
+        }
     }
 
     /// <summary>
@@ -88,12 +97,14 @@ public sealed unsafe partial class StressEngine
     /// 检查它们等于又做了一遍普通填充校验，反而稀释了 Modulo-X 的针对性。
     /// </summary>
     private static void VerifyMarkers(byte* p, long len, int offset, byte value,
-        MemoryBlock block, int pass, StressEngine owner)
+        MemoryBlock block, int pass, StressEngine owner, CancellationToken ct)
     {
+        int k = 0;
         for (long i = offset; i < len; i += ModuloStride)
         {
             if (p[i] != value)
-                owner.Report(Mk("ModuloX", block, p + i, pass, value, p[i]), len);
+                owner.Report(Mk("ModuloX", block, p + i, pass, value, p[i]));
+            if ((++k & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
         }
     }
 }

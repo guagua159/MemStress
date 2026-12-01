@@ -18,6 +18,15 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
     <!--
+      Optimize 无条件开启（2026-12-01 审计 A 项）。Debug 下 RandomFill 只有 Release 的 1/3
+      （本机实测 9.07 vs 27.05 GiB/s，单线程 1.53 vs 10.26）：它的 xorshift 标量链在
+      未优化 JIT 下完全展开，是全部代码里唯一被 JIT 拖垮的热路径。此前用 AddressAsData
+      测出「Release 与 Debug 持平」并写在这里，那个模式恰好是差距最小的。
+      PDB 照常生成，不影响调试；只是调试器里看到的代码不再逐行对应源文件。
+    -->
+    <Optimize>true</Optimize>
+
+    <!--
       版本号单一事实源。改版本只改这一处。
       CHANGELOG 首节标题必须与这里一致（CI 的「版本号与 CHANGELOG 一致性」步骤会校验）。
       Version 属性同时驱动 AssemblyVersion / FileVersion / ProductVersion（本机实测：
@@ -25,7 +34,7 @@
       AssemblyVersion，所以 session.json 与报告里的版本会自动跟随，无需改代码。
       注意：1.9 之前 session.json 的 version 恒为 1.0.0.0，不代表真实版本。
     -->
-    <Version>1.10.0</Version>
+    <Version>1.11.0</Version>
 
     <!--
       可执行文件直接落到仓库根（E:\MemStress\MemStress.exe），而不是默认的
@@ -41,7 +50,6 @@
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\</BaseIntermediateOutputPath>
 
     <!--
-      发布发布版：dotnet build -c Release（吞吐实测与 Debug 持平略优，20.97 vs 20.76 GiB/s）。
       ReadyToRun 未默认开。实测数据（2026-11-26，本机）：
         MemStress.dll 175616 B 增大到 380928 B，即 2.17 倍。
         help 参数启动中位数 126ms 变成 129ms（5 次，无实质差异）。

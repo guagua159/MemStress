@@ -55,6 +55,15 @@ public static unsafe class MemoryArena
     public static Result Allocate(long totalBytes, int chunkBytes, int numaNodes, bool largePageFirst,
         Action<long>? progress = null, CancellationToken ct = default)
     {
+        // 块大小契约（审计 F 项，2026-12-01）：≥ 1 MiB 且为 32 的倍数。
+        // 向量循环（Fill / WalkInvert / VerifyUniform 等）在 1.4 版删掉了所有「小长度兜底分支」，
+        // 依据就是这个契约；此前它只散落在 5 处注释里，没有运行时保护。有人把下面的 Math.Max
+        // 改小、或改 SliceBytes 的 Clamp 下限时，向量循环会读越界——那是静默的内存破坏。
+        // 抛异常而不是静默夹紧：静默夹紧会让「用户要 1 MiB 块」悄悄变成别的值，
+        // 报告里却仍写着他的输入。ParameterOutOfRange 会一路冒到 GUI 的启动失败分支。
+        if (chunkBytes < (1 << 20) || (chunkBytes & 31) != 0)
+            throw new ArgumentOutOfRangeException(nameof(chunkBytes), chunkBytes,
+                $"块大小必须 ≥ 1 MiB 且为 32 字节的倍数，收到 {chunkBytes} B");
         chunkBytes = Math.Max(chunkBytes, 1 << 20);
         int chunkCount = (int)Math.Max(1, totalBytes / chunkBytes);
 

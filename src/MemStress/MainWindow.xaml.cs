@@ -14,13 +14,17 @@ namespace MemStress;
 /// 主窗口。按职责拆成 partial 文件，每个文件只放一类东西：
 /// <list type="bullet">
 /// <item>MainWindow.xaml.cs —— 字段、构造、自研压测的启停与轮询</item>
-/// <item>MainWindow.Log.cs —— 日志面板、进度显示、报告导出</item>
-/// <item>MainWindow.Tools.cs —— 外部工具卡片的编排（发现、启停、预设）</item>
-/// <item>MainWindow.Tools.Yc.cs —— y-cruncher 专属启动/停止路径</item>
-/// <item>MainWindow.Options.cs —— 参数收集与小时/秒换算</item>
-/// <item>MainWindow.Report.cs —— 报告页（程序内显示，不依赖浏览器）</item>
+/// <item>MainWindow.Log.cs —— run.log 写入、报告导出、报告数据装配</item>
+/// <item>MainWindow.Report.cs —— 报告页与收尾自动生成</item>
+/// <item>MainWindow.ErrorBatch.cs —— 错误从 worker 线程批量上屏</item>
 /// <item>MainWindow.CrossCheck.cs —— 压测收尾后的可选 y-cruncher 交叉验证</item>
-/// <item>MainWindow.YcTab.cs —— y-cruncher 前端页（它原生没有 GUI）</item>
+/// <item>MainWindow.YcTab.cs —— y-cruncher 前端页（档位/进度/判定）</item>
+/// <item>MainWindow.ToolLinks.cs —— 打开官网/工具目录/指定路径</item>
+/// <item>MainWindow.Options.cs —— 参数收集与小时/秒换算</item>
+/// <item>MainWindow.Language.cs —— 语言切换与「上次异常结束」横幅</item>
+/// <item>MainWindow.Elevation.cs —— 提权状态与「以管理员重启」</item>
+/// <item>MainWindow.Shutdown.cs —— 关窗清理</item>
+/// <item>MainWindow.Rows.cs —— ErrorRow 界面数据行</item>
 /// </list>
 /// 改界面控件行为看对应 partial；改压测内核看 Core/StressEngine.cs，不要在这里加算法。
 /// </summary>

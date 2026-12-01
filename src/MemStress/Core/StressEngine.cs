@@ -114,7 +114,7 @@ public sealed unsafe partial class StressEngine : IDisposable
                     {
                         if (ct.IsCancellationRequested) return;
                         bool corrupt = _opt.InjectError && workerIndex == 0 && block.Index == 0 && pass == 1 && pat == patterns[0];
-                        RunOne(pat, block, pass, corrupt, ct);
+                        RunOne(pat, block, pass, corrupt, workerIndex, ct);
                         // 崩溃取证：每跑完一个 (模式, 块) 写一次心跳。放在这里而不是 RunOne 内的
                         // 切片循环里——那是每 4 MiB 一次，快机器上一秒能写几十次，而心跳的价值
                         // 只到「块」这个粒度。也绝不能放进 Report()：那里在错误风暴下每秒
@@ -190,12 +190,22 @@ public sealed unsafe partial class StressEngine : IDisposable
         return Math.Clamp(target, 4L << 20, 256L << 20);
     }
 
-    private void RunOne(PatternKind kind, MemoryBlock block, int pass, bool corrupt, CancellationToken ct)
+    /// <summary>
+    /// 跑一个 (模式, 块)。<paramref name="workerIndex"/> 只用于心跳：Retention 静置期间
+    /// 只有 worker 0 写 heartbeat.txt，否则多个 worker 并发覆写同一个文件，
+    /// 蓝屏后看到的「最后位置」随机跳变，不可信。
+    ///
+    /// 故障注入的置位统一放在这里（2026-12-01 审计 B 项）：此前 Retention 分支和
+    /// 通用分支各有一套 <c>_faultPending = true … finally = false</c>，且字段是全引擎
+    /// 共享的普通 bool——worker 0 置位到它第一次 ApplyFault 清位之间有几微秒窗口，
+    /// 其他 worker 的 ApplyFault 恰好撞进来就把注入「偷走」，错误落在别的块上。
+    /// 实测：并发压 CPU 时 64 条注入错误出现在块 11 而非块 0。
+    /// 现在字段是 [ThreadStatic]（见 FaultInject.cs），置位/清位只在本线程，这里只剩一处。
+    /// </summary>
+    private void RunOne(PatternKind kind, MemoryBlock block, int pass, bool corrupt, int workerIndex, CancellationToken ct)
     {
         byte* p = block.Base;
         long len = block.Size;
-        long done = 0;
-        long slice = SliceBytes;
 
         // Retention 不走切片循环：它的静置是「整块一次」（写满 → 静置 → 整块回读）。
         // 若按切片切，一个 32 MiB 的块会被切成 4 片、每片静置 180 秒，
@@ -207,22 +217,45 @@ public sealed unsafe partial class StressEngine : IDisposable
         if (kind == PatternKind.Retention)
         {
             ct.ThrowIfCancellationRequested();
-            // 注入由 Retention 内部在「写完、静置前」落地（见 StressEngine.Retention.cs）。
-            // 这里只需把 _faultPending 置上，让第一趟写入后触发 ApplyFault。
             if (corrupt)
             {
                 _faultPending = true;
-                try { Retention(p, len, block, pass, ct, this); }
+                try { Retention(p, len, block, pass, workerIndex, ct, this); }
                 finally { _faultPending = false; }
             }
             else
             {
-                Retention(p, len, block, pass, ct, this);
+                Retention(p, len, block, pass, workerIndex, ct, this);
             }
             Interlocked.Add(ref _bytesDone, len);
             return;
         }
 
+        // 故障注入：在模式**写完、开始校验之前**破坏内存，让模式自己的校验去发现。
+        //
+        // 早期版本这里是直接构造一条 MemoryError 调 Report()——那等于绕过全部模式逻辑，
+        // 只验证了「日志链路能写」和「CSV 能落盘」，**完全没有验证模式能否抓到错误**。
+        // 六个模式全都「检出」是必然的，因为这个分支跟模式无关。
+        //
+        // 现在改为：置待注入标志，由各模式在写完数据后调用 ApplyFault() 落地。
+        // 若某个模式的校验范围漏了、比较写错了，这里就会检出 0 条，当场露馅。
+        //
+        // 实现上只是让本 (模式, 块) 跑两遍：第一遍置标志、模式写完即注入、校验必然检出；
+        // 第二遍不注入，让块回到干净状态。Retention 分支同样跑两遍（见上）。
+        if (corrupt)
+        {
+            _faultPending = true;
+            try { RunPattern(kind, p, len, block, pass, workerIndex, ct); }
+            finally { _faultPending = false; }
+        }
+        RunPattern(kind, p, len, block, pass, workerIndex, ct);
+    }
+
+    /// <summary>切片循环本体。注入置位在 <see cref="RunOne"/>，这里只管按切片分发。</summary>
+    private void RunPattern(PatternKind kind, byte* p, long len, MemoryBlock block, int pass, int workerIndex, CancellationToken ct)
+    {
+        long done = 0;
+        long slice = SliceBytes;
         while (done < len)
         {
             ct.ThrowIfCancellationRequested();
@@ -239,26 +272,6 @@ public sealed unsafe partial class StressEngine : IDisposable
             }
             done += n;
             Interlocked.Add(ref _bytesDone, n);
-        }
-        if (corrupt)
-        {
-            // 故障注入：在模式**写完、开始校验之前**破坏内存，让模式自己的校验去发现。
-            //
-            // 早期版本这里是直接构造一条 MemoryError 调 Report()——那等于绕过全部模式逻辑，
-            // 只验证了「日志链路能写」和「CSV 能落盘」，**完全没有验证模式能否抓到错误**。
-            // 六个模式全都「检出」是必然的，因为这个分支跟模式无关。
-            //
-            // 现在改为：置待注入标志，由各模式在写完数据后调用 ApplyFault() 落地。
-            // 若某个模式的校验范围漏了、比较写错了，这里就会检出 0 条，当场露馅。
-            _faultPending = true;
-            try
-            {
-                RunOne(kind, block, pass, corrupt: false, ct);
-            }
-            finally
-            {
-                _faultPending = false;
-            }
         }
     }
 
@@ -292,7 +305,7 @@ public sealed unsafe partial class StressEngine : IDisposable
 
     internal void SetBeatState(Heartbeat.State s) => _beatState = s;
 
-    private void Report(MemoryError err, long scopeTotal)
+    private void Report(MemoryError err)
     {
         // 阈值判定放在去重锁**之前**：锁内只有字典更新，取消后不该被去重逻辑拖住。
         // stopLimit == 0 时热路径只有一次字段读 + 一次比较，不加锁、不分配。

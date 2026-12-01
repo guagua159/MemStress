@@ -71,7 +71,7 @@ public sealed unsafe partial class StressEngine
             }
         }
         for (; i < len; i++)
-            if (p[i] != value) owner.Report(Mk(pattern, block, p + i, pass, value, p[i]), len / 8);
+            if (p[i] != value) owner.Report(Mk(pattern, block, p + i, pass, value, p[i]));
     }
 
     /// <summary>
@@ -81,6 +81,6 @@ public sealed unsafe partial class StressEngine
     private static void ScanByteRun(byte* p, int len, byte value, MemoryBlock block, int pass, string pattern, StressEngine owner)
     {
         for (int i = 0; i < len; i++)
-            if (p[i] != value) owner.Report(Mk(pattern, block, p + i, pass, value, p[i]), len);
+            if (p[i] != value) owner.Report(Mk(pattern, block, p + i, pass, value, p[i]));
     }
 }

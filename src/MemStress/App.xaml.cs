@@ -70,6 +70,12 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Any(a => a is "--arena-guard"))
+        {
+            Shutdown(SelfTest.RunArenaGuardTest());
+            return;
+        }
+
         if (e.Args.Any(a => a is "--selftest" or "--inject-error" or "--toolselftest" or "--wheaselftest" or "--toolscan"))
         {
             int code = SelfTest.Run(e.Args);

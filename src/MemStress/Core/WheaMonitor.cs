@@ -20,6 +20,14 @@ public sealed class WheaMonitor : IDisposable
     private bool _disposed;
     private bool _queryable = true;
     private string? _scriptPath;
+    /// <summary>
+    /// 重入门闩（审计 K 项）：Timer 周期 15s，但一次 Poll 要起一个 powershell.exe 再跑
+    /// Get-WinEvent——冷启动或日志服务繁忙时可能超过 15s，System.Threading.Timer 不等上一次
+    /// 完成，会并发起第二个 PowerShell。两个 Poll 同时查同一窗口不会重复计数（去重靠锁），
+    /// 但白耗一份进程开销，且两个 powershell 争抢事件日志句柄会拖慢彼此。
+    /// 0 = 空闲，1 = 正在轮询。CompareExchange 保证只有一个线程进入。
+    /// </summary>
+    private int _polling;
     /// <summary>挂起（睡眠）时刻。唤醒时用它把查询窗口接上，睡眠段的事件才不漏。</summary>
     private DateTime _suspendAt;
 
@@ -127,6 +135,7 @@ ConvertTo-Json -InputObject @{ ok = $true; events = $out } -Compress -Depth 4
     private void Poll()
     {
         if (_disposed) return;
+        if (Interlocked.CompareExchange(ref _polling, 1, 0) != 0) return;
         try
         {
             var events = QueryEvents();
@@ -149,6 +158,7 @@ ConvertTo-Json -InputObject @{ ok = $true; events = $out } -Compress -Depth 4
             }
         }
         catch { _queryable = false; }
+        finally { Volatile.Write(ref _polling, 0); }
     }
 
     private static bool SameHead(string a, string b) =>
