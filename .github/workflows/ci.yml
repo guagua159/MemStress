@@ -23,6 +23,9 @@ jobs:
   build-and-selftest:
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      run_matrix: ${{ steps.matrix-gate.outputs.run }}
+      reason: ${{ steps.matrix-gate.outputs.reason }}
 
     steps:
       # fetch-depth: 0 拉全量历史。矩阵门控要用 git diff 比较 base 与 head，
@@ -100,10 +103,12 @@ jobs:
           }
           Write-Output "版本一致"
 
-      # 矩阵校验的是「7 种模式 × 9 种故障能否检出」——检测力的回归，约 2.3 分钟。
+      # 矩阵校验的是「7 种模式 × 9 种故障能否检出」——检测力的回归。
       # 只在可能改变这个结论的改动上跑；文档、界面、外部工具、报告排版跑它没有信息量。
-      # 判断不出结果时一律保守全跑：宁可多花 2 分钟，也不能让一次真实回归
+      # 判断不出结果时一律保守全跑：宁可多花一分钟，也不能让一次真实回归
       # 因为过滤逻辑的漏洞被静默放过。
+      #
+      # 门控在这里算一次、输出给 matrix job 用，而不是 7 个 matrix job 各算一遍。
       - name: 判断是否需要跑故障注入矩阵
         id: matrix-gate
         shell: bash
@@ -119,13 +124,9 @@ jobs:
           run=$(echo "$out" | grep -oP '^run=\K(true|false)' | head -1)
           reason=$(echo "$out" | grep -oP '^reason=\K.*' | head -1)
           echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
           echo "### 故障注入矩阵：$([ "$run" = "true" ] && echo 执行 || echo 跳过)" >> "$GITHUB_STEP_SUMMARY"
           echo "$reason" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: 63 格故障注入矩阵
-        if: steps.matrix-gate.outputs.run == 'true'
-        shell: bash
-        run: bash scripts/matrix-test.sh
 
       # 跳过时显式留痕：跳过不等于通过，不能让它看起来像跑过了。
       - name: 矩阵已跳过（不代表通过）
@@ -135,4 +136,40 @@ jobs:
           echo "::notice::本次未运行 63 格故障注入矩阵——改动不涉及检测力。"
           echo "这不等于「矩阵通过」：检测力在本提交上未经校验。"
           echo "需要校验时在 Actions 页手动触发并勾选 force_matrix。"
+
+  # 63 格矩阵拆成 7 个 job（每模式一个、各 9 格串行）并行跑在不同 runner 上。
+  #
+  # 为什么能并行：strategy.matrix 的每个 job 是独立虚拟机，不抢内存带宽。
+  # （同机多进程并行不行，见 matrix-test.sh 头部注释。）
+  #
+  # 代价与收益：每个 job 各付 ~21s 固定开销（checkout + setup-dotnet + build），
+  # 7 个合计 ~150s 计费时间；但 wall time 从单 job 串行 63 格的 ~35s + 固定开销，
+  # 降到 ~21s + 9 格 × ~0.6s ≈ 27s。公开仓库 runner 分钟免费，取 wall time。
+  #
+  # 每个 matrix job 重新 build 而不是传 artifact：exe 250 KB + 依赖 ~1 MB，
+  # 上传下载 artifact 的秒数与增量 build（13s）相当，还多一套 upload/download 可出错。
+  #
+  # needs: build——矩阵依赖自检先过。自检都红的时候跑矩阵没有信息量。
+  matrix:
+    needs: build-and-selftest
+    if: needs.build-and-selftest.outputs.run_matrix == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        pattern: [MovingInversion, AddressAsData, RandomFill, BlockCopy, WalkingOnes, Checkerboard, ModuloX]
+    name: 矩阵 ${{ matrix.pattern }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+      - name: 构建
+        run: dotnet build src/MemStress/MemStress.csproj -v q --nologo
+      - name: 9 格故障注入（${{ matrix.pattern }}）
+        shell: bash
+        env:
+          MATRIX_PATTERN: ${{ matrix.pattern }}
+        run: bash scripts/matrix-test.sh
 

@@ -8,6 +8,9 @@
 *.json     text
 *.yml      text
 *.yaml     text
+# bash 脚本在 Windows 检出时若转成 CRLF，Git Bash / WSL 跑它直接报「\r: command not found」。
+# CI runner 检出是 LF 没事，本地复现矩阵会踩。强制任何平台都 LF。
+*.sh       text eol=lf
 
 # manifest 必须保持 UTF-8：写中文注释会让 SxS 报「并行配置不正确」，
 # 该属性只约束 Git 读写编码，不改文件内容。

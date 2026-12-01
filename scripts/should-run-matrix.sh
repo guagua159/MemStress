@@ -22,7 +22,11 @@ set -u
 
 # 相关文件：改变「怎么读写校验」「怎么注入故障」「怎么记错误」「怎么解析参数」
 # 「怎么构建」的改动。锚定整条路径，避免 Core/ 下无关文件被误判。
-SENSITIVE='^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError)\.cs|src/MemStress/SelfTest[^/]*\.cs|src/MemStress/MemStress\.csproj|scripts/matrix-test\.sh|\.github/workflows/ci\.yml)$'
+# SelfTest 只列两个：SelfTest.cs 含 Run 主循环、监控判据与退出码；SelfTest.Usage.cs 与
+# 检测力无关但和参数解析是「改一边必须改另一边」的配对，一起列进来防漏。
+# SelfTest.P0/Tools/YcTail/ChunkSizing/ArenaGuard 都不影响矩阵结论，不列——
+# 列了只是每次改它们白跑一轮矩阵（曾经 SelfTest[^/]* 把它们全算进去）。
+SENSITIVE='^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|scripts/matrix-test\.sh|\.github/workflows/ci\.yml)$'
 
 EVENT=${EVENT:-}
 BASE=${BASE:-}

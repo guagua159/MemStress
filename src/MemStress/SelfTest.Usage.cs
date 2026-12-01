@@ -24,6 +24,7 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --yctailtest          验证 y-cruncher 日志解析与失败判定（含措辞覆盖）
   --p0test              验证 CSV 转义与日志写失败降级
   --chunksizingtest     验证块大小推荐算法的 8 组固定输入
+  --arena-guard         验证块大小契约（<1 MiB 或非 32 字节倍数必须被拒绝）
 
 自检可调参数：
   --seconds N           按时间跑的秒数（默认 8）
@@ -38,6 +39,8 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
                         AddressAlias / Coupling / RowStripe / Burst / Intermittent）
   --no-large-pages      强制用 4 KB 页，便于对比大页影响
   --stop-on-errors N    累计错误数达到 N 时自动停止；0=不自动停止（默认）
+  --stop-on-first-error 配合 --inject-error：检出第一条错误就结束（矩阵用，--seconds 变上限）
+  --skip-sysinfo        跳过 WMI 机器信息采集（矩阵用，省 2 秒/格；报告里机型字段留空）
   --report PATH         报告输出路径（默认会话目录 report.md）
 
 说明：

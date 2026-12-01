@@ -256,6 +256,14 @@ public sealed unsafe partial class StressEngine : IDisposable
     {
         long done = 0;
         long slice = SliceBytes;
+        // 记账语义：_bytesDone 是「已完成的切片字节」，在切片**跑完后**累加。
+        // 后果（已知、有意保留）：错误可以在切片校验中途就报出（ModuloX 的 128 MiB 切片
+        // 要 2 秒，错误在前几十毫秒就出现），此时 _bytesDone 仍可能是 0。
+        // 因此「Errors > 0 而 BytesDone == 0」是合法状态，不是矛盾。
+        // 不改成切片前记账：那会让进度条「先跳后跑」，Percent 失真；
+        // 也不按子块记账：每 4 MiB 一次 Interlocked 是热路径上的无谓开销。
+        // 消费方要判「有没有跑过」时，注入模式下应看 Errors 而不是 BytesDone
+        //（SelfTest.cs 已按此处理）。
         while (done < len)
         {
             ct.ThrowIfCancellationRequested();

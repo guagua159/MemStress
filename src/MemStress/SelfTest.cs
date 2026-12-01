@@ -45,6 +45,11 @@ public static partial class SelfTest
             // 错误数达到 N 即自动停止；0 = 不自动停止（默认）。负数按 0 处理并在下面留痕。
             StopOnErrors = ParseStopOnErrors(args)
         };
+        // 矩阵用：检出第一条错误就结束，不等 --seconds 到。这是自检层的控制参数，
+        // 不是压测参数——不进 TestOptions，免得 Describe() 把它写进报告。
+        // 只对 --inject-error 有意义；--seconds 在这个模式下变成「上限」而不是「至少」。
+        // 原行为（跑满时长）由不带此参数的调用保留，语义不变。
+        bool stopOnFirstError = args.Contains("--stop-on-first-error");
 
         Console.WriteLine($"[selftest] 参数: {opt.Describe()}");
         // 矩阵回归用：跳过 WMI 机器信息采集。4 次 PowerShell 查询本机实测约 2.1 秒，
@@ -96,11 +101,26 @@ public static partial class SelfTest
             Console.WriteLine($"[selftest] Retention：静置 {settle}s，监控时长延长至 {effectiveDuration}s（保证第一轮跑完）");
         }
 
+        // 轮询间隔 100ms：注入的错误在第 1 秒内就全部出现，1 秒轮询会在检出后多等近 1 秒。
+        // 进度行仍每秒打一行（用 nextReport 控制），输出格式不变，CI 的 grep 不受影响。
+        int pollMs = stopOnFirstError ? 100 : 1000;
+        double nextReport = 0;
         while (sw.Elapsed.TotalSeconds < effectiveDuration && engine.IsRunning)
         {
-            Thread.Sleep(1000);
+            Thread.Sleep(pollMs);
             var m = engine.Snapshot();
-            Console.WriteLine($"[进度] {m.Elapsed.TotalSeconds:F0}s {m.Percent:F1}% {m.GigaBytesPerSecond:F2} GiB/s 错误 {m.Errors}");
+            if (sw.Elapsed.TotalSeconds >= nextReport)
+            {
+                Console.WriteLine($"[进度] {m.Elapsed.TotalSeconds:F0}s {m.Percent:F1}% {m.GigaBytesPerSecond:F2} GiB/s 错误 {m.Errors}");
+                nextReport = sw.Elapsed.TotalSeconds + 1;
+            }
+            // 检出即停（矩阵用）。慢模式（ModuloX）第一轮校验要 2 秒，它会自然等到检出为止；
+            // 快模式 1 秒内就出结果，不用再陪慢模式等满 2 秒。
+            if (stopOnFirstError && m.Errors > 0)
+            {
+                Console.WriteLine($"[selftest] 检出 {m.Errors} 条错误，提前结束（--stop-on-first-error）");
+                break;
+            }
         }
         engine.Stop();
         whea.Stop();
@@ -168,7 +188,12 @@ public static partial class SelfTest
             ok = csvRows > 0 && jsonlErrorRows > 0 && errors.Count > 0;
             if (!ok) Console.WriteLine("[selftest] 失败：注入的错误没有完整落盘");
         }
-        if (snap.BytesDone <= 0) { Console.WriteLine("[selftest] 失败：没有产生任何读写量"); ok = false; }
+        // 「没有读写量」只在非注入模式下是失败。注入模式下错误可能在第一个切片校验中途
+        // 就报出（ModuloX 的 128 MiB 切片要 2 秒，错误 1 秒内就出现），而 BytesDone 按切片记账，
+        // 此时还是 0——早先这里无条件判 FAIL，于是「检出 200 条错误」被写成「没有读写量」。
+        // 本机复现：同机并行 4 个 ModuloX/BusLane 自检，其中一个 errors=86481 却 FAIL。
+        // 这也是 matrix-test.sh 注释里「并行有一格检出 0 条」的真正根因——不是没检出，是记账没赶上。
+        if (snap.BytesDone <= 0 && !opt.InjectError) { Console.WriteLine("[selftest] 失败：没有产生任何读写量"); ok = false; }
         // 报告写不出来也算失败：报告是给用户看的唯一交付物，缺了它测试数据拿不到人手里。
         if (!reportWritten) { Console.WriteLine("[selftest] 失败：报告没有写入"); ok = false; }
         Console.WriteLine(ok ? "[selftest] PASS" : "[selftest] FAIL");
