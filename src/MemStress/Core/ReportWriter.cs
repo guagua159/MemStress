@@ -46,6 +46,18 @@ public static class ReportWriter
         /// <summary>软件侧失败记录（启动失败、交叉验证异常等）。空表示没有。</summary>
         public List<string> SoftwareFailures { get; init; } = new();
 
+        /// <summary>
+        /// 上一次会话异常结束时的心跳。null 表示上次正常结束（或没有记录）。
+        ///
+        /// **只作为参考信息，绝不参与 <see cref="Verdict"/>**。它描述的是上一次会话，
+        /// 而判定必须只针对本次——把上次的异常算进本次结论，等于让历史污染当前证据。
+        /// 但它对判读有价值：若上次恰好是在压测中途死掉的，那本身是一条不稳定线索。
+        /// </summary>
+        public Heartbeat.Beat? PreviousSession { get; init; }
+
+        /// <summary>上一次异常结束的会话目录。空串表示无。</summary>
+        public string PreviousSessionDir { get; init; } = "";
+
         public string Verdict
         {
             get
@@ -196,6 +208,33 @@ public static class ReportWriter
                     ? L("Rpt.DiagRunLogMissing", d.RunLogPath)
                     : L("Rpt.DiagViewRunLog", d.RunLogPath));
             }
+            sb.AppendLine();
+        }
+
+        // 上一次会话异常结束：单独一节、明确标注「不影响本次判定」。
+        // 若把它混进「异常诊断」或让它参与 Verdict，就是让历史污染当前证据。
+        if (d.PreviousSession is { } prev)
+        {
+            sb.AppendLine(L("Rpt.SecPrevious"));
+            sb.AppendLine();
+            sb.AppendLine(L("Rpt.PrevIntro"));
+            sb.AppendLine();
+            string when = prev.Time == default
+                ? L("Heartbeat.UnknownTime")
+                : prev.Time.ToString("yyyy-MM-dd HH:mm:ss");
+            sb.AppendLine(L("Rpt.PrevWhen", when));
+            if (prev.Pattern.Length > 0)
+            {
+                sb.AppendLine(L("Rpt.PrevWhere", prev.Pattern, prev.BlockIndex,
+                    L(prev.State switch
+                    {
+                        Heartbeat.State.Settling => "Heartbeat.StateSettling",
+                        Heartbeat.State.Verifying => "Heartbeat.StateVerifying",
+                        _ => "Heartbeat.StateRunning"
+                    })));
+            }
+            if (d.PreviousSessionDir.Length > 0)
+                sb.AppendLine(L("Rpt.PrevDir", d.PreviousSessionDir));
             sb.AppendLine();
         }
 

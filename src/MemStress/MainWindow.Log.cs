@@ -148,7 +148,12 @@ public partial class MainWindow
             RunLogPath = _log?.RunLogPath ?? "",
             RunLogError = _log?.RunLogFailed == true ? (_log.LastRunLogError ?? "未知原因") : "",
             LogWriteError = _log?.WriteFailed == true ? (_log.LastWriteError ?? "未知原因") : "",
-            SoftwareFailures = _softwareFailures.ToList()
+            SoftwareFailures = _softwareFailures.ToList(),
+            // 上次异常结束的会话：只作参考，不参与 Verdict（见 ReportData 的注释）。
+            // 用字段而不是重新扫一次目录：启动时已扫过，重复扫会在长会话后又报出
+            // 「上次异常结束」——而那个「上次」可能就是本次的前身，属于误导。
+            PreviousSession = _previousSession,
+            PreviousSessionDir = _previousSessionDir
         };
     }
 }

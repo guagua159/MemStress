@@ -288,4 +288,11 @@
   <s:String x:Key="Pattern.Desc.Retention">保留时间：写完静置一段时间再回读，专抓单元漏电与刷新不足（其余模式都是写完立即读，测不到这一类）</s:String>
   <s:String x:Key="Status.SleepNotBlocked">无法阻止系统睡眠，静置时长可能不准</s:String>
 
+  <!-- 报告：上次会话异常结束（仅供参考，不影响本次判定） -->
+  <s:String x:Key="Rpt.SecPrevious">## 上次会话异常结束</s:String>
+  <s:String x:Key="Rpt.PrevIntro">**以下内容仅供参考，不影响本次判定。** 上一次会话没有走到正常收尾（可能是蓝屏、断电或被强制结束），工具只在启动时记下它最后的位置。若那一次也是在压测中途死掉的，这本身是一条不稳定线索；但本次测试的结论只依据本次数据。</s:String>
+  <s:String x:Key="Rpt.PrevWhen">- 时间：{0}</s:String>
+  <s:String x:Key="Rpt.PrevWhere">- 最后位置：{0} / 第 {1} 块 / {2}</s:String>
+  <s:String x:Key="Rpt.PrevDir">- 会话目录：{0}</s:String>
+
 </ResourceDictionary>

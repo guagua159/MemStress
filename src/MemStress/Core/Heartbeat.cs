@@ -70,31 +70,47 @@ public static class Heartbeat
     /// <summary>
     /// 找最近的、非正常结束的会话。返回 null 表示上次运行正常结束（或从未跑过）。
     ///
-    /// 只看最近若干个会话目录：更早的残留多半是历史遗留（例如这个功能上线前就存在的），
-    /// 全部报出来会变成噪音。
+    /// **只扫描带 heartbeat.txt 的目录**，不按「最近 N 个目录」再筛。
+    /// 早期实现是「取名字倒序的前 20 个目录，再在里面找心跳」，实测踩过：
+    /// 跑一轮自检会产生十几个 `-selftest` 目录，它们按名字排在更早的 `-gui` 目录前面，
+    /// 于是一个真实存在的 GUI 崩溃心跳被挤出了扫描窗口，界面上什么提示都没有。
+    /// 心跳文件本身很稀疏（只有异常结束的会话才有），枚举它比枚举目录便宜且不会漏。
     /// </summary>
-    public static (string SessionDir, Beat Last)? FindUnfinished(string logsRoot, int scan = 20)
+    public static (string SessionDir, Beat Last)? FindUnfinished(string logsRoot)
     {
         try
         {
             if (!Directory.Exists(logsRoot)) return null;
-            // 目录名带时间戳，倒序即最新优先。
-            var dirs = new DirectoryInfo(logsRoot)
-                .GetDirectories()
-                .Where(d => !d.Name.Equals(AppPaths.DumpsDirName, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(d => d.Name, StringComparer.Ordinal)
-                .Take(scan);
 
-            foreach (var d in dirs)
+            string? bestDir = null;
+            Beat best = default;
+            DateTime bestTime = DateTime.MinValue;
+
+            // 只枚举一层子目录（logs\<会话>\heartbeat.txt），不递归：
+            // dumps\ 里的转储目录不含心跳，无需进入。
+            foreach (var d in new DirectoryInfo(logsRoot).GetDirectories())
             {
                 string p = PathIn(d.FullName);
                 if (!File.Exists(p)) continue;
-                if (TryParse(File.ReadAllText(p), out var beat))
-                    return (d.FullName, beat);
-                // 文件存在但读不懂：仍报告这次会话异常结束，但内容留空。
-                return (d.FullName, default);
+
+                Beat beat;
+                if (!TryParse(File.ReadAllText(p), out beat))
+                {
+                    // 文件存在但读不懂：仍算一次异常结束，内容留空。
+                    beat = default;
+                }
+                // 取心跳文件自身的写入时间最大的那个：目录名虽含时间戳，
+                // 但文件时间是「最后被写过」的时刻，更贴近事实，也不受目录重命名影响。
+                DateTime t;
+                try { t = File.GetLastWriteTimeUtc(p); } catch { t = DateTime.MinValue; }
+                if (bestDir == null || t > bestTime)
+                {
+                    bestDir = d.FullName;
+                    best = beat;
+                    bestTime = t;
+                }
             }
-            return null;
+            return bestDir == null ? null : (bestDir, best);
         }
         catch { return null; }
     }

@@ -130,7 +130,11 @@ public static partial class SelfTest
             Whea = whea.Events.ToList(),
             WheaQueryable = whea.Queryable,
             Completed = !stoppedByLimit,
-            StopReason = stopReason
+            StopReason = stopReason,
+            // 自检不写心跳（短时自动化，不需要崩溃取证），但报告里仍反映这台机器的
+            // 上一次异常结束——它对判读有参考价值，且由 ReportWriter 明确标注
+            // 「不影响本次判定」。注意要排除本次自己刚建的会话目录。
+            PreviousSession = FindPreviousSessionExcluding(log.SessionDir)
         };
 
         string reportPath = GetString(args, "--report", Path.Combine(log.SessionDir, "report.md"));
@@ -169,6 +173,23 @@ public static partial class SelfTest
         if (!reportWritten) { Console.WriteLine("[selftest] 失败：报告没有写入"); ok = false; }
         Console.WriteLine(ok ? "[selftest] PASS" : "[selftest] FAIL");
         return ok ? 0 : 2;
+    }
+
+    /// <summary>
+    /// 找「上一次异常结束」的心跳，**排除本次会话目录**。
+    ///
+    /// 为什么必须排除：心跳功能上线后，任何一次会话在启动瞬间都会创建自己的目录。
+    /// 若不排除，自检会把自己刚建的空目录报成「上次异常结束」——那不是历史，
+    /// 是本次自己，属于把干扰当成证据。
+    /// </summary>
+    private static Heartbeat.Beat? FindPreviousSessionExcluding(string currentDir)
+    {
+        var found = Heartbeat.FindUnfinished(AppPaths.LogsRoot);
+        if (found is not { } f) return null;
+        if (string.Equals(Path.GetFullPath(f.SessionDir),
+                Path.GetFullPath(currentDir), StringComparison.OrdinalIgnoreCase))
+            return null;
+        return f.Last;
     }
 
     /// <summary>

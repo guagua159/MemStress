@@ -87,6 +87,11 @@ public partial class MainWindow
         return v.StartsWith('!') ? fallback : v;
     }
 
+    /// <summary>启动时检测到的「上次异常结束」的会话。存下来供报告引用——
+    /// 报告生成时不应重新扫目录，否则长会话结束后会报出本次自己。</summary>
+    private Heartbeat.Beat? _previousSession;
+    private string _previousSessionDir = "";
+
     /// <summary>
     /// 启动时检查上次是否非正常结束，若有则在状态栏与日志里说明。
     ///
@@ -98,6 +103,9 @@ public partial class MainWindow
     {
         var found = Heartbeat.FindUnfinished(AppPaths.LogsRoot);
         if (found is not { } f) return;
+
+        _previousSession = f.Last;
+        _previousSessionDir = f.SessionDir;
 
         string when = f.Last.Time == default
             ? UiLanguage.L("Heartbeat.UnknownTime")

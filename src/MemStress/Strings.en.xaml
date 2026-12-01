@@ -293,4 +293,11 @@
   <s:String x:Key="Pattern.Desc.Retention">Retention: write, leave idle, then read back; targets charge leakage and weak refresh (every other pattern reads back immediately and cannot reach this).</s:String>
   <s:String x:Key="Status.SleepNotBlocked">Could not block system sleep; the settle duration may be inaccurate</s:String>
 
+  <!-- Report: previous session ended abnormally (reference only, does not affect this verdict) -->
+  <s:String x:Key="Rpt.SecPrevious">## 上次会话异常结束</s:String>
+  <s:String x:Key="Rpt.PrevIntro">**For reference only; this does not affect the verdict for this run.** The previous session never reached a normal finish (possible BSOD, power loss or force-kill), and the tool recorded only where it last was. If that run also died mid-test, that is itself a hint of instability - but the verdict below rests on this run's data alone.</s:String>
+  <s:String x:Key="Rpt.PrevWhen">- 时间：{0}</s:String>
+  <s:String x:Key="Rpt.PrevWhere">- 最后位置：{0} / block {1} / {2}</s:String>
+  <s:String x:Key="Rpt.PrevDir">- 会话目录：{0}</s:String>
+
 </ResourceDictionary>
