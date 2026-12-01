@@ -46,6 +46,14 @@ jobs:
       - name: 构建（要求 0 错误 0 警告）
         run: dotnet build src/MemStress/MemStress.csproj -v q --nologo
 
+      # BOM 守卫：含非 ASCII 的 .ps1/.manifest 必须带 UTF-8 BOM（PowerShell 5.1 / SxS 按代码页读）。
+      # 本地 pre-commit 钩子会自动修；这里是兜底，抓 --no-verify 绕过钩子的提交。
+      # 这一步用 pwsh（7.x，默认 UTF-8）而不是 powershell（5.1）——脚本自己带 BOM 两者都能跑，
+      # 但 runner 上 5.1 可能不存在。
+      - name: BOM 守卫（.ps1/.manifest 含中文必须带 BOM）
+        shell: pwsh
+        run: ./scripts/check-bom.ps1
+
       - name: 基础自检
         run: .\MemStress.exe --selftest --seconds 5 --percent 0.04 --chunk 64
 

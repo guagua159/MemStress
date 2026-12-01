@@ -1,0 +1,9 @@
+#!/bin/sh
+# pre-push：推送前跑一遍本地自检，红的 CI 在本地就拦住。
+# 安装：sh scripts/install-hooks.sh（或手动复制到 .git/hooks/）。
+# 
+# 用 -Full：推上去的东西 CI 会全跑矩阵，本地也该全跑，不看工作树门控
+# （push 时工作树通常是干净的，门控会退化成「看最近一次提交」，不如直接全跑）。
+# 
+# 想跳过：git push --no-verify。CI 还是会跑，只是把红灯从本地挪到了 Actions 页。
+exec powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -Full

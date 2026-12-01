@@ -1,0 +1,60 @@
+﻿# check-bom.ps1 —— 守住「哪些文件必须带 UTF-8 BOM」这条约定。
+#
+# 根因：Windows PowerShell 5.1（powershell.exe）读无 BOM 的 UTF-8 脚本时按系统代码页
+#（中文机器是 GBK）解码，中文注释里某些多字节序列会被当成引号/括号，整个脚本解析失败。
+# PowerShell 7（pwsh）默认 UTF-8 不受影响；但本机与用户机器上双版本并存，且文件管理器
+# 右键「使用 PowerShell 运行」走的是 5.1。CI 的 shell: pwsh 是 7，所以 CI 永远抓不到这个错。
+#
+# 同类坑：app.manifest 的中文注释（MAINTENANCE §5），SxS 读到非 BOM UTF-8 会报
+#「并行配置不正确」。.gitattributes 的 working-tree-encoding=UTF-8 对 UTF-8 是 no-op，
+# git 不会替我们加 BOM——BOM 是文件内容的一部分，只能靠工具守。
+#
+# 只检查「Windows 上会被按代码页读」的扩展名：.ps1 .manifest .bat .cmd。
+# .cs/.md/.yml/.sh/.json 的消费者全默认 UTF-8，给它们加 BOM 反而有害（bash 首行会报错）。
+#
+# 用法：
+#   powershell -File scripts/check-bom.ps1            只检查，有违规 exit 2（CI 用）
+#   powershell -File scripts/check-bom.ps1 -Fix       发现即修：加 BOM 并 git add（pre-commit 用）
+#   powershell -File scripts/check-bom.ps1 -Staged     只查暂存区文件（pre-commit 用，快）
+param([switch]$Fix, [switch]$Staged)
+
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location $root
+try {
+  $pattern = '\.(ps1|manifest|bat|cmd)$'
+  if ($Staged) {
+    $files = (git diff --cached --name-only --diff-filter=ACMR) | Where-Object { $_ -match $pattern }
+  } else {
+    $files = (git ls-files) | Where-Object { $_ -match $pattern }
+  }
+  $bad = @()
+  foreach ($f in $files) {
+    if (-not (Test-Path -LiteralPath $f)) { continue }
+    $b = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $f).Path)
+    if ($b.Length -eq 0) { continue }
+    $hasBom = ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)
+    if ($hasBom) { continue }
+    $nonAscii = $false
+    foreach ($x in $b) { if ($x -ge 0x80) { $nonAscii = $true; break } }
+    if ($nonAscii) { $bad += $f }
+  }
+  if ($bad.Count -eq 0) { Write-Output '[bom] OK'; exit 0 }
+
+  if ($Fix) {
+    foreach ($f in $bad) {
+      $b = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $f).Path)
+      $out = New-Object byte[] ($b.Length + 3)
+      $out[0] = 0xEF; $out[1] = 0xBB; $out[2] = 0xBF
+      [Array]::Copy($b, 0, $out, 3, $b.Length)
+      [IO.File]::WriteAllBytes((Resolve-Path -LiteralPath $f).Path, $out)
+      if ($Staged) { git add -- $f | Out-Null }
+      Write-Output ('[bom] 已加 BOM：' + $f)
+    }
+    Write-Output ('[bom] FIX 修了 {0} 个文件' -f $bad.Count)
+    exit 0
+  }
+
+  foreach ($f in $bad) { Write-Output ('[bom] FAIL 含非 ASCII 但无 UTF-8 BOM：' + $f) }
+  Write-Output '[bom] 修法：powershell -File scripts/check-bom.ps1 -Fix'
+  exit 2
+} finally { Pop-Location }

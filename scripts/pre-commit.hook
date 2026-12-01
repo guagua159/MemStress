@@ -1,0 +1,12 @@
+#!/bin/sh
+# pre-commit：守住「含非 ASCII 的 .ps1/.manifest/.bat/.cmd 必须带 UTF-8 BOM」。
+# 安装：cp scripts/pre-commit.hook .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+#
+# 为什么用钩子而不是 .gitattributes：git 对 working-tree-encoding=UTF-8 是 no-op，
+# 不会替文件加 BOM；BOM 是文件内容的一部分，只能在提交前由工具写入。
+# 为什么自动修而不只是报错：维护者没必要知道这条规则——发现即修、自动重新暂存，
+# 提交照常进行，只是 diff 里多 3 个字节。报错会让人去搜「BOM 怎么加」，那是浪费。
+#
+# 跳过：git commit --no-verify。CI 的 check-bom 步骤会兜底。
+# 只查暂存区（-Staged）：提交时只动这些文件，全仓扫描是 CI 的事。
+exec powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-bom.ps1 -Staged -Fix

@@ -11,6 +11,13 @@
 # bash 脚本在 Windows 检出时若转成 CRLF，Git Bash / WSL 跑它直接报「\r: command not found」。
 # CI runner 检出是 LF 没事，本地复现矩阵会踩。强制任何平台都 LF。
 *.sh       text eol=lf
+# git 钩子源文件同理，装到 .git/hooks/ 后由 sh 执行
+*.hook     text eol=lf
+# 含中文的 .ps1 / .manifest 必须带 UTF-8 BOM：PowerShell 5.1 读无 BOM 的 UTF-8 会按 GBK 解码，
+# 中文注释里的多字节序列会被当成引号，整个脚本解析失败（verify.ps1 第一版就这么炸过）；
+# app.manifest 同理会报「并行配置不正确」。BOM 是文件内容的一部分、随文件入库，
+# gitattributes 管不了它（下面的 working-tree-encoding=UTF-8 对 UTF-8 是 no-op）。
+# 守它的是 scripts/check-bom.ps1：pre-commit 钩子自动加，CI 兜底检查。
 
 # manifest 必须保持 UTF-8：写中文注释会让 SxS 报「并行配置不正确」，
 # 该属性只约束 Git 读写编码，不改文件内容。
