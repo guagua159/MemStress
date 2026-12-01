@@ -55,9 +55,21 @@ public partial class MainWindow : Window
     /// </summary>
     private readonly List<string> _softwareFailures = new();
 
+    /// <summary>用户是否亲手改过块大小。改过之后不再自动覆盖他的选择。</summary>
+    private bool _chunkTouched;
+
+    /// <summary>正在由程序写入 ChunkBox。用于把「程序赋值」与「用户输入」区分开——
+    /// 两者都会触发 TextChanged，不区分就会把自己算的值当成用户输入。</summary>
+    private bool _suppressChunkTouch;
+
     public MainWindow()
     {
         InitializeComponent();
+        // XAML 里的 Text="256" 在 InitializeComponent 期间就会触发 TextChanged，
+        // 那时还没有任何用户操作，但 _chunkTouched 已经被置为 true，
+        // 于是自动推荐永远不生效（实测：提示写着推荐 128 MiB，输入框仍是 256）。
+        // 构造完成即视为「用户还没碰过」，把标志清回去。
+        _chunkTouched = false;
         ErrorGrid.ItemsSource = _errors;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _timer.Tick += Timer_Tick;
@@ -86,8 +98,47 @@ public partial class MainWindow : Window
                     $"内存：{info["totalPhysicalMiB"]} MiB，可用 {info["availablePhysicalMiB"]} MiB\n" +
                     $"大页粒度：{info["largePageMinimumKB"]} KB   NUMA 节点：{info["numaNodes"]}";
                 AppendLog($"[信息] {info["cpu"]} / {info["mainboard"]} / 可用 {info["availablePhysicalMiB"]} MiB");
+                ApplyChunkRecommendation();
             });
         });
+    }
+
+    /// <summary>
+    /// 按硬件填推荐块大小。只在用户没改过输入框时覆盖。
+    ///
+    /// 放在机器信息采集完成之后（同一个 Dispatcher.Invoke 内）：Native 的 L3 探针
+    /// 虽然不慢，但界面上「块大小」与「运行信息」应当同时就绪，否则会出现
+    /// 提示写着推荐值而 CPU/内存字段还是「读取中…」的自相矛盾瞬间。
+    /// </summary>
+    private void ApplyChunkRecommendation()
+    {
+        try
+        {
+            // 按界面当前的内存占用比例估算目标，而不是用全部可用内存——
+            // 用户把滑块拉到 20% 时，推荐值应当基于那 20%，否则块数会对不上。
+            long target = (long)(Native.AvailablePhysicalBytes() * (MemPercentSlider.Value / 100.0));
+            int cores = Native.PhysicalCoreCount();
+            int chunk = ChunkSizing.RecommendChunkMiB(target, cores);
+            ChunkHint.Text = ChunkSizing.Explain(target, cores);
+            if (_chunkTouched) return;   // 用户改过就别覆盖，但提示照样给（它反映硬件推荐）
+
+            _suppressChunkTouch = true;
+            try { ChunkBox.Text = chunk.ToString(); }
+            finally { _suppressChunkTouch = false; }
+        }
+        catch (Exception ex)
+        {
+            // 推荐失败保持 XAML 里的 256，不弹窗、不阻断启动。
+            ChunkHint.Text = $"自动推荐失败，沿用默认值：{ex.Message}";
+        }
+    }
+
+    private void ChunkBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        // 程序自己赋值也会触发本事件。不跳过的话，推荐值会被当成「用户输入」，
+        // 第一次采集完成后 _chunkTouched 就永久为真，之后换硬件也不再更新。
+        if (_suppressChunkTouch) return;
+        _chunkTouched = true;
     }
 
     /// <summary>

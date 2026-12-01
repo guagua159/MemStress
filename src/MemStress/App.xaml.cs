@@ -58,6 +58,12 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Any(a => a is "--chunksizingtest"))
+        {
+            Shutdown(SelfTest.RunChunkSizingTest());
+            return;
+        }
+
         if (e.Args.Any(a => a is "--selftest" or "--inject-error" or "--toolselftest" or "--wheaselftest" or "--toolscan"))
         {
             int code = SelfTest.Run(e.Args);

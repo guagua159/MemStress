@@ -98,7 +98,9 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1">
                       <TextBlock Text="块大小 MiB" Style="{StaticResource MetricLabel}" />
-                      <TextBox x:Name="ChunkBox" Text="256" Margin="0,2,0,0" />
+                      <TextBox x:Name="ChunkBox" Text="256" TextChanged="ChunkBox_TextChanged" Margin="0,2,0,0" />
+                      <TextBlock x:Name="ChunkHint" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
+                                 Margin="0,2,0,0" Text="按硬件计算中…" />
                     </StackPanel>
                   </Grid>
 
