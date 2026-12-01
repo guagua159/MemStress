@@ -37,6 +37,12 @@ public partial class App : Application
 
         base.OnStartup(e);
 
+        // 语言包必须在任何窗口创建之前装好：XAML 里的 {DynamicResource ...} 在
+        // InitializeComponent 时就要解析，晚一步就会先显示一遍空文本再刷新。
+        // 命令行自检不走这条路（它在下面几个分支里直接 Shutdown），
+        // 所以自检的控制台输出仍是固定中文——CI 的 grep 断言依赖它。
+        Core.UiLanguage.Apply(Core.UiLanguage.ResolveStartupLanguage());
+
         // --help / -h / /? / --h 也必须在这里拦下：早先没有这个分支，参数被当成「开窗」忽略，
         // 于是脚本里跑 `MemStress.exe --help` 会打开一个 GUI 并挂住，等到超时才失败。
         if (e.Args.Any(a => a is "--help" or "-h" or "/?" or "--h"))

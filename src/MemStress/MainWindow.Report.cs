@@ -55,7 +55,7 @@ public partial class MainWindow
         else
         {
             ReportBannerText.Text = $"报告已显示，但写入文件失败：{probeError}。可用「复制全文」保存。";
-            StatusText.Text = "报告写入失败，详见报告页";
+            StatusText.Text = UiLanguage.L("Status.ReportWriteFailedSeeReport");
         }
         ReportBanner.Visibility = Visibility.Visible;
 
@@ -110,11 +110,11 @@ public partial class MainWindow
         try
         {
             Clipboard.SetText(_lastReportText);
-            StatusText.Text = "报告正文已复制到剪贴板";
+            StatusText.Text = UiLanguage.L("Status.ReportCopied");
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"复制失败：{ex.Message}";
+            StatusText.Text = UiLanguage.L("Status.CopyFailed", ex.Message);
         }
     }
 

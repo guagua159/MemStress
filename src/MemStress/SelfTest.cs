@@ -12,6 +12,11 @@ public static partial class SelfTest
 {
     public static int Run(string[] args)
     {
+        // 自检的控制台输出固定中文（面向 CI 日志与开发者，grep 断言依赖它），
+        // 但 report.md 是给用户看的，应当跟随界面语言。这里只初始化语言，
+        // 不影响任何 Console.WriteLine。
+        UiLanguage.Apply(UiLanguage.ResolveStartupLanguage());
+
         // 外部工具编排的自检单独走一条路：不跑压测，只验证「拉起子进程 → 捕获输出 → 归档 → 落盘」这条链
         if (args.Contains("--toolselftest")) return RunToolSelfTest();
         // 工具发现自检：验证「找得到已安装的第三方工具」，并打印实际搜索了哪些目录
@@ -94,7 +99,7 @@ public static partial class SelfTest
         var report = new ReportWriter.ReportData
         {
             SystemInfo = header,
-            Options = opt.Describe(),
+            Options = opt.DescribeLocalized(),
             SessionDir = log.SessionDir,
             Elapsed = sw.Elapsed,
             TotalBytes = engine.TotalBytes * opt.Patterns.Length,

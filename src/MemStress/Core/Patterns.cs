@@ -38,8 +38,21 @@ public static class Patterns
         _ => k.ToString()
     };
 
-    /// <summary>每个模式压什么，界面上直接展示，避免用户只看进度不懂含义。</summary>
-    public static string Description(PatternKind k) => k switch
+    /// <summary>
+    /// 每个模式压什么，界面上直接展示，避免用户只看进度不懂含义。
+    /// 随界面语言切换：这段文字在「测试模式说明」卡片里，是纯界面文案，
+    /// 但它也会进报告——所以英文界面上跑出来的报告里，模式说明也是英文。
+    /// </summary>
+    public static string Description(PatternKind k)
+    {
+        string key = "Pattern.Desc." + Name(k);
+        string localized = UiLanguage.L(key);
+        // 键漏配时退回中文原文：Core 层不该因为少一条翻译就显示 "!key!"。
+        return localized.StartsWith('!') ? DescriptionZh(k) : localized;
+    }
+
+    /// <summary>中文原文。作为 <see cref="Description"/> 的兜底，也是翻译时的对照基准。</summary>
+    internal static string DescriptionZh(PatternKind k) => k switch
     {
         PatternKind.MovingInversion => "移动反转：走到哪先校验该位置再写补码，正反各一趟，压数据总线与写缓冲",
         PatternKind.AddressAsData => "地址即数据：把块内偏移写进内存再校验，专抓地址译码错误（错误会指出错在哪一行）",

@@ -38,7 +38,7 @@ public partial class MainWindow
 
         // 档位下拉：把「选之前就知道要跑多久」写进条目文字，而不是让用户点开才知道
         foreach (var p in YcPreset.All)
-            CrossCheckPresetBox.Items.Add($"{p.Label}（约 {p.TotalSeconds / 60} 分钟）");
+            CrossCheckPresetBox.Items.Add(UiLanguage.L("YcPreset.ItemText", p.Label, p.TotalSeconds / 60));
         CrossCheckPresetBox.SelectedIndex = 0;   // 默认最快的档，避免误选 4 小时
     }
 
@@ -88,7 +88,7 @@ public partial class MainWindow
 
         var preset = SelectedCrossCheckPreset();
         AppendLog($"[交叉验证] 启动 y-cruncher（{preset.Label}），预计 {preset.TotalSeconds / 60} 分钟…");
-        StatusText.Text = $"交叉验证中：y-cruncher {preset.Label}…";
+        StatusText.Text = UiLanguage.L("Status.CrossCheckRunning", $"y-cruncher {preset.Label}…");
 
         // exe 非空即说明 tool 非空（exe 来自 tool?.ResolvePath()），这里用 ! 明确表态
         var runner = new ExternalTool
@@ -123,7 +123,7 @@ public partial class MainWindow
         {
             var result = await runner.RunYcPresetAsync(exe, preset, _log?.SessionDir ?? AppPaths.LogsRoot,
                 line => Dispatcher.Invoke(() => AppendLog($"[yc] {line}")),
-                status => Dispatcher.Invoke(() => StatusText.Text = $"交叉验证中：{status}"),
+                status => Dispatcher.Invoke(() => StatusText.Text = UiLanguage.L("Status.CrossCheckRunning", status)),
                 ct);
 
             sw.Stop();
@@ -165,7 +165,7 @@ public partial class MainWindow
             if (!SystemInfo.IsElevated()) RestartElevatedButton.IsEnabled = true;
             // 交叉验证结束后停止按钮回到禁用态：压测已经停了，没有东西可停。
             StopButton.IsEnabled = false;
-            StatusText.Text = $"已停止（{_stopReason}）";
+            StatusText.Text = UiLanguage.L("Status.Stopped");
         }
     }
 }

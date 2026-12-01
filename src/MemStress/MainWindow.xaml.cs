@@ -92,6 +92,9 @@ public partial class MainWindow : Window
         // 轮数框可填、时长框置灰显示 0、提示写「按轮数运行」。
         _byPasses = true;
         ApplyDurationMode();
+        // 语言下拉框指向当前语言。语言包在 App.OnStartup 里已装好，
+        // 这里只是把控件状态与之一致——不能反过来（由控件触发切换）。
+        SyncLanguageBox();
         InitElevationUi();
         UpdatePatternText();
         UpdateLogDir();
@@ -103,10 +106,10 @@ public partial class MainWindow : Window
             {
                 _systemInfo = info;
                 MachineText.Text =
-                    $"CPU：{info["cpu"]}（{info["physicalCores"]} 物理核 / {info["cpuThreads"]} 线程）\n" +
-                    $"主板：{info["mainboard"]}  BIOS {info["bios"]}\n" +
-                    $"内存：{info["totalPhysicalMiB"]} MiB，可用 {info["availablePhysicalMiB"]} MiB\n" +
-                    $"大页粒度：{info["largePageMinimumKB"]} KB   NUMA 节点：{info["numaNodes"]}";
+                    UiLanguage.L("Label.MachineDetail", info["cpu"], info["physicalCores"], info["cpuThreads"]) + "\n" +
+                    UiLanguage.L("Label.MainboardDetail", info["mainboard"], info["bios"]) + "\n" +
+                    UiLanguage.L("Label.MemoryDetail", info["totalPhysicalMiB"], info["availablePhysicalMiB"]) + "\n" +
+                    UiLanguage.L("Label.PageDetail", info["largePageMinimumKB"], info["numaNodes"]);
                 AppendLog($"[信息] {info["cpu"]} / {info["mainboard"]} / 可用 {info["availablePhysicalMiB"]} MiB");
                 ApplyChunkRecommendation();
             });
@@ -140,7 +143,7 @@ public partial class MainWindow : Window
             if (pref.IsManual && pref.ChunkMiB > 0)
             {
                 // 手填值优先于任何计算。提示仍显示硬件推荐，用户能看到「自动会给多少」。
-                ChunkHint.Text = ChunkSizing.Explain(target, cores) + "（当前用手填值）";
+                ChunkHint.Text = ChunkSizing.Explain(target, cores) + UiLanguage.L("Chunk.Manual");
                 SetChunkBoxText(pref.ChunkMiB);
                 return;
             }
@@ -151,13 +154,13 @@ public partial class MainWindow : Window
             {
                 // 指纹一致：沿用上次的值，不重算。
                 chunk = pref.ChunkMiB;
-                ChunkHint.Text = ChunkSizing.Explain(target, cores) + "（沿用上次结果）";
+                ChunkHint.Text = ChunkSizing.Explain(target, cores) + UiLanguage.L("Chunk.Reused");
             }
             else
             {
                 chunk = ChunkSizing.RecommendChunkMiB(target, cores);
                 ChunkHint.Text = ChunkSizing.Explain(target, cores)
-                    + (pref.Fingerprint.Length > 0 ? "（硬件已变化，已重算）" : "");
+                    + (pref.Fingerprint.Length > 0 ? UiLanguage.L("Chunk.Recomputed") : "");
                 pref.ChunkMiB = chunk;
                 pref.Fingerprint = fp;
                 pref.Save();
@@ -316,7 +319,7 @@ public partial class MainWindow : Window
             StartButton.IsEnabled = true;
             StopButton.IsEnabled = false;
             RestartElevatedButton.IsEnabled = true;
-            StatusText.Text = "启动失败：" + ex.Message;
+            StatusText.Text = UiLanguage.L("Status.StartFailed", ex.Message);
             AppendLog($"[错误] 启动失败：{ex.Message}");
             _softwareFailures.Add($"启动失败：{ex.Message}");
             MessageBox.Show(this, $"分配失败：{ex.Message}\n\n常见原因：内存占用率过高、页面文件不足、或系统已无连续内存。\n可调低「内存占用」或关闭大页后重试。",
@@ -360,7 +363,7 @@ public partial class MainWindow : Window
         StartButton.IsEnabled = true;
         StopButton.IsEnabled = false;
         RestartElevatedButton.IsEnabled = true;
-        StatusText.Text = $"已停止（{_stopReason}）";
+        StatusText.Text = UiLanguage.L("Status.Stopped");
         // 复用上面刚取到的 _lastSnapshot：再调一次 Snapshot() 拿到的是同一时刻的同一组数，
         // 而引擎马上要在后台线程被释放，多取一次既浪费也可能取到 null。
         AppendLog($"[停止] {_stopReason}，累计 {Metrics.FormatBytes(_lastSnapshot?.BytesDone ?? 0)}，错误 {_errors.Count}");
@@ -433,7 +436,7 @@ public partial class MainWindow : Window
     private void MemPercentSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (MemPercentLabel != null)
-            MemPercentLabel.Text = $"内存占用：{e.NewValue:F0}% 可用内存";
+            MemPercentLabel.Text = UiLanguage.L("Label.MemPercent", $"{e.NewValue:F0}");
     }
 
     private void UpdatePatternText()

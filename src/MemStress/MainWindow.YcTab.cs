@@ -35,14 +35,14 @@ public partial class MainWindow
         string? exe = tool?.ResolvePath();
         if (exe == null)
         {
-            YcStatusText.Text = "未找到";
+            YcStatusText.Text = UiLanguage.L("Status.YcNotFound");
             YcStatusText.Foreground = System.Windows.Media.Brushes.Firebrick;
             YcPathText.Text = "把 y-cruncher 解压到 tools\\ycruncher\\，或点「指定路径…」手动选择。";
             YcRunButton.IsEnabled = false;
         }
         else
         {
-            YcStatusText.Text = "已找到";
+            YcStatusText.Text = UiLanguage.L("Status.YcFound");
             YcStatusText.Foreground = System.Windows.Media.Brushes.SeaGreen;
             YcPathText.Text = exe;
             YcRunButton.IsEnabled = true;
@@ -61,15 +61,14 @@ public partial class MainWindow
     private void UpdateYcPresetDetail()
     {
         var p = _ycPreset;
-        YcPresetDetail.Text =
-            $"算法：{string.Join(" + ", p.Algorithms)}　|　每项 {p.PerTestSeconds} 秒　|　" +
-            $"总时限 {p.TotalSeconds / 60} 分钟";
+        YcPresetDetail.Text = UiLanguage.L("Yc.PresetDetail",
+            string.Join(" + ", p.Algorithms), p.PerTestSeconds, p.TotalSeconds / 60);
 
         // 内存量按物理总量 × 档位百分比，与 YcPreset.BuildArgs 生成 -M 的口径一致
         double totalGiB = Native.TotalPhysicalBytes() / 1073741824.0;
         YcMemoryText.Text = totalGiB > 0
-            ? $"{totalGiB * p.MemoryPercent:F1} GiB（{p.MemoryPercent * 100:F0}% × {totalGiB:F0} GiB）"
-            : "未知";
+            ? UiLanguage.L("Yc.MemoryAmount", $"{totalGiB * p.MemoryPercent:F1}", $"{p.MemoryPercent * 100:F0}", $"{totalGiB:F0}")
+            : UiLanguage.L("Yc.Unknown");
     }
 
     private async void YcRun_Click(object sender, RoutedEventArgs e)
@@ -78,7 +77,7 @@ public partial class MainWindow
         string? exe = tool?.ResolvePath();
         if (exe == null)
         {
-            MessageBox.Show(this, "未找到 y-cruncher.exe。", "y-cruncher", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, UiLanguage.L("Dialog.YcNotFound"), "y-cruncher", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 

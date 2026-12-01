@@ -13,7 +13,9 @@ namespace MemStress.Core;
 public sealed class YcPreset
 {
     public required string Key { get; init; }
-    public required string Label { get; init; }
+    public required string LabelKey { get; init; }
+    /// <summary>本地化后的档位名。Key 见 Strings.*.xaml 的 YcPreset.*。</summary>
+    public string Label => UiLanguage.L(LabelKey);
     /// <summary>每项测试秒数，对应 -D。</summary>
     public required int PerTestSeconds { get; init; }
     /// <summary>总时限秒数，对应 -TL。到点 y-cruncher 自行退出。</summary>
@@ -26,19 +28,19 @@ public sealed class YcPreset
 
     public static readonly YcPreset Quick = new()
     {
-        Key = "quick", Label = "快速筛查", PerTestSeconds = 60, TotalSeconds = 900,
+        Key = "quick", LabelKey = "YcPreset.Quick", PerTestSeconds = 60, TotalSeconds = 900,
         Algorithms = new[] { "N63", "VT3" }, MemoryPercent = 0.70
     };
 
     public static readonly YcPreset Standard = new()
     {
-        Key = "standard", Label = "标准验证", PerTestSeconds = 120, TotalSeconds = 3600,
+        Key = "standard", LabelKey = "YcPreset.Standard", PerTestSeconds = 120, TotalSeconds = 3600,
         Algorithms = new[] { "FFTv4", "N63", "VT3" }, MemoryPercent = 0.85
     };
 
     public static readonly YcPreset Deep = new()
     {
-        Key = "deep", Label = "深度驻留", PerTestSeconds = 300, TotalSeconds = 14400,
+        Key = "deep", LabelKey = "YcPreset.Deep", PerTestSeconds = 300, TotalSeconds = 14400,
         Algorithms = new[] { "FFTv4", "N63", "VT3" }, MemoryPercent = 0.90
     };
 

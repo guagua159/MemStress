@@ -95,8 +95,9 @@ public static class ChunkSizing
     /// <summary>
     /// 给界面看的推荐理由。必须带实际块数，用户才能核对——
     /// 只说「推荐 128 MiB」而不说能分几块，等于让他相信一个无法验证的数字。
-    /// 写成一行紧凑格式：参数栏只有 330px 宽，分行太多会把下面的「轮数/时长」挤出可视区。
-    /// 多 CCD 时显式写出实例数（如 <c>L3 32 MB×2</c>），用户才看得出「为什么是 128 而不是 192」。
+    ///
+    /// 随界面语言切换：这段文字挂在参数栏里，是纯界面文案。
+    /// 英文版更短，因为 330px 窄栏放不下直译出来的长句。
     /// </summary>
     public static string Explain(long targetBytes, int physicalCores)
     {
@@ -114,19 +115,21 @@ public static class ChunkSizing
         string l3Text;
         if (instances.Length == 0)
         {
-            l3Text = "L3 未知";
+            l3Text = UiLanguage.L("Chunk.L3Unknown");
         }
         else
         {
             long min = long.MaxValue;
             foreach (var s in instances) if (s > 0 && s < min) min = s;
             int minMiB = (int)(min == long.MaxValue ? 0 : min / (1024 * 1024));
-            l3Text = instances.Length == 1 ? $"L3 {minMiB} MB" : $"L3 {minMiB} MB×{instances.Length}";
+            l3Text = instances.Length == 1
+                ? UiLanguage.L("Chunk.L3", minMiB)
+                : UiLanguage.L("Chunk.L3Multi", minMiB, instances.Length);
         }
 
         double perWorker = blocks / (double)Math.Max(1, physicalCores);
-        string verdict = perWorker >= 1 ? "并行充足" : "部分 worker 空闲";
+        string verdict = perWorker >= 1 ? UiLanguage.L("Chunk.ParallelOk") : UiLanguage.L("Chunk.ParallelShort");
 
-        return $"推荐 {chunk} MiB（{memText}/{physicalCores} 核/{l3Text}，可分 {blocks} 块，{verdict}）";
+        return UiLanguage.L("Chunk.Explain", chunk, memText, physicalCores, l3Text, blocks, verdict);
     }
 }

@@ -82,7 +82,7 @@ public partial class MainWindow
                 DurationBox.IsEnabled = false;
                 SetBoxTextSilently(DurationBox, "0");
                 PassesBox.IsEnabled = true;
-                DurationModeHint.Text = "按轮数运行（回车确认；轮数填 0 可改为按时长）。";
+                DurationModeHint.Text = UiLanguage.L("Hint.ByPasses");
             }
             else
             {
@@ -90,7 +90,7 @@ public partial class MainWindow
                 PassesBox.IsEnabled = false;
                 SetBoxTextSilently(PassesBox, "0");
                 DurationBox.IsEnabled = true;
-                DurationModeHint.Text = "按时长运行（回车确认；时长填 0 可改为按轮数）。";
+                DurationModeHint.Text = UiLanguage.L("Hint.ByDuration");
             }
         }
         finally { _syncingDuration = false; }
@@ -147,7 +147,7 @@ public partial class MainWindow
                 ApplyDurationMode();
                 if (text.Length > 0 && text != "0")
                 {
-                    StatusText.Text = $"时长「{text}」无效，已改为按轮数运行";
+                    StatusText.Text = UiLanguage.L("Status.DurationInvalid", text);
                     AppendLog($"[时长] 时长输入「{text}」无效，已改为按轮数运行");
                 }
             }

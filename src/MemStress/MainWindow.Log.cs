@@ -33,10 +33,10 @@ public partial class MainWindow
     {
         string dir = _log?.SessionDir ?? AppPaths.LogsRoot;
         try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true }); }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "打开失败"); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, UiLanguage.L("Dialog.OpenFailed")); }
     }
 
-    private void UpdateLogDir() => LogDirText.Text = $"日志根目录：{AppPaths.LogsRoot}";
+    private void UpdateLogDir() => LogDirText.Text = UiLanguage.L("Label.LogRoot") + $": {AppPaths.LogsRoot}";
 
     private void ExportButton_Click(object sender, RoutedEventArgs e)
     {
@@ -73,7 +73,7 @@ public partial class MainWindow
         if (probeError.Length > 0)
         {
             AppendLog($"[报告] 写入失败：{probeError}");
-            StatusText.Text = $"报告写入失败：{probeError}";
+            StatusText.Text = UiLanguage.L("Status.ReportWriteFailed", probeError);
             return;
         }
         try
@@ -83,11 +83,11 @@ public partial class MainWindow
         catch (Exception ex)
         {
             AppendLog($"[报告] 写入失败：{ex.Message}");
-            StatusText.Text = $"报告写入失败：{ex.Message}";
+            StatusText.Text = UiLanguage.L("Status.ReportWriteFailed", ex.Message);
             return;
         }
         AppendLog($"[报告] {mdPath}");
-        StatusText.Text = $"报告已生成：{mdPath}";
+        StatusText.Text = UiLanguage.L("Status.ReportWritten", mdPath);
     }
 
     /// <summary>
@@ -115,14 +115,14 @@ public partial class MainWindow
     private ReportWriter.ReportData? BuildReportData()    {
         if (_systemInfo == null)
         {
-            MessageBox.Show(this, "机器信息尚未采集完成，请稍候再导出。", "MemStress");
+            MessageBox.Show(this, UiLanguage.L("Dialog.MachineInfoPending"), "MemStress");
             return null;
         }
         var snap = _engine?.Snapshot() ?? _lastSnapshot;
         return new ReportWriter.ReportData
         {
             SystemInfo = _systemInfo,
-            Options = BuildOptions().Describe(),
+            Options = BuildOptions().DescribeLocalized(),
             SessionDir = _log?.SessionDir ?? AppPaths.LogsRoot,
             Elapsed = snap?.Elapsed ?? _lastElapsed,
             TotalBytes = snap?.BytesTotal ?? 0,

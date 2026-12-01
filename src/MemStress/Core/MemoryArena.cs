@@ -73,27 +73,27 @@ public static unsafe class MemoryArena
                 if (large != null)
                 {
                     large.Kind = AllocationKind.LargePages;
-                    large.Note = $"大页 {lpMin / 1024} KB，共 {large.Blocks.Count} 块";
+                    large.Note = UiLanguage.L("Alloc.LargePages", lpMin / 1024, large.Blocks.Count);
                     return large;
                 }
                 // 大页失败，回退
                 var normal = TryAllocateChunks(chunkBytes, chunkCount, numaNodes, 0, progress, ct, out string err2);
                 if (normal == null) throw new OutOfMemoryException($"普通页分配也失败：{err2}");
                 normal.Kind = AllocationKind.Normal;
-                normal.Note = $"大页不可用：{err}；已回退 4 KB 页";
+                normal.Note = UiLanguage.L("Alloc.LargeFailed", err);
                 return normal;
             }
             var fb = TryAllocateChunks(chunkBytes, chunkCount, numaNodes, 0, progress, ct, out string err3);
             if (fb == null) throw new OutOfMemoryException($"分配失败：{err3}");
             fb.Kind = AllocationKind.Normal;
-            fb.Note = "大页不可用（未授予「锁定页面」特权，secpol.msc → 本地策略 → 用户权限分配 → 锁定页面），已回退 4 KB 页";
+            fb.Note = UiLanguage.L("Alloc.NoPrivilege");
             return fb;
         }
 
         var plain = TryAllocateChunks(chunkBytes, chunkCount, numaNodes, 0, progress, ct, out string e4);
         if (plain == null) throw new OutOfMemoryException($"分配失败：{e4}");
         plain.Kind = AllocationKind.Normal;
-        plain.Note = "按配置使用 4 KB 页";
+        plain.Note = UiLanguage.L("Alloc.Plain4K");
         return plain;
     }
 

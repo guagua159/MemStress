@@ -78,6 +78,10 @@ public sealed class TestOptions
 
     public TestOptions Clone() => (TestOptions)MemberwiseClone();
 
+    /// <summary>
+    /// 参数描述，**固定中文**。用于 run.log 与命令行自检——那两处的读者是开发者与 CI，
+    /// 中英混排会让日志比对与 grep 断言失效。
+    /// </summary>
     public string Describe()
     {
         string size = FixedMiB > 0 ? $"{FixedMiB} MiB" : $"{MemoryPercent:P0} 可用内存";
@@ -86,5 +90,24 @@ public sealed class TestOptions
         // 阈值停止为 0（默认）时不追加，保证既有日志与报告文本逐字不变。
         string stop = StopOnErrors > 0 ? $" | 错误达 {StopOnErrors} 自动停" : "";
         return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 大页 {(UseLargePages ? "开" : "关")}{stop}";
+    }
+
+    /// <summary>
+    /// 参数描述，**随界面语言**。只用于 report.md——报告是给用户看并往论坛/工单贴的，
+    /// 英文界面下不该出现「4% 可用内存」这种中英混排。
+    /// 与 <see cref="Describe"/> 分开而不是加参数：日志那份必须固定中文，
+    /// 一个方法两个语义迟早有人传错布尔值。
+    /// </summary>
+    public string DescribeLocalized()
+    {
+        string size = FixedMiB > 0
+            ? $"{FixedMiB} MiB"
+            : UiLanguage.L("Opt.SizePercent", $"{MemoryPercent:P0}");
+        string dur = Passes > 0
+            ? UiLanguage.L("Opt.Passes", Passes)
+            : UiLanguage.L("Opt.Hours", $"{DurationSeconds / 3600.0:F1}");
+        string stop = StopOnErrors > 0 ? UiLanguage.L("Opt.StopOnErrors", StopOnErrors) : "";
+        return UiLanguage.L("Opt.Line", Profile, size, Threads, ChunkMiB, dur,
+            UiLanguage.L(UseLargePages ? "Opt.LargePageOn" : "Opt.LargePageOff")) + stop;
     }
 }

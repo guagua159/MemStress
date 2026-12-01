@@ -20,8 +20,8 @@ public partial class MainWindow
     {
         bool elevated = SystemInfo.IsElevated();
         ElevationText.Text = elevated
-            ? "管理员（大页可用）"
-            : "非管理员（大页不可用）";
+            ? UiLanguage.L("Status.Elevated")
+            : UiLanguage.L("Status.NotElevated");
         ElevationText.Foreground = elevated
             ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xB3, 0x00))
             : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x9E, 0x9E, 0x9E));
@@ -51,7 +51,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"重启失败：{ex.Message}\n\n也可以手动：右键 MemStress.exe → 以管理员身份运行。",
+            MessageBox.Show(this, UiLanguage.L("Dialog.RestartFailed", ex.Message),
                 "MemStress", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }

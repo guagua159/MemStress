@@ -1,0 +1,279 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:s="clr-namespace:System;assembly=System.Runtime">
+
+  <!-- English UI strings. Keys must mirror Strings.zh.xaml exactly.
+       Written for a 330px parameter column, not translated word-for-word:
+       English runs 30-50% longer than Chinese, so labels are compressed
+       (e.g. "Stop after N errors (0 = off)" rather than a literal rendering).
+       Half-width punctuation only; no Chinese brackets, ellipsis or full-width commas. -->
+
+  <!-- Window -->
+  <s:String x:Key="App.Title">MemStress — Memory Stress Test</s:String>
+  <s:String x:Key="App.Subtitle">Memory stress test · Structured error log · WHEA monitor</s:String>
+
+  <!-- Top bar -->
+  <s:String x:Key="Btn.RestartElevated">Restart as Admin</s:String>
+  <s:String x:Key="Btn.RestartElevatedTip">Large pages need SeLockMemoryPrivilege. Click to accept the UAC prompt and restart.</s:String>
+  <s:String x:Key="Btn.Start">Start Test</s:String>
+  <s:String x:Key="Btn.Stop">Stop</s:String>
+  <s:String x:Key="Btn.Language">Language</s:String>
+
+  <!-- Bottom status -->
+  <s:String x:Key="Status.Ready">Ready</s:String>
+
+  <!-- Tabs -->
+  <s:String x:Key="Tab.Stress">Stress</s:String>
+  <s:String x:Key="Tab.Report">Report</s:String>
+  <s:String x:Key="Tab.Yc">y-cruncher</s:String>
+  <s:String x:Key="Tab.Methods">Method &amp; Limits</s:String>
+
+  <!-- Stress page: parameters -->
+  <s:String x:Key="Section.Intensity">Test Intensity</s:String>
+  <s:String x:Key="Label.Profile">Profile</s:String>
+  <s:String x:Key="Profile.Quick">Quick — 2 patterns (moving inversion, address-as-data)</s:String>
+  <s:String x:Key="Profile.Standard">Standard — 4 patterns (adds random fill, block copy)</s:String>
+  <s:String x:Key="Profile.Deep">Deep — 6 patterns (adds walking ones, checkerboard)</s:String>
+  <s:String x:Key="Profile.Thorough">Thorough — 7 patterns (adds modulo-X; ~4x slower, catches cache-masked faults)</s:String>
+
+  <s:String x:Key="Label.MemPercent">Memory: {0}% of available</s:String>
+  <s:String x:Key="Label.Threads">Threads (0 = physical cores)</s:String>
+  <s:String x:Key="Label.Chunk">Chunk size (MiB)</s:String>
+  <s:String x:Key="Chunk.Computing">Detecting hardware…</s:String>
+
+  <s:String x:Key="Label.Passes">Passes (Enter to apply; 0 = use duration)</s:String>
+  <s:String x:Key="Label.Duration">Duration (hours, Enter to apply)</s:String>
+  <s:String x:Key="Hint.ByPasses">Running by passes. Enter a 0 to switch to duration.</s:String>
+  <s:String x:Key="Hint.ByDuration">Running by duration. Enter a 0 to switch to passes.</s:String>
+
+  <s:String x:Key="Label.StopOnErrors">Stop after N errors (0 = off)</s:String>
+
+  <s:String x:Key="Check.LargePage">Prefer large pages (2 MB; needs lock-pages privilege)</s:String>
+  <s:String x:Key="Check.Inject">Inject one test error (verify the error path)</s:String>
+  <s:String x:Key="Check.CrossCheck">Run y-cruncher cross-check after the test (optional)</s:String>
+  <s:String x:Key="Label.CrossCheckPreset">Preset</s:String>
+  <s:String x:Key="Hint.CrossCheck">Verifies with a different workload; takes a while, off by default.</s:String>
+
+  <s:String x:Key="Section.Machine">System</s:String>
+  <s:String x:Key="Machine.Reading">Reading…</s:String>
+  <s:String x:Key="Alloc.NotYet">Not allocated</s:String>
+  <s:String x:Key="Section.Patterns">Test patterns</s:String>
+
+  <!-- Stress page: live metrics -->
+  <s:String x:Key="Metric.Elapsed">Elapsed</s:String>
+  <s:String x:Key="Metric.Throughput">Throughput</s:String>
+  <s:String x:Key="Metric.Bytes">Total I/O</s:String>
+  <s:String x:Key="Metric.Passes">Passes</s:String>
+  <s:String x:Key="Metric.Errors">Errors</s:String>
+  <s:String x:Key="Progress.Waiting">Waiting to start</s:String>
+
+  <!-- Banners -->
+  <s:String x:Key="Whea.BannerTitle">⚠ WHEA hardware error detected</s:String>
+  <s:String x:Key="Report.BannerReady">Report ready</s:String>
+  <s:String x:Key="Btn.ViewReport">View Report</s:String>
+  <s:String x:Key="Btn.CloseTip">Dismiss</s:String>
+
+  <!-- Error table -->
+  <s:String x:Key="Section.Errors">Error Details</s:String>
+  <s:String x:Key="Btn.OpenLogDir">Open Log Folder</s:String>
+  <s:String x:Key="Col.Time">Time</s:String>
+  <s:String x:Key="Col.Pass">Pass</s:String>
+  <s:String x:Key="Col.Pattern">Pattern</s:String>
+  <s:String x:Key="Col.Block">Block</s:String>
+  <s:String x:Key="Col.Offset">Offset</s:String>
+  <s:String x:Key="Col.Address">Address</s:String>
+  <s:String x:Key="Col.Expected">Expected</s:String>
+  <s:String x:Key="Col.Actual">Actual</s:String>
+
+  <!-- Report page -->
+  <s:String x:Key="Btn.Refresh">Refresh</s:String>
+  <s:String x:Key="Btn.CopyAll">Copy All</s:String>
+  <s:String x:Key="Hint.ReportPath">Also written to report.md in the session folder, for scripts.</s:String>
+
+  <!-- y-cruncher page -->
+  <s:String x:Key="Section.YcWhat">What this is</s:String>
+  <s:String x:Key="Yc.Intro">y-cruncher has no GUI: you type command-line options by hand and read the log yourself. This page is its front end — pick a preset, watch progress, read the verdict. It runs a non-cached workload (bignum math over large pages), covering IMC and cache-hierarchy stability that the built-in patterns cannot reach.</s:String>
+  <s:String x:Key="Label.Status">Status</s:String>
+  <s:String x:Key="Yc.Detecting">Detecting…</s:String>
+  <s:String x:Key="Btn.OpenSite">Website</s:String>
+  <s:String x:Key="Btn.OpenToolDir">Tool Folder</s:String>
+  <s:String x:Key="Btn.BrowsePath">Browse…</s:String>
+  <s:String x:Key="Section.Presets">Preset</s:String>
+  <s:String x:Key="Yc.PresetHelp">Each preset shows its runtime and algorithms up front. Deep Resident is meant for leaving running overnight.</s:String>
+  <s:String x:Key="Label.YcMemory">Memory</s:String>
+  <s:String x:Key="Yc.MemoryNote">(y-cruncher sizes this from total physical memory; shown is what it will request)</s:String>
+  <s:String x:Key="Btn.YcStart">▶ Start Test</s:String>
+  <s:String x:Key="Yc.StopNote">Stopping kills the whole process tree; y-cruncher instances you started yourself are not affected.</s:String>
+  <s:String x:Key="Section.YcProgress">Progress</s:String>
+  <s:String x:Key="Yc.Iteration">Iteration</s:String>
+  <s:String x:Key="Yc.CurrentAlgo">Algorithm</s:String>
+  <s:String x:Key="Yc.Elapsed">Elapsed</s:String>
+  <s:String x:Key="Yc.Remaining">Remaining</s:String>
+  <s:String x:Key="Section.YcResult">Result</s:String>
+  <s:String x:Key="Yc.NotRun">Not run yet</s:String>
+  <s:String x:Key="Section.YcRaw">Raw Output</s:String>
+  <s:String x:Key="Yc.RawNote">The verdict is above; this is kept for troubleshooting. The full log is in the session folder.</s:String>
+  <s:String x:Key="Section.YcWhy">Why this tool does not bundle it</s:String>
+  <s:String x:Key="Yc.WhyBody">y-cruncher's license permits free mirroring but restricts it to non-commercial use and may change at any time — so this project ships nothing and you fetch it from the official site into tools\ycruncher\. The program downloads no binaries and never silently replaces your files.&#10;&#10;Note: y-cruncher's stress mode ignores -o — its stdout goes through WriteConsoleW, so plain redirection yields an empty file. The official route is the logfile:"..." launch option, which this tool passes automatically and then archives.</s:String>
+
+  <!-- Method & limits -->
+  <s:String x:Key="Section.Rules">Verdict Rules</s:String>
+  <s:String x:Key="Rules.Body">1. Any memory error → fail. If errors cluster on one block and offset, suspect that address's DRAM chip or timing parameters first.&#10;2. Zero memory errors but WHEA-Logger events → still fail. Event 17 is a corrected hardware error (often PCIe root port); 47 is a corrected memory/machine check (Component: Memory); 18/46 are the uncorrected versions. Correction is not free: a normal baseline rate is fine, a climbing rate means margin is draining away.&#10;3. Test aborted → no verdict, only evidence.&#10;4. All pass → "no errors found in this configuration", which is not the same as the memory being reliable; cross-check with another tool.</s:String>
+  <s:String x:Key="Section.Limits">Known Limits</s:String>
+  <s:String x:Key="Limits.Body">· Every pattern covers the whole block; no sampling truncation. (Early walking-ones only tested the first 32 MiB of each block; it now walks the entire block.)&#10;· If large pages are unavailable it falls back to 4 KB pages; coverage drops and both the UI and the report say so.&#10;· Only memory the user-mode allocator can reach is testable; kernel and reserved regions are not.&#10;· Temperature-related instability needs a GPU load or a long run to reproduce.&#10;· This tool changes no system settings and needs no reboot.</s:String>
+  <s:String x:Key="Section.Refs">References</s:String>
+  <s:String x:Key="Refs.Body">RunMemtestStartup (rictirse) for the launcher and SMBIOS collection approach; y-cruncher (Mysticial) as the non-cached workload. Parameters follow MemTest86's official algorithm notes and the public extreme@anta777 / absolutnew configs.</s:String>
+
+  <!-- System panel (assembled in code) -->
+  <s:String x:Key="Label.Cpu">CPU</s:String>
+  <s:String x:Key="Label.Cores">Cores</s:String>
+  <s:String x:Key="Label.Memory">Memory</s:String>
+  <s:String x:Key="Label.Numa">NUMA nodes</s:String>
+  <s:String x:Key="Label.LogRoot">Log root</s:String>
+  <s:String x:Key="Label.MachineDetail">CPU: {0} ({1} cores / {2} threads)</s:String>
+  <s:String x:Key="Label.MainboardDetail">Board: {0}  BIOS {1}</s:String>
+  <s:String x:Key="Label.MemoryDetail">Memory: {0} MiB, {1} MiB free</s:String>
+  <s:String x:Key="Label.PageDetail">Large page: {0} KB   NUMA nodes: {1}</s:String>
+
+  <!-- Status bar and dialogs (written from code) -->
+  <s:String x:Key="Status.Stopped">Stopped</s:String>
+  <s:String x:Key="Status.ReportCopied">Report copied to clipboard</s:String>
+  <s:String x:Key="Status.CopyFailed">Copy failed: {0}</s:String>
+  <s:String x:Key="Status.ReportWriteFailed">Report write failed: {0}</s:String>
+  <s:String x:Key="Status.ReportWriteFailedSeeReport">Report write failed; see the Report tab</s:String>
+  <s:String x:Key="Status.ReportWritten">Report written: {0}</s:String>
+  <s:String x:Key="Status.StartFailed">Start failed: {0}</s:String>
+  <s:String x:Key="Status.CrossCheckRunning">Cross-check running: {0}</s:String>
+  <s:String x:Key="Status.YcFound">Found</s:String>
+  <s:String x:Key="Status.YcNotFound">Not found</s:String>
+  <s:String x:Key="Status.DurationInvalid">Duration "{0}" is invalid; switched to passes</s:String>
+  <s:String x:Key="Dialog.Ok">OK</s:String>
+  <s:String x:Key="Dialog.OpenFailed">Open failed</s:String>
+  <s:String x:Key="Dialog.MachineInfoPending">System information is still being collected. Try again in a moment.</s:String>
+  <s:String x:Key="Dialog.ReportWriteFailed">Report write failed: {0}&#10;&#10;Path: {1}</s:String>
+
+  <!-- Test pattern descriptions (read by Patterns.Description) -->
+  <s:String x:Key="Pattern.Desc.MovingInversion">Moving inversion: verify then invert at each step, one forward and one backward pass; stresses the data bus and write buffers.</s:String>
+  <s:String x:Key="Pattern.Desc.AddressAsData">Address-as-data: write the in-block offset into memory and read it back; catches address-decoder faults and pinpoints the failing row.</s:String>
+  <s:String x:Key="Pattern.Desc.RandomFill">Random fill: seeded random byte stream written then compared over the whole block; widest coverage, slowest.</s:String>
+  <s:String x:Key="Pattern.Desc.BlockCopy">Block copy: neighbouring blocks copied into each other then verified; stresses the memory controller and cache coherency.</s:String>
+  <s:String x:Key="Pattern.Desc.WalkingOnes">Walking ones: a single bit walks through each byte across the whole block; stresses bitline faults and adjacent-bit crosstalk.</s:String>
+  <s:String x:Key="Pattern.Desc.Checkerboard">Checkerboard: alternating 0x55/0xAA in both polarities; catches direction-dependent coupling between adjacent cells.</s:String>
+  <s:String x:Key="Pattern.Desc.ModuloX">Modulo-X: reads and writes are spaced a whole block apart, bypassing cache and write-buffer effects; catches what moving inversion misses.</s:String>
+
+  <!-- Chunk-size recommendation fragments (assembled by ChunkSizing.Explain) -->
+  <s:String x:Key="Chunk.L3Unknown">L3 unknown</s:String>
+  <s:String x:Key="Chunk.L3">L3 {0} MB</s:String>
+  <s:String x:Key="Chunk.L3Multi">L3 {0} MB x{1}</s:String>
+  <s:String x:Key="Chunk.ParallelOk">good parallelism</s:String>
+  <s:String x:Key="Chunk.ParallelShort">some workers idle</s:String>
+  <s:String x:Key="Chunk.Explain">{0} MiB ({1} / {2} cores, {3}, {4} blocks, {5})</s:String>
+
+  <!-- 前导空格必须写成 &#32;：XAML 解析会裁掉 <s:String> 内容两端的空白字面量，
+       写成 " (manual value)" 会丢掉那个空格，拼出来变成 "…parallelism)(manual value)"。 -->
+  <s:String x:Key="Chunk.Manual">&#32;(manual value)</s:String>
+  <s:String x:Key="Chunk.Reused">&#32;(reused from last run)</s:String>
+  <s:String x:Key="Chunk.Recomputed">&#32;(hardware changed; recalculated)</s:String>
+
+  <!-- Elevation state and dialogs -->
+  <s:String x:Key="Status.Elevated">Administrator (large pages available)</s:String>
+  <s:String x:Key="Status.NotElevated">Not elevated (large pages unavailable)</s:String>
+  <s:String x:Key="Dialog.RestartFailed">Restart failed: {0}&#10;&#10;You can also right-click MemStress.exe and choose "Run as administrator".</s:String>
+
+  <!-- y-cruncher preset names -->
+  <s:String x:Key="YcPreset.Quick">Quick Check</s:String>
+  <s:String x:Key="YcPreset.Standard">Standard</s:String>
+  <s:String x:Key="YcPreset.Deep">Deep Resident</s:String>
+
+  <s:String x:Key="YcPreset.ItemText">{0} (about {1} min)</s:String>
+  <s:String x:Key="Yc.PresetDetail">Algorithms: {0}  |  {1}s each  |  limit {2} min</s:String>
+  <s:String x:Key="Yc.MemoryAmount">{0} GiB ({1}% x {2} GiB)</s:String>
+  <s:String x:Key="Yc.Unknown">unknown</s:String>
+  <s:String x:Key="Dialog.YcNotFound">y-cruncher.exe was not found.</s:String>
+
+<!-- ===== report.md =====
+       Field labels (Markdown headers and row labels such as the verdict line) stay in
+       Chinese in BOTH languages on purpose: downstream parsers may key off them.
+       Only the prose and explanations are translated. -->
+  <s:String x:Key="Rpt.Title"># MemStress Memory Stress Test Report</s:String>
+  <s:String x:Key="Rpt.Verdict">**结论：{0}**</s:String>
+  <s:String x:Key="Rpt.StartTime">- 开始时间：{0}</s:String>
+  <s:String x:Key="Rpt.Elapsed">- 运行时长：{0}</s:String>
+  <s:String x:Key="Rpt.Options">- 测试参数：{0}</s:String>
+  <s:String x:Key="Rpt.Allocation">- 分配方式：{0} ({1})</s:String>
+  <s:String x:Key="Rpt.MemoryUsed">- 内存占用：{0} 已分配 (held for the whole run)</s:String>
+  <s:String x:Key="Rpt.Coverage">- 有效覆盖：{0} 读写 / 单轮 {1}，{2}</s:String>
+  <s:String x:Key="Rpt.Errors">- 错误数：{0}</s:String>
+  <s:String x:Key="Rpt.WheaCount">- WHEA 事件：{0}</s:String>
+  <s:String x:Key="Rpt.LogDir">- 日志目录：`{0}`</s:String>
+  <s:String x:Key="Rpt.RoundsDone">{0} full passes completed</s:String>
+  <s:String x:Key="Rpt.RoundsPercent">{0}% of one pass (less than a full pass)</s:String>
+  <s:String x:Key="Rpt.NoIO">no I/O performed</s:String>
+
+  <!-- Verdict states -->
+  <s:String x:Key="Verdict.Whea">FAIL (WHEA hardware error events present; unstable even with zero memory mismatches)</s:String>
+  <s:String x:Key="Verdict.Errors">FAIL (memory verification found errors)</s:String>
+  <s:String x:Key="Verdict.Incomplete">INCOMPLETE (test was aborted; this result is not a stability verdict)</s:String>
+  <s:String x:Key="Verdict.NoWhea">Memory verification passed, but WHEA was NOT monitored (the event log was unreadable, so the hardware-error half has no verdict)</s:String>
+  <s:String x:Key="Verdict.Pass">PASS (no errors found in this configuration; still worth cross-checking with another tool)</s:String>
+
+  <!-- Section titles and table headers -->
+  <s:String x:Key="Rpt.SecMachine">## 机器信息</s:String>
+  <s:String x:Key="Rpt.TblItemValue">| 项目 | 值 |</s:String>
+  <s:String x:Key="Rpt.TblModules">| 插槽 | 容量 MiB | 标称频率 | 实际频率 | 厂商 | 型号 |</s:String>
+  <s:String x:Key="Rpt.SecErrors">## 错误明细（前 200 条）</s:String>
+  <s:String x:Key="Rpt.None">None.</s:String>
+  <s:String x:Key="Rpt.TblErrors">| 时间 | 轮次 | 模式 | 块 | 偏移 | 绝对地址 | 期望 | 实际 |</s:String>
+  <s:String x:Key="Rpt.ErrorsTruncated">> First 200 rows only; the complete record is in errors.csv / errors.jsonl.</s:String>
+  <s:String x:Key="Rpt.SecWhea">## WHEA 硬件错误事件</s:String>
+  <s:String x:Key="Rpt.WheaUnmonitored">**未监控**: the system event log could not be read (missing permission, or the Event Log service failed). There is no WHEA verdict for this run; check Event Viewer, Windows Logs, System for source Microsoft-Windows-WHEA-Logger manually.</s:String>
+  <s:String x:Key="Rpt.WheaNone">No Microsoft-Windows-WHEA-Logger events were captured during the test.</s:String>
+  <s:String x:Key="Rpt.TblWhea">| 时间 | 事件 ID | 级别 | 摘要 |</s:String>
+  <s:String x:Key="Rpt.WheaIdsTitle">**Event ID meanings (community experience, not vendor documentation; reference only)**</s:String>
+  <s:String x:Key="Rpt.WheaId19">- **19**: usually related to unstable **FCLK (Infinity Fabric)**. Lower FCLK or memory frequency, or raise SoC voltage slightly, then retest.</s:String>
+  <s:String x:Key="Rpt.WheaId18">- **18 / 20**: typically a more serious instability (usually SoC or memory controller side). Restore default frequencies first to verify.</s:String>
+  <s:String x:Key="Rpt.WheaId47">- **47**: a corrected memory hardware error, common under heavy load; a sign that timings or voltage are too tight.</s:String>
+  <s:String x:Key="Rpt.WheaEvidence">- Source: [community testing](https://www.reddit.com/r/overclocking/comments/111wa0a/are_these_worrying_signs_or_no/) reports WHEA 19 mostly correlates with FCLK.</s:String>
+
+  <!-- Cross-check -->
+  <s:String x:Key="Rpt.SecCross">## 交叉验证（第二工具）</s:String>
+  <s:String x:Key="Rpt.CrossPreset">- 档位：{0}</s:String>
+  <s:String x:Key="Rpt.CrossIter">- 迭代次数：{0}</s:String>
+  <s:String x:Key="Rpt.CrossElapsed">- 耗时：{0} min</s:String>
+  <s:String x:Key="Rpt.CrossVerdict">- 判定：{0}</s:String>
+  <s:String x:Key="Rpt.CrossLog">- 日志：`{0}`</s:String>
+  <s:String x:Key="Rpt.CrossPass">pass</s:String>
+  <s:String x:Key="Rpt.CrossFail">fail</s:String>
+  <s:String x:Key="Rpt.CrossNotFound">> This section is not "fine", it is "not tested" - the built-in verdict above was never verified by a second tool.</s:String>
+
+  <!-- Diagnosis -->
+  <s:String x:Key="Rpt.SecDiagnosis">## 异常诊断</s:String>
+  <s:String x:Key="Rpt.DiagIntro">The tool itself reported the following problems during this run. **Recorded test data is unaffected, but the process log may be incomplete.**</s:String>
+  <s:String x:Key="Rpt.DiagLogFailed">- 结构化日志（errors.csv / errors.jsonl）写入失败：{0}</s:String>
+  <s:String x:Key="Rpt.DiagRunLogFailed">- 过程日志写入失败：{0}</s:String>
+  <s:String x:Key="Rpt.DiagRunLogMissing">Run log `{0}` could not be written, so no process record is available.</s:String>
+  <s:String x:Key="Rpt.DiagViewRunLog">需查看运行日志：`{0}`</s:String>
+
+  <!-- Basis and limits -->
+  <s:String x:Key="Rpt.SecBasis">## 判定依据与局限</s:String>
+  <s:String x:Key="Rpt.Basis1">- A pass does not mean the memory is definitely reliable: one tool with one workload type cannot cover every failure mode. The industry practice is to cross-check with a second tool using a different workload (this project has a built-in y-cruncher cross-check stage, off by default).</s:String>
+  <s:String x:Key="Rpt.Basis2">- Any memory error or WHEA event means fail. If errors cluster on one block and one pattern, suspect that address range or the timing parameters first.</s:String>
+  <s:String x:Key="Rpt.Basis3">- Every pattern covers the whole block; there is no sampling truncation. (An early walking-ones version only tested the first 32 MiB of each block; it now walks the entire block, an 8x coverage increase.)</s:String>
+  <s:String x:Key="Rpt.Footer">> Generated by MemStress at {0}; stop reason: {1}</s:String>
+
+  <!-- Parameter description (TestOptions.DescribeLocalized, report only) -->
+  <s:String x:Key="Opt.SizePercent">{0} of available RAM</s:String>
+  <s:String x:Key="Opt.Passes">{0} passes</s:String>
+  <s:String x:Key="Opt.Hours">{0} h</s:String>
+  <s:String x:Key="Opt.LargePageOn">on</s:String>
+  <s:String x:Key="Opt.LargePageOff">off</s:String>
+  <s:String x:Key="Opt.StopOnErrors"> | stop after {0} errors</s:String>
+  <s:String x:Key="Opt.Line">{0} | {1} | {2} threads | chunk {3} MiB | {4} | large pages {5}</s:String>
+
+  <!-- Allocation notes (MemoryArena; appear in the report and run.log) -->
+  <s:String x:Key="Alloc.LargePages">large pages {0} KB, {1} blocks</s:String>
+  <s:String x:Key="Alloc.LargeFailed">large pages unavailable: {0}; fell back to 4 KB pages</s:String>
+  <s:String x:Key="Alloc.NoPrivilege">large pages unavailable (SeLockMemoryPrivilege not granted; secpol.msc, Local Policies, User Rights Assignment, Lock pages in memory); fell back to 4 KB pages</s:String>
+  <s:String x:Key="Alloc.Plain4K">using 4 KB pages as configured</s:String>
+
+</ResourceDictionary>
