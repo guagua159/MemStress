@@ -110,14 +110,20 @@
                       <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Margin="0,0,6,0">
-                      <TextBlock Text="轮数（0=按时长）" Style="{StaticResource MetricLabel}" />
-                      <TextBox x:Name="PassesBox" Text="1" Margin="0,2,0,0" />
+                      <TextBlock Text="轮数（0=改为按时长）" Style="{StaticResource MetricLabel}" />
+                      <TextBox x:Name="PassesBox" Text="1" Margin="0,2,0,0"
+                               TextChanged="PassesBox_TextChanged" />
                     </StackPanel>
                     <StackPanel Grid.Column="1">
                       <TextBlock Text="时长（小时，可填小数）" Style="{StaticResource MetricLabel}" />
-                      <TextBox x:Name="DurationBox" Text="0.5" Margin="0,2,0,0" />
+                      <TextBox x:Name="DurationBox" Text="0" Margin="0,2,0,0" IsEnabled="False"
+                               TextChanged="DurationBox_TextChanged" />
                     </StackPanel>
                   </Grid>
+                  <!-- 互斥说明：轮数与时长只有一个是生效的。填了哪一栏，另一栏就置灰并归零，
+                       避免「两个都填了、实际只用了其中一个」的困惑。 -->
+                  <TextBlock x:Name="DurationModeHint" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
+                             Margin="0,4,0,0" Text="按轮数运行；填 0 可改为按时长。" />
 
                   <TextBlock Text="错误数达到 N 时自动停止（0=不停）" Style="{StaticResource MetricLabel}"
                              Margin="0,8,0,0" />

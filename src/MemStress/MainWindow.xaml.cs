@@ -62,6 +62,10 @@ public partial class MainWindow : Window
     /// 期间触发 ChunkBox_TextChanged，那时收到的不是用户输入——用它把这些早期事件挡掉。</summary>
     private bool _uiReady;
 
+    /// <summary>正在由程序写 DurationBox（归零 / 填默认值）。与 <c>_syncingDuration</c>
+    /// 分工：前者挡 TextChanged，后者挡整个同步流程的重入。</summary>
+    private bool _suppressDurationTouch;
+
     /// <summary>正在由程序写入 ChunkBox。用于把「程序赋值」与「用户输入」区分开——
     /// 两者都会触发 TextChanged，不区分就会把自己算的值当成用户输入。</summary>
     private bool _suppressChunkTouch;
@@ -88,6 +92,9 @@ public partial class MainWindow : Window
         // 从这里开始，输入框的变化才算用户操作。之前 InitializeComponent 期间的
         // Text="256" 不算——不隔开它会被当成手填值持久化（实测踩过）。
         _uiReady = true;
+        // XAML 默认 Passes=1 / Duration=0，但互斥状态还没建立（时长框虽已在 XAML 里
+        // 置 IsEnabled=False，提示文案与归零仍需按实际值同步一次）。
+        SyncDurationMode(fromPasses: true);
         InitElevationUi();
         UpdatePatternText();
         UpdateLogDir();
