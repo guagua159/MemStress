@@ -53,6 +53,11 @@ public partial class MainWindow
             InjectError = InjectCheck.IsChecked == true,
             CrossCheck = CrossCheckBox.IsChecked == true,
             StopOnErrors = StopOnErrorsFromUi(),
+            // 保留时间测试：勾选后只跑这一个模式（它含数分钟阻塞等待，
+            // 与其它模式混跑会让「一轮」的含义变得不可预期）。
+            OnlyPattern = RetentionCheck.IsChecked == true ? "Retention" : null,
+            RetentionSeconds = Math.Clamp(Int(RetentionBox, 300),
+                StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds),
             Profile = (StressProfile)ProfileBox.SelectedIndex
         };
     }
@@ -195,6 +200,15 @@ public partial class MainWindow
         var editable = _byPasses ? PassesBox : DurationBox;
         editable.Focus();
         editable.CaretIndex = editable.Text.Length;
+    }
+
+    /// <summary>勾选「保留时间测试」时才显示静置时长输入框。</summary>
+    private void RetentionCheck_Changed(object sender, System.Windows.RoutedEventArgs e)
+    {
+        if (RetentionPanel == null) return;   // InitializeComponent 期间可能还没建好
+        RetentionPanel.Visibility = RetentionCheck.IsChecked == true
+            ? System.Windows.Visibility.Visible
+            : System.Windows.Visibility.Collapsed;
     }
 
     /// <summary>失焦 = 隐式确认。用户点了别处（比如「开始测试」）时不该丢掉刚输入的值。</summary>

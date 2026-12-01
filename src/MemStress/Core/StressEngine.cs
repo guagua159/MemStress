@@ -115,6 +115,11 @@ public sealed unsafe partial class StressEngine : IDisposable
                         if (ct.IsCancellationRequested) return;
                         bool corrupt = _opt.InjectError && workerIndex == 0 && block.Index == 0 && pass == 1 && pat == patterns[0];
                         RunOne(pat, block, pass, corrupt, ct);
+                        // 崩溃取证：每跑完一个 (模式, 块) 写一次心跳。放在这里而不是 RunOne 内的
+                        // 切片循环里——那是每 4 MiB 一次，快机器上一秒能写几十次，而心跳的价值
+                        // 只到「块」这个粒度。也绝不能放进 Report()：那里在错误风暴下每秒
+                        // 被调上千次，加文件写入会直接毁掉吞吐。
+                        Beat(workerIndex, pass, pat, block.Index, ct);
                     }
                 }
                 // 轮数按「每个 worker 自己跑了几轮」判断。早先用的是全局累加计数，
@@ -149,6 +154,14 @@ public sealed unsafe partial class StressEngine : IDisposable
         _finalElapsed = _clock.Elapsed;
         _clock.Stop();
         _running = false;
+
+        // 走到这里说明是正常收尾（自然结束或用户点停止），不是崩溃。
+        // 清掉心跳——文件存在本身就是「上次没正常结束」的标志，
+        // 不清的话下次启动会误报一条「上次异常结束」。
+        //
+        // 放在 Finish 而不是 Stop：Finish 是两条收尾路径的汇合点，
+        // 且用 Interlocked 保证了只执行一次。
+        if (_heartbeatDir.Length > 0) Heartbeat.Clear(_heartbeatDir);
     }
 
     /// <summary>
@@ -183,6 +196,33 @@ public sealed unsafe partial class StressEngine : IDisposable
         long len = block.Size;
         long done = 0;
         long slice = SliceBytes;
+
+        // Retention 不走切片循环：它的静置是「整块一次」（写满 → 静置 → 整块回读）。
+        // 若按切片切，一个 32 MiB 的块会被切成 4 片、每片静置 180 秒，
+        // 单块就要 12 分钟（实测：390 秒只跑到 7.1%），而且静置期间别的切片
+        // 根本还没写入，测出来的东西也没意义。
+        //
+        // 整块一次性处理会占用更多内存带宽，但 Retention 本来就不追求吞吐
+        //（它 99% 的时间在睡觉），这个取舍没有代价。
+        if (kind == PatternKind.Retention)
+        {
+            ct.ThrowIfCancellationRequested();
+            // 注入由 Retention 内部在「写完、静置前」落地（见 StressEngine.Retention.cs）。
+            // 这里只需把 _faultPending 置上，让第一趟写入后触发 ApplyFault。
+            if (corrupt)
+            {
+                _faultPending = true;
+                try { Retention(p, len, block, pass, ct, this); }
+                finally { _faultPending = false; }
+            }
+            else
+            {
+                Retention(p, len, block, pass, ct, this);
+            }
+            Interlocked.Add(ref _bytesDone, len);
+            return;
+        }
+
         while (done < len)
         {
             ct.ThrowIfCancellationRequested();
@@ -221,6 +261,36 @@ public sealed unsafe partial class StressEngine : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// 写一次心跳。由 worker 在块切换处调用。
+    ///
+    /// 只由 **worker 0** 写：多个 worker 同时覆写同一个文件会互相踩，
+    /// 而且心跳的意义是「最后跑到哪」，一个流就够。
+    /// worker 0 的进度可代表整体（各 worker 按块号交错分片，速度接近）。
+    /// </summary>
+    private void Beat(int workerIndex, int pass, PatternKind pat, int blockIndex, CancellationToken ct)
+    {
+        if (workerIndex != 0 || _heartbeatDir.Length == 0) return;
+        Heartbeat.Write(_heartbeatDir, new Heartbeat.Beat(
+            DateTime.Now, pass, Patterns.Name(pat), blockIndex, 0, _beatState));
+    }
+
+    /// <summary>
+    /// 会话目录。由界面层在 Start 前设置——引擎不该自己去拼日志路径，
+    /// 那是 AppPaths / LogWriter 的职责。
+    /// </summary>
+    public string HeartbeatDir
+    {
+        get => _heartbeatDir;
+        set => _heartbeatDir = value ?? "";
+    }
+    private string _heartbeatDir = "";
+
+    /// <summary>当前阶段，由 Retention 模式在静置/校验前后切换。</summary>
+    private Heartbeat.State _beatState = Heartbeat.State.Running;
+
+    internal void SetBeatState(Heartbeat.State s) => _beatState = s;
 
     private void Report(MemoryError err, long scopeTotal)
     {

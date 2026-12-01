@@ -86,4 +86,39 @@ public partial class MainWindow
         string v = UiLanguage.L(key);
         return v.StartsWith('!') ? fallback : v;
     }
+
+    /// <summary>
+    /// 启动时检查上次是否非正常结束，若有则在状态栏与日志里说明。
+    ///
+    /// **只陈述事实，不推断原因**。「异常结束」可能是蓝屏、断电、用户强杀、
+    /// 甚至上一次是本功能的旧版本（没有心跳文件）。所以文案用「异常结束」，
+    /// 绝不能说「上次崩溃了」。
+    /// </summary>
+    private void CheckUnfinishedSession()
+    {
+        var found = Heartbeat.FindUnfinished(AppPaths.LogsRoot);
+        if (found is not { } f) return;
+
+        string when = f.Last.Time == default
+            ? UiLanguage.L("Heartbeat.UnknownTime")
+            : f.Last.Time.ToString("yyyy-MM-dd HH:mm:ss");
+
+        string where = f.Last.Pattern.Length == 0
+            ? UiLanguage.L("Heartbeat.UnknownPlace")
+            : UiLanguage.L("Heartbeat.Place", f.Last.Pattern, f.Last.BlockIndex, StateText(f.Last.State));
+
+        UnfinishedText.Text = UiLanguage.L("Heartbeat.Banner", when, where);
+        UnfinishedBanner.Visibility = Visibility.Visible;
+        AppendLog($"[上次会话] {when} {where}");
+    }
+
+    private static string StateText(Heartbeat.State s) => s switch
+    {
+        Heartbeat.State.Settling => UiLanguage.L("Heartbeat.StateSettling"),
+        Heartbeat.State.Verifying => UiLanguage.L("Heartbeat.StateVerifying"),
+        _ => UiLanguage.L("Heartbeat.StateRunning")
+    };
+
+    private void DismissUnfinishedBanner_Click(object sender, RoutedEventArgs e) =>
+        UnfinishedBanner.Visibility = Visibility.Collapsed;
 }

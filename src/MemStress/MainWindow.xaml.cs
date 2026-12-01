@@ -99,6 +99,7 @@ public partial class MainWindow : Window
         UpdatePatternText();
         UpdateLogDir();
         LoadTools();
+        CheckUnfinishedSession();
         Task.Run(() =>
         {
             var info = SystemInfo.Collect();
@@ -270,6 +271,9 @@ public partial class MainWindow : Window
         };
 
         _engine = new StressEngine(opt);
+        // 心跳目录：引擎只认这一个字符串，不自己去拼日志路径。
+        // 放在 new LogWriter 之后（上面已建），此时 SessionDir 已确定。
+        _engine.HeartbeatDir = _log.SessionDir;
         // 错误风暴走批量：worker 线程只入队 + 写日志文件，界面由 500ms 定时器一次取走。
         // 早先是每条错误一次 Dispatcher.Invoke 同步封送—— WalkingOnes 单字节坏点在链式
         // 校验下每秒能报上百条，UI 线程被 marshaling 打满，界面冻结、压测吞吐也跟着失真。

@@ -276,4 +276,21 @@
   <s:String x:Key="Alloc.NoPrivilege">large pages unavailable (SeLockMemoryPrivilege not granted; secpol.msc, Local Policies, User Rights Assignment, Lock pages in memory); fell back to 4 KB pages</s:String>
   <s:String x:Key="Alloc.Plain4K">using 4 KB pages as configured</s:String>
 
+  <!-- Previous session ended abnormally (heartbeat) -->
+  <s:String x:Key="Heartbeat.Banner">⚠ The previous session ended abnormally at {0} (possible BSOD, power loss or force-kill)&#10;Last position: {1}</s:String>
+  <s:String x:Key="Heartbeat.Place">{0} / block {1} / {2}</s:String>
+  <s:String x:Key="Heartbeat.UnknownTime">unknown time</s:String>
+  <s:String x:Key="Heartbeat.UnknownPlace">unknown position</s:String>
+  <s:String x:Key="Heartbeat.StateRunning">running</s:String>
+  <s:String x:Key="Heartbeat.StateSettling">settling</s:String>
+  <s:String x:Key="Heartbeat.StateVerifying">verifying</s:String>
+
+  <!-- Retention test -->
+  <s:String x:Key="Check.Retention">Retention test (settle after writing, then read back; catches charge leakage and weak refresh; slow)</s:String>
+  <s:String x:Key="Label.RetentionSeconds">Settle time (seconds, 180-3600)</s:String>
+  <s:String x:Key="Hint.Retention">Write, then leave the memory completely idle for this long before reading back. The other patterns read back immediately and cannot catch this class of fault.</s:String>
+  <s:String x:Key="Opt.Settle"> | settle {0}s</s:String>
+  <s:String x:Key="Pattern.Desc.Retention">Retention: write, leave idle, then read back; targets charge leakage and weak refresh (every other pattern reads back immediately and cannot reach this).</s:String>
+  <s:String x:Key="Status.SleepNotBlocked">Could not block system sleep; the settle duration may be inaccurate</s:String>
+
 </ResourceDictionary>

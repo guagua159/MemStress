@@ -227,5 +227,39 @@ internal static class Native
         foreach (var s in sizes) if (s < min) min = s;
         return min == long.MaxValue ? 0 : min;
     }
+
+    // ---------- 阻止系统睡眠（保留时间测试用） ----------
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint SetThreadExecutionState(uint esFlags);
+
+    private const uint ES_CONTINUOUS = 0x80000000;
+    private const uint ES_SYSTEM_REQUIRED = 0x00000001;
+
+    /// <summary>
+    /// 在保留时间测试（Retention）的静置期间阻止系统进入睡眠。
+    ///
+    /// 为什么需要：静置 5 分钟期间 CPU 与内存完全空闲，正好是 Windows 判定
+    /// 「可以睡眠」的条件。一旦进入睡眠，计时基准在唤醒后与真实经过时间不符，
+    /// 静置时长就失真了——测出来的「静置 300 秒」可能实际跨了几小时。
+    ///
+    /// 只影响**本线程**的电源请求：调用后该线程存活期间系统保持唤醒；
+    /// <see cref="AllowSleep"/> 恢复默认。不改变任何系统设置，进程退出即失效。
+    ///
+    /// 返回 false 表示调用失败（极少见）。这时不阻断测试，但调用方应记一笔日志——
+    /// 静置期间系统可能睡过去，静置时长不可信。
+    /// </summary>
+    public static bool PreventSleep()
+    {
+        try { return SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) != 0; }
+        catch { return false; }
+    }
+
+    /// <summary>恢复系统默认睡眠策略。失败无碍——进程退出时自动恢复。</summary>
+    public static bool AllowSleep()
+    {
+        try { return SetThreadExecutionState(ES_CONTINUOUS) != 0; }
+        catch { return false; }
+    }
 }
 

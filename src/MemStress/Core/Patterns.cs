@@ -8,7 +8,14 @@ public enum PatternKind
     BlockCopy,
     WalkingOnes,
     Checkerboard,
-    ModuloX
+    ModuloX,
+    /// <summary>
+    /// 保留时间测试：写完 → 静置 N 秒不访问 → 回读校验。
+    /// 抓的是「单元漏电 / 刷新不足」——现有 7 种模式全是写完立即回读，
+    /// 电荷还没来得及泄漏，结构上测不到这一类故障。
+    /// 必须显式选择，不进档位（见 <see cref="Patterns.All"/> 的注释）。
+    /// </summary>
+    Retention
 }
 
 /// <summary>
@@ -20,6 +27,11 @@ public enum PatternKind
 /// </summary>
 public static class Patterns
 {
+    /// <summary>
+    /// 「所有常规模式」。**刻意不含 Retention**：
+    /// 它会阻塞数分钟（静置），若被档位自动选中，任何一次普通测试都会变成
+    /// 「先空等 5 分钟」。Retention 必须是显式选择。
+    /// </summary>
     public static readonly PatternKind[] All =
     {
         PatternKind.MovingInversion, PatternKind.AddressAsData, PatternKind.RandomFill,
@@ -35,6 +47,7 @@ public static class Patterns
         PatternKind.WalkingOnes => "WalkingOnes",
         PatternKind.Checkerboard => "Checkerboard",
         PatternKind.ModuloX => "ModuloX",
+        PatternKind.Retention => "Retention",
         _ => k.ToString()
     };
 
@@ -61,6 +74,7 @@ public static class Patterns
         PatternKind.WalkingOnes => "走 1：单个比特位在字节内依次置位并覆盖整块，压位线故障与相邻位串扰",
         PatternKind.Checkerboard => "棋盘格：0x55/0xAA 交替填充并跑正反两种极性，抓方向性相邻单元耦合故障",
         PatternKind.ModuloX => "模 20 错位：写与读之间隔开整块遍历，绕开缓存与写缓冲的干扰，专抓移动反转漏掉的错误",
+        PatternKind.Retention => "保留时间：写完静置一段时间再回读，专抓单元漏电与刷新不足（其余模式都是写完立即读，测不到这一类）",
         _ => ""
     };
 

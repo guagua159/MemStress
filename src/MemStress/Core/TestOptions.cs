@@ -51,6 +51,15 @@ public sealed class TestOptions
     /// </summary>
     public int StopOnErrors { get; set; }
 
+    /// <summary>
+    /// 保留时间测试（<see cref="PatternKind.Retention"/>）的静置秒数。
+    ///
+    /// 默认 300 与 MemTest86 的 BITFADESECS 默认一致，便于横向对照；
+    /// 下限 180 也是照它的下限来的——低于 3 分钟时很多时序余量问题还没显形。
+    /// 这个值只在跑 Retention 模式时有意义，其他模式忽略。
+    /// </summary>
+    public int RetentionSeconds { get; set; } = 300;
+
     /// <summary>维护用：--inject-fault 指定注入的故障类型。默认 ByteFlip（兼容 --inject-error 原语义）。</summary>
     public FaultKind FaultKind { get; set; } = FaultKind.ByteFlip;
 
@@ -89,7 +98,10 @@ public sealed class TestOptions
         string dur = Passes > 0 ? $"{Passes} 轮" : $"{DurationSeconds / 3600.0:F1} 小时";
         // 阈值停止为 0（默认）时不追加，保证既有日志与报告文本逐字不变。
         string stop = StopOnErrors > 0 ? $" | 错误达 {StopOnErrors} 自动停" : "";
-        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 大页 {(UseLargePages ? "开" : "关")}{stop}";
+        // Retention 的静置时长只在跑该模式时有意义，其余模式下不显示，避免噪音。
+        string settle = OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
+            ? $" | 静置 {RetentionSeconds}s" : "";
+        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 大页 {(UseLargePages ? "开" : "关")}{stop}{settle}";
     }
 
     /// <summary>
@@ -107,7 +119,9 @@ public sealed class TestOptions
             ? UiLanguage.L("Opt.Passes", Passes)
             : UiLanguage.L("Opt.Hours", $"{DurationSeconds / 3600.0:F1}");
         string stop = StopOnErrors > 0 ? UiLanguage.L("Opt.StopOnErrors", StopOnErrors) : "";
+        string settle = OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
+            ? UiLanguage.L("Opt.Settle", RetentionSeconds) : "";
         return UiLanguage.L("Opt.Line", Profile, size, Threads, ChunkMiB, dur,
-            UiLanguage.L(UseLargePages ? "Opt.LargePageOn" : "Opt.LargePageOff")) + stop;
+            UiLanguage.L(UseLargePages ? "Opt.LargePageOn" : "Opt.LargePageOff")) + stop + settle;
     }
 }

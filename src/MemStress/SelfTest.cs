@@ -40,6 +40,8 @@ public static partial class SelfTest
             OnlyPattern = GetString(args, "--pattern", "") is { Length: > 0 } op ? op : null,
             // 维护用：--inject-fault <类型> 指定注入的故障类型（默认 ByteFlip，保持 --inject-error 原语义）。
             FaultKind = ParseFaultKind(GetString(args, "--inject-fault", "")),
+            // 保留时间测试的静置秒数。只在 --pattern Retention 时有意义。
+            RetentionSeconds = (int)GetDouble(args, "--retention-seconds", 300),
             // 错误数达到 N 即自动停止；0 = 不自动停止（默认）。负数按 0 处理并在下面留痕。
             StopOnErrors = ParseStopOnErrors(args)
         };
@@ -79,7 +81,22 @@ public static partial class SelfTest
         log.WriteNote("allocation", $"{engine.Arena?.Kind} | {engine.TotalBytes / 1048576} MiB | {engine.Arena?.Note}");
         log.WriteNote("cache", $"L3={Native.LastLevelCacheBytes() / 1048576} MiB | 切片={StressEngine.SliceBytes / 1048576} MiB");
 
-        while (sw.Elapsed.TotalSeconds < opt.DurationSeconds && engine.IsRunning)
+        // 保留时间测试至少要让第一轮跑完：它含静置段，若按 DurationSeconds 硬切，
+        // 会在静置中途被杀掉——得到零信息，却看起来「跑过了」（实测踩过：
+        // --seconds 30 + 静置 180 会输出 0 MiB 读写、错误 0、FAIL，什么都没测到）。
+        // 这里把监控时长延长到「静置秒数 × 2 + 原时长」，给写入与校验也留出时间。
+        int effectiveDuration = opt.DurationSeconds;
+        bool isRetention = opt.OnlyPattern != null
+            && opt.OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase);
+        if (isRetention)
+        {
+            int settle = Math.Clamp(opt.RetentionSeconds,
+                StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds);
+            effectiveDuration = Math.Max(effectiveDuration, settle * 2 + 30);
+            Console.WriteLine($"[selftest] Retention：静置 {settle}s，监控时长延长至 {effectiveDuration}s（保证第一轮跑完）");
+        }
+
+        while (sw.Elapsed.TotalSeconds < effectiveDuration && engine.IsRunning)
         {
             Thread.Sleep(1000);
             var m = engine.Snapshot();

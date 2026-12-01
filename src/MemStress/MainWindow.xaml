@@ -141,6 +141,20 @@
                              TextWrapping="Wrap" Margin="0,8,0,0" />
                   <TextBox x:Name="StopOnErrorsBox" Text="0" Margin="0,2,0,0" />
 
+                  <!-- 静置时长只在「保留时间测试」被选中时有意义。该模式必须显式勾选
+                       （它含数分钟阻塞等待，不能进档位自动选中），勾选后才显示这个输入框。 -->
+                  <CheckBox x:Name="RetentionCheck" Margin="0,10,0,0"
+                            Checked="RetentionCheck_Changed" Unchecked="RetentionCheck_Changed">
+                    <TextBlock Text="{DynamicResource Check.Retention}" TextWrapping="Wrap" />
+                  </CheckBox>
+                  <StackPanel x:Name="RetentionPanel" Visibility="Collapsed" Margin="20,4,0,0">
+                    <TextBlock Text="{DynamicResource Label.RetentionSeconds}" Style="{StaticResource MetricLabel}"
+                               TextWrapping="Wrap" />
+                    <TextBox x:Name="RetentionBox" Text="300" Margin="0,2,0,0" />
+                    <TextBlock Text="{DynamicResource Hint.Retention}" Style="{StaticResource MetricLabel}"
+                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                  </StackPanel>
+
                   <!-- CheckBox 的 Content 是 object，直接用 DynamicResource 得不到换行：
                        英文标签比中文长 40%，在 330px 窄栏里会被裁成「needs lock-pac」。
                        改用内嵌 TextBlock 并开 TextWrapping，让它按栏宽折行。 -->
@@ -184,6 +198,7 @@
           <!-- 实时指标 + 错误 -->
           <Grid Grid.Column="1">
             <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
@@ -231,10 +246,23 @@
               </StackPanel>
             </Border>
 
+            <!-- 上次会话异常结束：心跳文件残留即代表上次没走到正常收尾。
+                 只陈述事实（什么时候、跑到哪），不推断原因——异常结束可能是蓝屏、
+                 断电、强杀，也可能是升级本功能之前的旧会话。 -->
+            <Border x:Name="UnfinishedBanner" Grid.Row="2" Background="#FFF8E1" BorderBrush="#F9A825" BorderThickness="1"
+                    CornerRadius="6" Padding="10,8" Margin="0,0,0,10" Visibility="Collapsed">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="✕" Click="DismissUnfinishedBanner_Click"
+                        Padding="6,0" Margin="8,0,0,0" ToolTip="{DynamicResource Btn.CloseTip}" />
+                <TextBlock x:Name="UnfinishedText" Foreground="#8D6E00" TextWrapping="Wrap"
+                           VerticalAlignment="Center" />
+              </DockPanel>
+            </Border>
+
             <!-- 报告就绪横幅：收尾时报告已自动生成，这里是「去看」的入口而不是生成开关。
                  用横幅而不是自动切页，是因为手动停止时用户往往正在看错误表格，
                  强制跳走会打断他；只有结论不是「通过」时才自动切过去。 -->
-            <Border x:Name="ReportBanner" Grid.Row="2" Background="#E8F4FD" BorderBrush="#1E88E5" BorderThickness="1"
+            <Border x:Name="ReportBanner" Grid.Row="3" Background="#E8F4FD" BorderBrush="#1E88E5" BorderThickness="1"
                     CornerRadius="6" Padding="10,8" Margin="0,0,0,10" Visibility="Collapsed">
               <DockPanel>
                 <Button DockPanel.Dock="Right" Content="✕" Click="DismissReportBanner_Click"
@@ -245,7 +273,7 @@
               </DockPanel>
             </Border>
 
-            <Border Grid.Row="3" Style="{StaticResource Card}">
+            <Border Grid.Row="4" Style="{StaticResource Card}">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
                   <TextBlock Text="{DynamicResource Section.Errors}" Style="{StaticResource H2}" Margin="0" VerticalAlignment="Center" />
