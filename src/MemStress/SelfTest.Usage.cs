@@ -23,7 +23,7 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --toolscan            列出各工具是否找到，以及搜索了哪些目录
   --yctailtest          验证 y-cruncher 日志解析与失败判定（含措辞覆盖）
   --p0test              验证 CSV 转义与日志写失败降级
-  --chunksizingtest     验证块大小推荐算法的 5 组固定输入
+  --chunksizingtest     验证块大小推荐算法的 8 组固定输入
 
 自检可调参数：
   --seconds N           按时间跑的秒数（默认 8）
