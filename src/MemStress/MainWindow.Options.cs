@@ -123,11 +123,23 @@ public partial class MainWindow
                 // 用户把轮数清零 → 交棒给时长。0 是明确的「切换」意图；
                 // 空串/非法文本也走这里：比起保留一个读不出来的值，回到确定状态更有用。
                 _byPasses = false;
+                // 时长框此刻是 0（轮数模式下被置灰并清零），不能直接用它。
+                // 先试着恢复用户上次填过的时长——否则「切回轮数再切回来」会把
+                // 之前填的 2.5 小时弄丢，变成默认的 0.5（实测踩过）。
                 if (!double.TryParse(DurationBox.Text.Trim(),
                         System.Globalization.NumberStyles.Float,
                         System.Globalization.CultureInfo.CurrentCulture, out double h) || h <= 0)
-                    SetBoxTextSilently(DurationBox, $"{DefaultHours:F1}");
+                {
+                    var prev = TimingPreference.Load();
+                    if (double.TryParse(prev.Hours, System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.CurrentCulture, out double ph) && ph > 0)
+                        SetBoxTextSilently(DurationBox, prev.Hours);
+                    else
+                        SetBoxTextSilently(DurationBox, $"{DefaultHours:F1}");
+                }
                 ApplyDurationMode();
+                // 记住「切到了时长模式」以及切过去后的时长值——不存的话重启又回轮数模式。
+                SaveTiming(byPasses: false, passes: 0, hours: DurationBox.Text.Trim());
                 if (text.Length > 0) { /* "0" 是正常切换，无需提示 */ }
                 else AppendLog("[轮数] 输入为空，已改为按时长运行");
             }
@@ -135,6 +147,7 @@ public partial class MainWindow
             {
                 SetBoxTextSilently(PassesBox, p.ToString());   // 去掉前导零等
                 ApplyDurationMode();
+                SaveTiming(byPasses: true, passes: p, hours: "");
             }
         }
         else
@@ -148,8 +161,12 @@ public partial class MainWindow
             {
                 // 用户把时长清零 → 交棒给轮数。
                 _byPasses = true;
-                SetBoxTextSilently(PassesBox, "1");
+                // 同理：轮数框此刻是 0（时长模式下被置灰并清零），先试着恢复上次轮数。
+                var prev = TimingPreference.Load();
+                int restore = prev.Passes > 0 ? prev.Passes : 1;
+                SetBoxTextSilently(PassesBox, restore.ToString());
                 ApplyDurationMode();
+                SaveTiming(byPasses: true, passes: restore, hours: "");
                 if (text.Length > 0 && text != "0")
                 {
                     StatusText.Text = UiLanguage.L("Status.DurationInvalid", text);
@@ -160,8 +177,61 @@ public partial class MainWindow
             {
                 SetBoxTextSilently(DurationBox, text);
                 ApplyDurationMode();
+                // 原样保存用户输入的文本，不经过 double 往返：
+                // "0.1" 若转成 double 再 ToString 会变成 "0.1"（幸运）或
+                // "0.10000000000000001"（某些值），而界面上显示的就是这段字面量。
+                SaveTiming(byPasses: false, passes: 0, hours: text);
             }
         }
+    }
+
+    /// <summary>
+    /// 记住用户提交的轮数/时长选择与数值。只在 CommitDurationMode 成功提交后调用，
+    /// 编辑中途（TextChanged）不写盘——那会把半截输入也存下来。
+    /// </summary>
+    private static void SaveTiming(bool byPasses, int passes, string hours)
+    {
+        var p = TimingPreference.Load();
+        p.ByPasses = byPasses;
+        if (byPasses) p.Passes = passes;
+        else p.Hours = hours;
+        p.Save();
+    }
+
+    /// <summary>
+    /// 启动时把上次的选择与数值填回界面。
+    ///
+    /// 必须在 <c>_uiReady = true</c> 之后调用：写输入框会触发 TextChanged，
+    /// 而 TextChanged 的处理依赖 _uiReady 判断「是不是用户操作」。
+    ///
+    /// 恢复的值要过一遍合法化，不能盲信偏好文件：
+    /// 用户可能手改过 JSON，或者上次存的是旧版本的范围。
+    /// </summary>
+    private void RestoreTiming()
+    {
+        var p = TimingPreference.Load();
+
+        // 轮数：合法范围 1..100000（与 BuildOptions 的 Math.Max(0,...) 不冲突，
+        // 这里只保证填回去的是个能用的数字）。
+        int passes = p.Passes > 0 ? p.Passes : 1;
+
+        // 时长：必须能解析成正数才采用，否则退回默认。
+        string hours = p.Hours;
+        bool hoursOk = double.TryParse(hours,
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.CurrentCulture, out double h) && h > 0;
+        if (!hoursOk) hours = $"{DefaultHours:F1}";
+
+        _byPasses = p.ByPasses;
+        _syncingDuration = true;
+        try
+        {
+            PassesBox.Text = passes.ToString();
+            DurationBox.Text = hours;
+        }
+        finally { _syncingDuration = false; }
+
+        ApplyDurationMode();
     }
 
     /// <summary>程序改写输入框内容，不触发 TextChanged 里的处理。</summary>

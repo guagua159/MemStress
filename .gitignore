@@ -15,6 +15,7 @@ src/**/bin/
 logs/
 # 块大小的用户偏好（含手填值与硬件指纹），每台机器不同，不入库
 /chunk-pref.json
+/timing-pref.json
 # 界面语言的手动选择（zh 或 en），每台机器不同，不入库
 /ui-lang.txt
 

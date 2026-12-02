@@ -92,10 +92,10 @@ public partial class MainWindow : Window
         // 从这里开始，输入框的变化才算用户操作。之前 InitializeComponent 期间的
         // Text="256" 不算——不隔开它会被当成手填值持久化（实测踩过）。
         _uiReady = true;
-        // XAML 默认 Passes=1 / Duration=0，把互斥状态建立起来：
-        // 轮数框可填、时长框置灰显示 0、提示写「按轮数运行」。
-        _byPasses = true;
-        ApplyDurationMode();
+        // 恢复上次的轮数/时长选择与数值（含「按轮数还是按时长」这个模式）。
+        // 必须在 _uiReady = true 之后：写输入框会触发 TextChanged，
+        // 而 TextChanged 依赖 _uiReady 判断「这是不是用户操作」。
+        RestoreTiming();
         // 语言下拉框指向当前语言。语言包在 App.OnStartup 里已装好，
         // 这里只是把控件状态与之一致——不能反过来（由控件触发切换）。
         SyncLanguageBox();
