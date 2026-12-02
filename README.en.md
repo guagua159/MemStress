@@ -165,6 +165,39 @@ Stopping cleans up only the process this run started — a y-cruncher you launch
 - **Test aborted** → no verdict, only evidence.
 - **Everything passed** → means "no errors found in this configuration", which is not the same as the memory being reliable.
 
+## Two things you will see while it runs (neither is a fault)
+
+Once a test is going, two readings often make people think it is not really testing. Both are expected.
+
+### Task Manager shows only a few dozen MB of memory
+
+**Why**: the tool prefers large pages (2 MB), and **large pages are not counted in the process working set** — which is exactly what Task Manager's "Memory" column reads.
+
+Measured comparison (with about 2.4 GiB allocated):
+
+| Task Manager column | Shows |
+|---|---|
+| Memory (working set) | roughly 54 MB |
+| Commit size (private bytes) | roughly 2400 MB ← this one reflects the real allocation |
+
+To see the real figure, add the **Commit size** column in Task Manager, or watch the overall memory graph on the Performance tab. The tool's own "System" card and the report state the actual allocation, so you can compare.
+
+### CPU sits at 50% and the fan does not spin up
+
+**Why**: this is a memory-bandwidth-bound workload, not a compute-bound one.
+
+- The engine starts one worker per **physical** core (8 physical / 16 logical here), so total utilisation lands around 50%. Skipping SMT is deliberate: for memory testing hyperthreading only slows the siblings down, and MemTest86 disables it by default too.
+- The hot loop is just "vector read → compare → write". The bottleneck is DRAM, not the execution units. At a measured throughput in the low tens of GiB/s, more than half the memory bandwidth is already in use while most of the CPU's execution capacity is idle.
+- Compare with Prime95 and similar CPU burners, which run dense floating-point/AES work, draw close to TDP and audibly ramp the fan. This tool draws and heats far less.
+
+**How to confirm it is really running**:
+
+1. Task Manager → Performance → CPU → right-click and switch to the "Logical processors" view. You should see **half the cores busy and half idle** (physical cores and their SMT siblings come in pairs). All idle would mean it really is not running.
+2. The throughput the tool reports, multiplied by two (one read pass, one write pass), should approach more than half your memory bandwidth.
+3. The session folder has a complete `run.log`, and `errors.csv` has at least the header row.
+
+If you want the CPU loaded hard enough to hear the fan, run the y-cruncher cross-check — that one is genuinely compute-heavy.
+
 ## Known limits
 
 - If large pages are unavailable it falls back to 4 KB pages; coverage drops and both the UI and the report say so.
