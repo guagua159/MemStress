@@ -96,6 +96,8 @@ public partial class MainWindow : Window
         // 必须在 _uiReady = true 之后：写输入框会触发 TextChanged，
         // 而 TextChanged 依赖 _uiReady 判断「这是不是用户操作」。
         RestoreTiming();
+        // 恢复档位、内存占比、线程数、错误上限与四个开关。
+        RestoreUi();
         // 语言下拉框指向当前语言。语言包在 App.OnStartup 里已装好，
         // 这里只是把控件状态与之一致——不能反过来（由控件触发切换）。
         SyncLanguageBox();
@@ -506,6 +508,7 @@ public partial class MainWindow : Window
     {
         if (MemPercentLabel != null)
             MemPercentLabel.Text = UiLanguage.L("Label.MemPercent", $"{e.NewValue:F0}");
+        SaveUi();
     }
 
     private void UpdatePatternText()
@@ -523,5 +526,9 @@ public partial class MainWindow : Window
         PatternText.Text = sb.ToString();
     }
 
-    private void ProfileBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdatePatternText();
+    private void ProfileBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdatePatternText();
+        SaveUi();
+    }
 }

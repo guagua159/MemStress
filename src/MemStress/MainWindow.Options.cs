@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using MemStress.Core;
 
@@ -234,6 +235,91 @@ public partial class MainWindow
         ApplyDurationMode();
     }
 
+    /// <summary>
+    /// 启动时把上次的参数区设置填回界面（档位、内存占比、线程数、错误上限、四个开关）。
+    ///
+    /// 必须在控件建好之后调用（`MainWindow_Loaded`），且要在 <c>_uiReady = true</c>
+    /// 之后——这些控件的事件处理器有些会写回偏好，早于 _uiReady 会被当成用户操作。
+    ///
+    /// 只做「填值」，不改变互斥状态机（轮数/时长由 <see cref="RestoreTiming"/> 负责），
+    /// 也不写盘——恢复本身不该产生新的偏好写入。
+    /// </summary>
+    private void RestoreUi()
+    {
+        var p = UiPreference.Load();
+
+        ProfileBox.SelectedIndex = p.ProfileIndex;
+        MemPercentSlider.Value = p.MemPercent;
+        // Slider 的 ValueChanged 会更新标签，但只在控件已建好时；这里显式再刷一次，
+        // 避免「值变了而文字还写着 85%」。
+        MemPercentLabel.Text = UiLanguage.L("Label.MemPercent", $"{p.MemPercent:F0}");
+
+        ThreadsBox.Text = p.Threads.ToString();
+        StopOnErrorsBox.Text = p.StopOnErrors.ToString();
+
+        RetentionCheck.IsChecked = p.RetentionEnabled;
+        // 勾选状态决定静置输入框是否可见；Checked 事件在未勾选时不会触发，
+        // 所以要显式同步一次可见性。
+        RetentionPanel.Visibility = p.RetentionEnabled ? Visibility.Visible : Visibility.Collapsed;
+        RetentionBox.Text = p.RetentionSeconds.ToString();
+
+        LargePageCheck.IsChecked = p.LargePages;
+        InjectCheck.IsChecked = p.InjectError;
+
+        // 交叉验证档位：控件项由 InitCrossCheckUi 填充，可能还没填好，所以包一层。
+        try
+        {
+            if (CrossCheckPresetBox.Items.Count > 0)
+                CrossCheckPresetBox.SelectedIndex =
+                    Math.Min(p.CrossCheckPreset, CrossCheckPresetBox.Items.Count - 1);
+        }
+        catch { /* 档位列表未就绪：保持默认索引 */ }
+
+        // 交叉验证整体：y-cruncher 不在位时 InitCrossCheckUi 会强制取消勾选并置灰，
+        // 那种情况下不能把偏好里的 true 填回去（会让用户看到勾着却点不动的框）。
+        if (CrossCheckBox.IsEnabled)
+            CrossCheckBox.IsChecked = p.CrossCheck;
+    }
+
+    /// <summary>
+    /// 把参数区当前状态写回偏好。由各控件的事件在用户改动时调用。
+    ///
+    /// 与 <see cref="SaveTiming"/> 分开：轮数/时长有自己的文件，
+    /// 且它们的提交时机（Enter/失焦）与本类控件的即时生效不同。
+    /// </summary>
+    private void SaveUi()
+    {
+        // 启动恢复期间不写盘：否则恢复动作本身会把「默认值」当成用户选择再存一遍，
+        // 在「文件损坏 → 回退默认」这类场景下会覆盖掉本可恢复的旧值。
+        if (!_uiReady) return;
+
+        var p = new UiPreference
+        {
+            ProfileIndex = Math.Max(0, ProfileBox.SelectedIndex),
+            MemPercent = (int)Math.Round(MemPercentSlider.Value),
+            Threads = int.TryParse(ThreadsBox.Text.Trim(), out int t) ? Math.Max(0, t) : 0,
+            StopOnErrors = int.TryParse(StopOnErrorsBox.Text.Trim(), out int s) ? Math.Max(0, s) : 0,
+            RetentionEnabled = RetentionCheck.IsChecked == true,
+            RetentionSeconds = int.TryParse(RetentionBox.Text.Trim(), out int rs)
+                ? Math.Clamp(rs, StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds)
+                : 300,
+            LargePages = LargePageCheck.IsChecked == true,
+            InjectError = InjectCheck.IsChecked == true,
+            CrossCheck = CrossCheckBox.IsChecked == true,
+            CrossCheckPreset = Math.Max(0, CrossCheckPresetBox.SelectedIndex)
+        };
+        p.Save();
+    }
+
+    /// <summary>交叉验证档位变化：记住选择。</summary>
+    private void CrossCheckPreset_SelectionChanged(object sender, SelectionChangedEventArgs e) => SaveUi();
+
+    /// <summary>勾选框/下拉框变化时调用（RoutedEventArgs）。</summary>
+    private void UiChanged(object sender, RoutedEventArgs e) => SaveUi();
+
+    /// <summary>文本框变化时调用（TextChangedEventArgs）。</summary>
+    private void UiTextChanged(object sender, TextChangedEventArgs e) => SaveUi();
+
     /// <summary>程序改写输入框内容，不触发 TextChanged 里的处理。</summary>
     private void SetBoxTextSilently(TextBox box, string text)
     {
@@ -279,6 +365,7 @@ public partial class MainWindow
         RetentionPanel.Visibility = RetentionCheck.IsChecked == true
             ? System.Windows.Visibility.Visible
             : System.Windows.Visibility.Collapsed;
+        SaveUi();   // 勾选状态也要记住（SaveUi 内部会挡掉启动恢复期）
     }
 
     /// <summary>失焦 = 隐式确认。用户点了别处（比如「开始测试」）时不该丢掉刚输入的值。</summary>
