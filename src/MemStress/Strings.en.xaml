@@ -178,9 +178,9 @@ Memory {1} · {2} cores · {3}
 
   <!-- 前导空格必须写成 &#32;：XAML 解析会裁掉 <s:String> 内容两端的空白字面量，
        写成 " (manual value)" 会丢掉那个空格，拼出来变成 "…parallelism)(manual value)"。 -->
-  <s:String x:Key="Chunk.Manual">&#32;· manual</s:String>
-  <s:String x:Key="Chunk.Reused">&#32;· reused</s:String>
-  <s:String x:Key="Chunk.Recomputed">&#32;· recalculated</s:String>
+  <s:String x:Key="Chunk.Manual">· manual</s:String>
+  <s:String x:Key="Chunk.Reused">· reused</s:String>
+  <s:String x:Key="Chunk.Recomputed">· recalculated</s:String>
 
   <!-- Elevation state and dialogs -->
   <s:String x:Key="Status.Elevated">Administrator (large pages available)</s:String>
@@ -306,5 +306,12 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Rpt.PrevWhen">- 时间：{0}</s:String>
   <s:String x:Key="Rpt.PrevWhere">- 最后位置：{0} / block {1} / {2}</s:String>
   <s:String x:Key="Rpt.PrevDir">- 会话目录：{0}</s:String>
+
+  <!-- Chunk-size source label and reset-to-auto -->
+  <s:String x:Key="Chunk.SourceAuto">Auto</s:String>
+  <s:String x:Key="Chunk.SourceReused">Auto (reused)</s:String>
+  <s:String x:Key="Chunk.SourceManual">Manual</s:String>
+  <s:String x:Key="Btn.ChunkAuto">Back to auto</s:String>
+  <s:String x:Key="Tip.ChunkAuto">Discard the manual value and compute from hardware again</s:String>
 
 </ResourceDictionary>

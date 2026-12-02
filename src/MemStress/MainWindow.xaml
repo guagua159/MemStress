@@ -117,10 +117,21 @@
                     <TextBox Grid.Row="1" Grid.Column="1" x:Name="ChunkBox" Text="256"
                              TextChanged="ChunkBox_TextChanged" Margin="0,2,0,0" />
                   </Grid>
-                  <!-- 块大小提示跨整宽单独成行：它通常有 2–3 行，塞在右栏里会把
-                       左栏（线程数）下方留出一大片空白，且让两栏高度失衡。 -->
+
+                  <!-- 块大小的来源标注 + 恢复入口。
+                       自动/手填必须一眼看出：只靠灰字后缀「· 手填」太轻，用户会以为那个数字
+                       是程序算的。手填时右侧出现「恢复自动」按钮，把「怎么交还给自动」
+                       从隐藏规则（填 0）变成可点的动作。 -->
+                  <DockPanel Margin="0,4,0,0">
+                    <Button x:Name="ResetChunkButton" DockPanel.Dock="Right" Content="{DynamicResource Btn.ChunkAuto}"
+                            Click="ResetChunkButton_Click" Padding="6,1" Margin="6,0,0,0"
+                            VerticalAlignment="Top" Visibility="Collapsed"
+                            ToolTip="{DynamicResource Tip.ChunkAuto}" />
+                    <TextBlock x:Name="ChunkSourceText" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                  </DockPanel>
                   <TextBlock x:Name="ChunkHint" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
-                             Margin="0,4,0,0" Text="{DynamicResource Chunk.Computing}" />
+                             Margin="0,2,0,0" Text="{DynamicResource Chunk.Computing}" />
 
                   <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>

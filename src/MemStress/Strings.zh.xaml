@@ -173,9 +173,9 @@
 内存 {1} · {2} 核 · {3}
 可分 {4} 块，{5}</s:String>
 
-  <s:String x:Key="Chunk.Manual">&#32;· 手填</s:String>
-  <s:String x:Key="Chunk.Reused">&#32;· 沿用上次</s:String>
-  <s:String x:Key="Chunk.Recomputed">&#32;· 已重算</s:String>
+  <s:String x:Key="Chunk.Manual">· 手填</s:String>
+  <s:String x:Key="Chunk.Reused">· 沿用上次</s:String>
+  <s:String x:Key="Chunk.Recomputed">· 已重算</s:String>
 
   <!-- 提权状态与对话框 -->
   <s:String x:Key="Status.Elevated">管理员（大页可用）</s:String>
@@ -301,5 +301,12 @@
   <s:String x:Key="Rpt.PrevWhen">- 时间：{0}</s:String>
   <s:String x:Key="Rpt.PrevWhere">- 最后位置：{0} / 第 {1} 块 / {2}</s:String>
   <s:String x:Key="Rpt.PrevDir">- 会话目录：{0}</s:String>
+
+  <!-- 块大小来源标注与恢复自动 -->
+  <s:String x:Key="Chunk.SourceAuto">自动计算</s:String>
+  <s:String x:Key="Chunk.SourceReused">自动计算（沿用上次）</s:String>
+  <s:String x:Key="Chunk.SourceManual">手动填写</s:String>
+  <s:String x:Key="Btn.ChunkAuto">恢复自动</s:String>
+  <s:String x:Key="Tip.ChunkAuto">放弃手填值，回到按硬件自动计算</s:String>
 
 </ResourceDictionary>

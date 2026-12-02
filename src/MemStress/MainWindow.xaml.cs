@@ -153,7 +153,8 @@ public partial class MainWindow : Window
             if (pref.IsManual && pref.ChunkMiB > 0)
             {
                 // 手填值优先于任何计算。提示仍显示硬件推荐，用户能看到「自动会给多少」。
-                ChunkHint.Text = ChunkSizing.Explain(target, cores) + UiLanguage.L("Chunk.Manual");
+                ChunkHint.Text = ChunkSizing.Explain(target, cores) + " " + UiLanguage.L("Chunk.Manual");
+                ShowChunkSource("Chunk.SourceManual");
                 SetChunkBoxText(pref.ChunkMiB);
                 return;
             }
@@ -164,13 +165,15 @@ public partial class MainWindow : Window
             {
                 // 指纹一致：沿用上次的值，不重算。
                 chunk = pref.ChunkMiB;
-                ChunkHint.Text = ChunkSizing.Explain(target, cores) + UiLanguage.L("Chunk.Reused");
+                ChunkHint.Text = ChunkSizing.Explain(target, cores) + " " + UiLanguage.L("Chunk.Reused");
+                ShowChunkSource("Chunk.SourceReused");
             }
             else
             {
                 chunk = ChunkSizing.RecommendChunkMiB(target, cores);
                 ChunkHint.Text = ChunkSizing.Explain(target, cores)
-                    + (pref.Fingerprint.Length > 0 ? UiLanguage.L("Chunk.Recomputed") : "");
+                    + (pref.Fingerprint.Length > 0 ? " " + UiLanguage.L("Chunk.Recomputed") : "");
+                ShowChunkSource("Chunk.SourceAuto");
                 pref.ChunkMiB = chunk;
                 pref.Fingerprint = fp;
                 pref.Save();
@@ -182,7 +185,46 @@ public partial class MainWindow : Window
         {
             // 推荐失败保持 XAML 里的 256，不弹窗、不阻断启动。
             ChunkHint.Text = $"自动推荐失败，沿用默认值：{ex.Message}";
+            ShowChunkSource("Chunk.SourceAuto");
         }
+    }
+
+    /// <summary>
+    /// 标注当前块大小的来源，并在手填时显示「恢复自动」按钮。
+    ///
+    /// 为什么要单独标注：此前的提示行尾巴上只有一个「· 手填」，用户扫一眼会以为
+    /// 输入框里那个数字是程序算出来的。块大小直接决定块数与检测精度，
+    /// 「这个数是哪来的」必须是可读的事实，而不是靠一个灰字后缀暗示。
+    ///
+    /// 「恢复自动」做成按钮而不是只写「填 0 可恢复」：后者是隐藏规则，
+    /// 用户得先知道它存在才用得上。填 0 的路径保留（命令行与老习惯仍可用）。
+    /// </summary>
+    private void ShowChunkSource(string sourceKey)
+    {
+        ChunkSourceText.Text = UiLanguage.L(sourceKey);
+        bool manual = sourceKey == "Chunk.SourceManual";
+        ResetChunkButton.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
+        // 手填时状态文字用醒目的颜色，自动时用常规灰——不靠颜色区分也能读，
+        // 颜色只是加速识别。
+        ChunkSourceText.Foreground = manual
+            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xB2, 0x6A, 0x00))
+            : (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(0x6B, 0x76, 0x84));
+    }
+
+    /// <summary>「恢复自动」：清掉手填偏好，立即重算并填回。</summary>
+    private void ResetChunkButton_Click(object sender, RoutedEventArgs e)
+    {
+        var pref = ChunkPreference.Load();
+        pref.IsManual = false;
+        pref.ChunkMiB = 0;
+        pref.Fingerprint = "";      // 强制重算（不能沿用旧指纹的缓存值）
+        pref.Save();
+
+        // 用户在本次会话里可能改过输入框，_chunkTouched 会是 true，
+        // 不重置的话 SetChunkBoxText 会拒绝写入，按钮看起来点了没反应。
+        _chunkTouched = false;
+        ApplyChunkRecommendation();
     }
 
     /// <summary>程序写入输入框，不触发「用户改过」标志。</summary>
@@ -207,8 +249,8 @@ public partial class MainWindow : Window
 
         _chunkTouched = true;
 
-        // 填 0 = 放弃自定义，回到自动模式并立即重算。这是本轮新增的语义，
-        // 空值与非数字不算——那多半是用户正在清空重打，立刻重算会把他打断。
+        // 填 0 = 放弃自定义，回到自动模式并立即重算。这条路径保留
+        // （命令行 / 老习惯仍可用），但界面上也有「恢复自动」按钮，不必知道这个规则。
         if (int.TryParse(ChunkBox.Text.Trim(), out int v) && ChunkPreference.RequestsAuto(v))
         {
             var pref = ChunkPreference.Load();
@@ -229,6 +271,20 @@ public partial class MainWindow : Window
             pref.ChunkMiB = manual;
             pref.Fingerprint = ChunkPreference.CurrentFingerprint();
             pref.Save();
+            // 立刻把来源标注切成「手动填写」：用户刚打完字就该看到状态变了，
+            // 而不是等下次 ApplyChunkRecommendation（那要等到重启或换硬件）。
+            ShowChunkSource("Chunk.SourceManual");
+
+            // 提示行同步换成「自动会给多少」——否则它还停留在手填之前的那句，
+            // 与「手动填写」的状态自相矛盾。
+            try
+            {
+                long target = (long)(Native.AvailablePhysicalBytes() * (MemPercentSlider.Value / 100.0));
+                int cores = Native.PhysicalCoreCount();
+                ChunkHint.Text = ChunkSizing.Explain(target, cores) + " " + UiLanguage.L("Chunk.Manual");
+                ChunkHint.ToolTip = ChunkSizing.ExplainFull(target, cores);
+            }
+            catch { /* 探针异常时保留原提示 */ }
         }
     }
 
