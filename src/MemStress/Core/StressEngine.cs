@@ -113,7 +113,14 @@ public sealed unsafe partial class StressEngine : IDisposable
                     foreach (var block in mine)
                     {
                         if (ct.IsCancellationRequested) return;
-                        bool corrupt = _opt.InjectError && workerIndex == 0 && block.Index == 0 && pass == 1 && pat == patterns[0];
+                        // 注入只落在 worker 0 / 块 0 / 第 1 轮 / 第 1 个模式——矩阵和 --inject-error 验的
+                        // 是「校验器能否发现」，一个点就够。
+                        // 例外 Intermittent：它的定义是「时有时无」（_faultSerial % 3 == 0 时跳过），
+                        // 只在第 1 轮注入的话 _faultSerial 永远是 1，间歇分支是死代码，从未被任何
+                        // 自检触发过。对它放开 pass 限制，让第 3 轮真的不注入——矩阵第 64 格验这个。
+                        bool intermittent = _opt.InjectError && _opt.FaultKind == FaultKind.Intermittent;
+                        bool corrupt = _opt.InjectError && workerIndex == 0 && block.Index == 0
+                                       && (pass == 1 || intermittent) && pat == patterns[0];
                         RunOne(pat, block, pass, corrupt, workerIndex, ct);
                         // 崩溃取证：每跑完一个 (模式, 块) 写一次心跳。放在这里而不是 RunOne 内的
                         // 切片循环里——那是每 4 MiB 一次，快机器上一秒能写几十次，而心跳的价值

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 63 格故障注入矩阵：7 模式 × 9 故障，断言每格都能检出错误。
+# 加第 64 格：Intermittent 第 3 轮不注入（间歇的另一半）。
 #
 # 为什么需要：这是检测力的回归。引擎、去重逻辑、注入路径任一改动都可能让某个
 # 组合从「能检出」变成「静默不报」，而普通自检只跑默认模式，覆盖不到。
@@ -65,6 +66,34 @@ for p in $PATTERNS; do
     fi
   done
 done
+
+# 第 64 格：Intermittent 的另一半——「间歇」的定义是时有时无，上面只验了「有」。
+# _faultSerial 从 0 起，每次 ApplyFault ++；DoIntermittent 在 serial % 3 == 0 时跳过注入。
+# --passes 3 跑三轮：serial 1,2 注入，第 3 轮 serial=3 → 不注入 → 该轮 0 检出。
+# 用 --passes 而非 --seconds：按轮数才能精确停在第 3 轮末尾。不加 --stop-on-first-error，
+# 否则第 1 轮就停、到不了第 3 轮。判据：错误 CSV 里不存在 pass=3 的行。
+if [ -z "$PATTERN_FILTER" ] || [ "$PATTERN_FILTER" = "MovingInversion" ]; then
+  total=$((total + 1))
+  ts=$(date +%s)
+  out=$("$EXE" --selftest --passes 3 --percent "$PCT" --chunk 64 \
+          --pattern MovingInversion --inject-error --inject-fault Intermittent --skip-sysinfo 2>&1)
+  rc=$?
+  cell=$(( $(date +%s) - ts ))
+  n=$(echo "$out" | grep -oE "内存中 [0-9]+" | grep -oE "[0-9]+" | head -1)
+  n=${n:-0}
+  csvdir=$(echo "$out" | grep -oE '日志: .*' | sed 's/日志: //')
+  p3=0
+  if [ -n "$csvdir" ] && [ -f "$csvdir/errors.csv" ]; then
+    p3=$(awk -F, 'NR>1 && $3==3' "$csvdir/errors.csv" | wc -l | tr -d ' ')
+  fi
+  if [ "$rc" -ne 0 ] || [ "$n" -eq 0 ] || [ "$p3" -ne 0 ]; then
+    echo "FAIL Intermittent/pass3-clean exit=$rc errors=$n pass3rows=$p3（期望 errors>0 且 pass3rows=0）"
+    echo "$out" | tail -5
+    fail=$((fail + 1))
+  else
+    printf 'ok   %-16s %-12s %4ss  errors=%s pass3rows=%s\n' "Intermittent" "pass3-clean" "$cell" "$n" "$p3"
+  fi
+fi
 
 elapsed=$(( $(date +%s) - t0 ))
 if [ "$fail" -eq 0 ]; then

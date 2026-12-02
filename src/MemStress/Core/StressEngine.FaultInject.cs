@@ -84,9 +84,22 @@ public sealed unsafe partial class StressEngine
         }
     }
 
-    /// <summary>在块内均匀取第 i 个注入点（i 从 0 起）。</summary>
+    /// <summary>
+    /// 在块内取第 i 个注入点（i 从 0 起）：均匀步长 + 与 i 相关的相位抖动。
+    ///
+    /// 为什么需要抖动：纯均匀 `len * i / total` 的步长是 len/64，对 64 MiB 块正好是 1 MiB，
+    /// 所有注入点恒 ≡ 0 (mod 64)——永远 64 字节对齐。后果（2026-12-02 实测）：
+    ///   - ModuloX 只校验 i ≡ offset (mod 20) 的 20 个 offset，64 个点全落在 mod 20 ∈ {0,4,8,12,16}，
+    ///     只覆盖 1/4 的 offset 空间，检出 25~34 而非 64；
+    ///   - Burst 的 16 段全从「对齐 + 24」开始，永远不跨 4 KiB 页、不在缓存行首尾；
+    ///   - RowStripe 的 16 段全部 64 字节对齐起点，永远不测「坏段从行中间开始」。
+    ///
+    /// 抖动量 i*37：37 是质数，与 20（ModuloX）、32（向量）、64（缓存行）、8（beat）全互质，
+    /// 64 个点一圈下来覆盖所有相位。抖动不随 len 缩放，小块（≥1 MiB）也保留至少 ~2.3 KB 的错位。
+    /// 第 0 个点不加抖动（否则首字节永远测不到）。
+    /// </summary>
     private static long PointAt(long len, int i, int total) =>
-        total <= 0 ? 0 : Math.Clamp(len * i / total, 0, Math.Max(0, len - 1));
+        total <= 0 ? 0 : Math.Clamp(len * i / total + (long)i * 37, 0, Math.Max(0, len - 1));
 
     /// <summary>原有行为：单字节整体取反。保留以兼容 --inject-error 的历史语义。</summary>
     private void DoByteFlip(byte* p, long len)
@@ -133,22 +146,46 @@ public sealed unsafe partial class StressEngine
     }
 
     /// <summary>
-    /// 数据总线 lane 故障：一个 64 位 beat 里同一条 lane（同一字节位置的同一位）出错。
+    /// 数据总线 lane 故障：一条数据 lane 卡在固定电平，**每个** 64 位 beat 的同一字节位置都读到该值。
     /// 依据：[Memory fault models and testing](https://www.edn.com/memory-fault-models-and-testing/)——
     /// 故障可发生在 sense amplifier 或 driver 上，表现为整条数据通道固定。
-    /// 这里让块内每个 8 字节 beat 的第 3 字节固定为 0xFF，模拟一条 lane 卡在高电平。
+    ///
+    /// 语义是「所有 beat 的 lane 3 都坏」，不是「每 776 字节坏一个 beat」——后者是稀疏单点写，
+    /// 与 ByteFlip 无本质区别，只是位置规律。此前那样写在 64 MiB 下产生约 8.5 万个注入点，
+    /// 全部被 MaxReportsPerScope=200 截断，矩阵「通过」只证明前 200 个被检出。
+    ///
+    /// 限定在块的前 4 KiB（512 个 beat）：保持「连续 beat 全坏」的 lane 语义，
+    /// 注入量 512 可被逐条上报（去重后仍超 200 上限，但至少不再是「8.5 万里看 200」）。
+    /// 对 ModuloX：前 4 KiB 内落在 lane 3 且 ≡ offset (mod 20) 的字节约 100 个，足够检出。
     /// </summary>
     private void DoBusLane(byte* p, long len)
     {
-        for (long off = 0; off + 8 <= len; off += 8 * 97)   // 97 与 8 互质，避免总落在同一相位
-            p[off + 3] = 0xFF;
+        const int LaneSpanBytes = 4096;
+        long span = Math.Min(len, LaneSpanBytes) & ~7L;   // 8 字节对齐，不写半个 beat
+        for (long off = 0; off + 8 <= span; off += 8)
+        {
+            // 与 DoStuckAt 同一个坑：若该处原值就是 0xFF，写 0xFF 等于没注入，会得到
+            // 「检出 0 条」的假象。真实 lane 故障两个电平都存在，按原值选一个确实会改变它的：
+            //   原 0xFF → 卡低（写 0x00）；否则 → 卡高（写 0xFF）。
+            // ModuloX 第二趟极性的底图就是 0xFF，会走卡低分支。
+            p[off + 3] = p[off + 3] == 0xFF ? (byte)0x00 : (byte)0xFF;
+        }
     }
 
     /// <summary>
-    /// 地址译码故障：写入地址 A 的数据出现在地址 B（别名）。
+    /// 地址译码故障：读地址 B 返回的是地址 A 的内容（别名）。
     /// 依据：[Memory fault models and testing](https://www.edn.com/memory-fault-models-and-testing/)——
-    /// 行/列译码器故障会让不同地址映射到同一存储单元。
-    /// 这里把 A 处内容复制到 B，模拟「B 被 A 覆盖」，B 处的原值因此丢失。
+    /// 行/列译码器故障会让不同地址映射到同一存储单元，表现为 B 处读出 A 的值。
+    ///
+    /// 语义必须是「B 处的值等于 A 处的值」，这正是校验器要抓的东西：B 处期望值是 pattern(b)，
+    /// 实际读到 pattern(a)。此前的写法是 `p[b] = p[a]; p[b] ^= 0xFF;`——第二行把第一行覆盖了，
+    /// B 处最终是 ~p[a]，既不是别名也不是「B 取反」，与 ByteFlip 在 B 处无法区分。
+    /// 矩阵里 AddressAlias 那一行实际上测的是「位置由奇数 PointAt 决定的 ByteFlip」。
+    ///
+    /// 防无效注入的正确做法：若 A 与 B 原值相等，别名写 `p[b] = p[a]` 等于没改。这时**改 A**
+    /// （翻 A 的最低位），再让 B 等于 A——别名语义保持，B 处确实变了。
+    /// 对需要「相邻字节不同」的模式（Checkerboard 0x55/0xAA 交替），a/b 相邻时原值必不等，
+    /// 自然不会走到改 A 的分支；对均匀底色（MovingInversion 0xA5、WalkingOnes 0x01）则必走。
     /// </summary>
     private void DoAddressAlias(byte* p, long len)
     {
@@ -158,8 +195,8 @@ public sealed unsafe partial class StressEngine
             long a = PointAt(len, i * 2, MultiPointCount);
             long b = PointAt(len, i * 2 + 1, MultiPointCount);
             if (a == b) continue;
-            p[b] = p[a];        // B 被 A 的内容覆盖
-            p[b] ^= 0xFF;       // 再取反，确保与原值不同
+            if (p[a] == p[b]) p[a] ^= 0x01;   // 原值相等：翻 A，否则别名写等于没改
+            p[b] = p[a];                        // 别名：读 B 得到 A
         }
     }
 
