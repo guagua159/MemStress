@@ -1,7 +1,4 @@
 using System.Text;
-using System.Windows;
-using System.Windows.Controls;
-using MemStress.Core;
 
 namespace MemStress;
 
@@ -49,12 +46,12 @@ public partial class MainWindow
         string verdict = data.Verdict;
         if (written)
         {
-            ReportBannerText.Text = $"报告已写入 {Path.Combine(dir, "report.md")}";
+            ReportBannerText.Text = UiLanguage.L("Report.Written", Path.Combine(dir, "report.md"));
             AppendLog($"[报告] {mdPath}");
         }
         else
         {
-            ReportBannerText.Text = $"报告已显示，但写入文件失败：{probeError}。可用「复制全文」保存。";
+            ReportBannerText.Text = UiLanguage.L("Report.ShownNotWritten", probeError);
             StatusText.Text = UiLanguage.L("Status.ReportWriteFailedSeeReport");
         }
         ReportBanner.Visibility = Visibility.Visible;

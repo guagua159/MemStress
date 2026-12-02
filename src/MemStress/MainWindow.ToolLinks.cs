@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Windows;
-using MemStress.Core;
 
 namespace MemStress;
 
@@ -17,7 +15,7 @@ public partial class MainWindow
         string url = (sender as FrameworkElement)?.Tag as string ?? "";
         if (url.Length == 0) return;
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "打开失败"); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, UiLanguage.L("Dialog.OpenFailedTitle")); }
     }
 
     private void OpenToolDir_Click(object sender, RoutedEventArgs e)
@@ -29,7 +27,7 @@ public partial class MainWindow
             Directory.CreateDirectory(full);
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{full}\"") { UseShellExecute = true });
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "打开失败"); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, UiLanguage.L("Dialog.OpenFailedTitle")); }
     }
 
     /// <summary>

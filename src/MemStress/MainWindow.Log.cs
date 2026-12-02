@@ -1,12 +1,5 @@
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
-using System.Text.Json.Nodes;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Threading;
-using MemStress.Core;
 
 namespace MemStress;
 

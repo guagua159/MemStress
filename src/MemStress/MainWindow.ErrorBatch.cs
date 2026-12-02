@@ -1,8 +1,3 @@
-using System.Collections.Concurrent;
-using System.Windows;
-using System.Windows.Media;
-using MemStress.Core;
-
 namespace MemStress;
 
 public partial class MainWindow

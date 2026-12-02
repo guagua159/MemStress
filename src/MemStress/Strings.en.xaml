@@ -153,6 +153,8 @@
   <s:String x:Key="Status.DurationInvalid">Duration "{0}" is invalid; switched to passes</s:String>
   <s:String x:Key="Dialog.Ok">OK</s:String>
   <s:String x:Key="Dialog.OpenFailed">Open failed</s:String>
+ <s:String x:Key="Dialog.QuitTitle">Test in progress</s:String>
+ <s:String x:Key="Dialog.QuitConfirm">A test is still running. Quitting now will abort it and no report will be written for this run.&#10;&#10;Quit anyway?</s:String>
   <s:String x:Key="Dialog.MachineInfoPending">System information is still being collected. Try again in a moment.</s:String>
   <s:String x:Key="Dialog.ReportWriteFailed">Report write failed: {0}&#10;&#10;Path: {1}</s:String>
 
@@ -318,6 +320,31 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Status.NumberAccepted">Confirmed: {0}</s:String>
   <s:String x:Key="Status.NumberInvalid">"{0}" is not a valid number; set to {1}</s:String>
   <s:String x:Key="Status.NumberClamped">{0} is outside {2}-{3}; set to {1}</s:String>
+ <s:String x:Key="Yc.Running">Running…</s:String>
+ <s:String x:Key="Yc.VerdictAbnormal">Failed (runtime error)</s:String>
+ <s:String x:Key="Yc.VerdictAborted">Aborted</s:String>
+ <s:String x:Key="Yc.VerdictFailed">Failed</s:String>
+ <s:String x:Key="Yc.VerdictUnknown">Inconclusive</s:String>
+ <s:String x:Key="Yc.VerdictPass">Passed</s:String>
+ <s:String x:Key="Yc.Stopping">Stopping…</s:String>
+ <s:String x:Key="Yc.DetailAborted">The test did not finish, so it cannot count as passed. {0}</s:String>
+ <s:String x:Key="Yc.DetailAbortedNoSummary">The test did not finish, so it cannot count as passed. Process tree cleaned up.</s:String>
+ <s:String x:Key="Yc.DetailFailed">Failed found in log. {0} iterations in {1} min.</s:String>
+ <s:String x:Key="Yc.DetailUnknown">No recognizable test result in the log (neither Passed nor Failed). y-cruncher may have changed its output format, or the process was terminated early.</s:String>
+ <s:String x:Key="Yc.DetailPass">{0} iterations all Passed in {1} min.</s:String>
+ <s:String x:Key="Yc.LogPath">Log: {0}</s:String>
+ <s:String x:Key="Yc.PathHint">Extract y-cruncher into tools\ycruncher\, or click "Browse…" to pick it manually.</s:String>
+ <s:String x:Key="CrossCheck.NotFoundHint">y-cruncher.exe not found: put it under tools\ycruncher\ and restart to enable.</s:String>
+ <s:String x:Key="Alloc.Done">Allocated {0} MiB&#10;{1}</s:String>
+ <s:String x:Key="Alloc.Released">Released (test ended)</s:String>
+ <s:String x:Key="Progress.Current">Pass progress {0:F1}% · {1:F2} GiB per pass · running {2}</s:String>
+ <s:String x:Key="Whea.EventLine">Event {0} ({1}) at {2:HH:mm:ss}: {3}</s:String>
+ <s:String x:Key="Chunk.RecommendFailed">Auto-recommend failed, using default: {0}</s:String>
+ <s:String x:Key="Report.Written">Report written to {0}</s:String>
+ <s:String x:Key="Report.ShownNotWritten">Report shown but could not be written: {0}. Use "Copy all" to save it.</s:String>
+ <s:String x:Key="Dialog.StartFailedTitle">Allocation failed</s:String>
+ <s:String x:Key="Dialog.StartFailedBody">Allocation failed: {0}&#10;&#10;Common causes: memory usage too high, page file too small, or no contiguous memory left.&#10;Lower "Memory" or turn off large pages and retry.</s:String>
+ <s:String x:Key="Dialog.OpenFailedTitle">Open failed</s:String>
   <s:String x:Key="Status.ChunkBackToAuto">Back to auto: {0} MiB</s:String>
 
 </ResourceDictionary>

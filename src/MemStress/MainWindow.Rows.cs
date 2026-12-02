@@ -1,5 +1,3 @@
-using MemStress.Core;
-
 namespace MemStress;
 
 /// <summary>

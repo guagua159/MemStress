@@ -37,7 +37,26 @@ public sealed class TimingPreference
     /// <summary>时长模式下的小时数，原样保存文本。空串视为未设置。</summary>
     public string Hours { get; set; } = "";
 
-    /// <summary>读取。文件不存在或损坏时返回默认值（轮数模式、1 轮），不抛异常。</summary>
+    /// <summary>轮数合法范围的上限。与界面层的 MaxPasses 同值；越界的偏好值视为未设置。</summary>
+    public const int MaxPasses = 100000;
+    /// <summary>时长合法范围（小时）。与界面层的 MinHours/MaxHours 同值。</summary>
+    public const double MinHours = 0.1;
+    public const double MaxHours = 48.0;
+
+    /// <summary>轮数是否在合法范围 [1, MaxPasses]。</summary>
+    public static bool IsValidPasses(int p) => p > 0 && p <= MaxPasses;
+
+    /// <summary>时长文本是否可解析且落在 [MinHours, MaxHours]。</summary>
+    public static bool IsValidHours(string? text) =>
+        double.TryParse(text, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.CurrentCulture, out double h) && h >= MinHours && h <= MaxHours;
+
+    /// <summary>
+    /// 读取。文件不存在或损坏时返回默认值（轮数模式、1 轮），不抛异常。
+    /// 越界值同样回退默认（审计 S1，2026-12-02）：此前零校验，timing-pref.json 里的
+    /// hours="99999999" 会被原样采用，下次启动直接是 48 小时。注释里「非法/空值不保存」
+    /// 只约束了写入侧，而 CommitDurationMode 的 else 分支曾把任意正数原样存盘。
+    /// </summary>
     public static TimingPreference Load()
     {
         try
@@ -45,12 +64,13 @@ public sealed class TimingPreference
             if (!File.Exists(FilePath)) return new TimingPreference();
             var o = JsonNode.Parse(File.ReadAllText(FilePath)) as JsonObject;
             if (o == null) return new TimingPreference();
-            return new TimingPreference
-            {
-                ByPasses = o["byPasses"]?.GetValue<bool>() ?? true,
-                Passes = o["passes"]?.GetValue<int>() ?? 1,
-                Hours = o["hours"]?.GetValue<string>() ?? ""
-            };
+            var d = new TimingPreference();
+            d.ByPasses = o["byPasses"]?.GetValue<bool>() ?? true;
+            int passes = o["passes"]?.GetValue<int>() ?? d.Passes;
+            d.Passes = IsValidPasses(passes) ? passes : 1;
+            string hours = o["hours"]?.GetValue<string>() ?? "";
+            d.Hours = IsValidHours(hours) ? hours : "";
+            return d;
         }
         catch { return new TimingPreference(); }
     }

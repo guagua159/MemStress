@@ -1,7 +1,3 @@
-using System.Windows;
-using System.Windows.Controls;
-using MemStress.Core;
-
 namespace MemStress;
 
 /// <summary>
@@ -18,8 +14,8 @@ namespace MemStress;
 public partial class MainWindow
 {
     private const double DefaultHours = 0.5;
-    private const double MinHours = 0.1;     // 6 分钟，再短测不出什么
-    private const double MaxHours = 48;
+    private const double MinHours = TimingPreference.MinHours;   // 6 分钟，再短测不出什么
+    private const double MaxHours = TimingPreference.MaxHours;
 
     /// <summary>
     /// 正在由程序改写两个时长框（置灰 / 归零 / 写回）。用于把「程序同步」与「用户输入」
@@ -40,7 +36,8 @@ public partial class MainWindow
         return new TestOptions
         {
             MemoryPercent = MemPercentSlider.Value / 100.0,
-            Threads = Math.Max(0, Int(ThreadsBox, 0)),
+            // 双保险：NumericBox_KeyDown 只在按 Enter 时 clamp，没按 Enter 就点「开始」时这里也要挡。
+            Threads = Math.Clamp(Int(ThreadsBox, 0), 0, UiPreference.MaxThreads),
             // 块大小填 0 表示「放弃自定义，回到自动」。TextChanged 里会立即重算并写入
             // 真实数字，所以正常流程中这里读到的已是重算后的值。但若重算因故没发生
             // （例如硬件探针全失败），不能让 0 直接落到 Math.Max(16, 0) = 16 ——
@@ -117,12 +114,32 @@ public partial class MainWindow
         if (_byPasses)
         {
             string text = PassesBox.Text.Trim();
-            bool zeroOrInvalid = !int.TryParse(text, out int p) || p <= 0;
+            bool parsed = int.TryParse(text, out int p);
 
-            if (zeroOrInvalid)
+            // 三种输入分开处理（审计 G2/U6/U7，2026-12-02）。此前把「字面 0」「空串」「非法」
+            // 全塞进一个 zeroOrInvalid 分支：abc 留在框里没被拒绝（点开始后 BuildOptions
+            // 把它解析成 0 → 按时长跑，实测 session.json 记了 48 小时）；-5 被当成「切换模式」。
+            //   字面 0  → 切换到时长模式（原语义）
+            //   空串    → 切换到时长模式（用户清空了框，回到确定状态）
+            //   其他    → 非法：留在轮数模式，填回上一个合法值，状态栏告知
+            bool isZero = parsed && p == 0;
+            bool isEmpty = text.Length == 0;
+            bool isInvalid = !isZero && !isEmpty && (!parsed || p < 0);
+
+            if (isInvalid)
             {
-                // 用户把轮数清零 → 交棒给时长。0 是明确的「切换」意图；
-                // 空串/非法文本也走这里：比起保留一个读不出来的值，回到确定状态更有用。
+                int fallback = Math.Max(1, TimingPreference.Load().Passes);
+                SetBoxTextSilently(PassesBox, fallback.ToString());
+                string msg = UiLanguage.L("Status.NumberInvalid", text, fallback);
+                StatusText.Text = msg;
+                AppendLog($"[轮数] {msg}");
+                ApplyDurationMode();
+                return;
+            }
+
+            if (isZero || isEmpty)
+            {
+                // 0 是明确的「切换」意图；空串同样交棒给时长，回到确定状态。
                 _byPasses = false;
                 // 时长框此刻是 0（轮数模式下被置灰并清零），不能直接用它。
                 // 先试着恢复用户上次填过的时长——否则「切回轮数再切回来」会把
@@ -154,11 +171,33 @@ public partial class MainWindow
         else
         {
             string text = DurationBox.Text.Trim();
-            bool zeroOrInvalid = !double.TryParse(text,
+            bool parsed = double.TryParse(text,
                 System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.CurrentCulture, out double h) || h <= 0;
+                System.Globalization.CultureInfo.CurrentCulture, out double h);
 
-            if (zeroOrInvalid)
+            // 与轮数分支对称：字面 0 / 空串 → 切模式；其他（非数字、负数、超过 MaxHours）
+            // → 非法，留在时长模式，填回上一个合法值。此前 999 会被当成「切换」且原样存盘
+            // （S1 根因：SaveTiming 原样保存，RestoreTiming 只查 h > 0）。
+            bool isZero = parsed && h == 0;
+            bool isEmpty = text.Length == 0;
+            bool isInvalid = !isZero && !isEmpty && (!parsed || h < 0 || h > MaxHours);
+
+            if (isInvalid)
+            {
+                double fallback = DefaultHours;
+                var prevT = TimingPreference.Load();
+                if (double.TryParse(prevT.Hours, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.CurrentCulture, out double ph) && ph >= MinHours && ph <= MaxHours)
+                    fallback = ph;
+                SetBoxTextSilently(DurationBox, $"{fallback:F1}");
+                string msg = UiLanguage.L("Status.NumberInvalid", text, $"{fallback:F1}");
+                StatusText.Text = msg;
+                AppendLog($"[时长] {msg}");
+                ApplyDurationMode();
+                return;
+            }
+
+            if (isZero || isEmpty)
             {
                 // 用户把时长清零 → 交棒给轮数。
                 _byPasses = true;
@@ -185,228 +224,6 @@ public partial class MainWindow
             }
         }
     }
-
-    /// <summary>
-    /// 记住用户提交的轮数/时长选择与数值。只在 CommitDurationMode 成功提交后调用，
-    /// 编辑中途（TextChanged）不写盘——那会把半截输入也存下来。
-    /// </summary>
-    private static void SaveTiming(bool byPasses, int passes, string hours)
-    {
-        var p = TimingPreference.Load();
-        p.ByPasses = byPasses;
-        if (byPasses) p.Passes = passes;
-        else p.Hours = hours;
-        p.Save();
-    }
-
-    /// <summary>
-    /// 启动时把上次的选择与数值填回界面。
-    ///
-    /// 必须在 <c>_uiReady = true</c> 之后调用：写输入框会触发 TextChanged，
-    /// 而 TextChanged 的处理依赖 _uiReady 判断「是不是用户操作」。
-    ///
-    /// 恢复的值要过一遍合法化，不能盲信偏好文件：
-    /// 用户可能手改过 JSON，或者上次存的是旧版本的范围。
-    /// </summary>
-    private void RestoreTiming()
-    {
-        var p = TimingPreference.Load();
-
-        // 轮数：合法范围 1..100000（与 BuildOptions 的 Math.Max(0,...) 不冲突，
-        // 这里只保证填回去的是个能用的数字）。
-        int passes = p.Passes > 0 ? p.Passes : 1;
-
-        // 时长：必须能解析成正数才采用，否则退回默认。
-        string hours = p.Hours;
-        bool hoursOk = double.TryParse(hours,
-            System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.CurrentCulture, out double h) && h > 0;
-        if (!hoursOk) hours = $"{DefaultHours:F1}";
-
-        _byPasses = p.ByPasses;
-        _syncingDuration = true;
-        try
-        {
-            PassesBox.Text = passes.ToString();
-            DurationBox.Text = hours;
-        }
-        finally { _syncingDuration = false; }
-
-        ApplyDurationMode();
-    }
-
-    /// <summary>
-    /// 启动时把上次的参数区设置填回界面（档位、内存占比、线程数、错误上限、四个开关）。
-    ///
-    /// 必须在控件建好之后调用（`MainWindow_Loaded`），且要在 <c>_uiReady = true</c>
-    /// 之后——这些控件的事件处理器有些会写回偏好，早于 _uiReady 会被当成用户操作。
-    ///
-    /// 只做「填值」，不改变互斥状态机（轮数/时长由 <see cref="RestoreTiming"/> 负责），
-    /// 也不写盘——恢复本身不该产生新的偏好写入。
-    /// </summary>
-    private void RestoreUi()
-    {
-        var p = UiPreference.Load();
-
-        ProfileBox.SelectedIndex = p.ProfileIndex;
-        MemPercentSlider.Value = p.MemPercent;
-        // Slider 的 ValueChanged 会更新标签，但只在控件已建好时；这里显式再刷一次，
-        // 避免「值变了而文字还写着 85%」。
-        MemPercentLabel.Text = UiLanguage.L("Label.MemPercent", $"{p.MemPercent:F0}");
-
-        ThreadsBox.Text = p.Threads.ToString();
-        StopOnErrorsBox.Text = p.StopOnErrors.ToString();
-
-        RetentionCheck.IsChecked = p.RetentionEnabled;
-        // 勾选状态决定静置输入框是否可见；Checked 事件在未勾选时不会触发，
-        // 所以要显式同步一次可见性。
-        RetentionPanel.Visibility = p.RetentionEnabled ? Visibility.Visible : Visibility.Collapsed;
-        RetentionBox.Text = p.RetentionSeconds.ToString();
-
-        LargePageCheck.IsChecked = p.LargePages;
-        InjectCheck.IsChecked = p.InjectError;
-
-        // 交叉验证档位：控件项由 InitCrossCheckUi 填充，可能还没填好，所以包一层。
-        try
-        {
-            if (CrossCheckPresetBox.Items.Count > 0)
-                CrossCheckPresetBox.SelectedIndex =
-                    Math.Min(p.CrossCheckPreset, CrossCheckPresetBox.Items.Count - 1);
-        }
-        catch { /* 档位列表未就绪：保持默认索引 */ }
-
-        // 交叉验证整体：y-cruncher 不在位时 InitCrossCheckUi 会强制取消勾选并置灰，
-        // 那种情况下不能把偏好里的 true 填回去（会让用户看到勾着却点不动的框）。
-        if (CrossCheckBox.IsEnabled)
-            CrossCheckBox.IsChecked = p.CrossCheck;
-    }
-
-    /// <summary>
-    /// 把参数区当前状态写回偏好。由各控件的事件在用户改动时调用。
-    ///
-    /// 与 <see cref="SaveTiming"/> 分开：轮数/时长有自己的文件，
-    /// 且它们的提交时机（Enter/失焦）与本类控件的即时生效不同。
-    /// </summary>
-    private void SaveUi()
-    {
-        // 启动恢复期间不写盘：否则恢复动作本身会把「默认值」当成用户选择再存一遍，
-        // 在「文件损坏 → 回退默认」这类场景下会覆盖掉本可恢复的旧值。
-        if (!_uiReady) return;
-
-        var p = new UiPreference
-        {
-            ProfileIndex = Math.Max(0, ProfileBox.SelectedIndex),
-            MemPercent = (int)Math.Round(MemPercentSlider.Value),
-            Threads = int.TryParse(ThreadsBox.Text.Trim(), out int t) ? Math.Max(0, t) : 0,
-            StopOnErrors = int.TryParse(StopOnErrorsBox.Text.Trim(), out int s) ? Math.Max(0, s) : 0,
-            RetentionEnabled = RetentionCheck.IsChecked == true,
-            RetentionSeconds = int.TryParse(RetentionBox.Text.Trim(), out int rs)
-                ? Math.Clamp(rs, StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds)
-                : 300,
-            LargePages = LargePageCheck.IsChecked == true,
-            InjectError = InjectCheck.IsChecked == true,
-            CrossCheck = CrossCheckBox.IsChecked == true,
-            CrossCheckPreset = Math.Max(0, CrossCheckPresetBox.SelectedIndex)
-        };
-        p.Save();
-    }
-
-    /// <summary>交叉验证档位变化：记住选择。</summary>
-    private void CrossCheckPreset_SelectionChanged(object sender, SelectionChangedEventArgs e) => SaveUi();
-
-    /// <summary>
-    /// 参数区普通输入框（线程数、错误上限、静置秒数）的回车处理。
-    ///
-    /// **解决什么**：这些框此前没有任何 KeyDown 处理器。值虽然会被读走
-    /// （TextChanged 触发 SaveUi 持久化），但按回车**没有任何反馈**——
-    /// 光标不动、文字不变、状态栏没消息，用户无法判断输入是否被接受。
-    /// 轮数/时长框有明确的「回车确认」语义（提交并切换模式），
-    /// 其余框却是死键，两者并存时更让人困惑。
-    ///
-    /// 这里统一做三件事：把内容规范化后写回（去掉前导零、纠正越界到边界）、
-    /// 持久化、在状态栏给一句确认。不改变任何测试参数的含义。
-    /// </summary>
-    private void NumericBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (e.Key != System.Windows.Input.Key.Enter) return;
-        e.Handled = true;
-        if (sender is not TextBox box) return;
-
-        // 空值不算确认：用户可能正在清空重打。留给他一个空框，不强行填默认值——
-        // 强行回填会把「我刚清空就按下回车」变成一次意外的值覆盖。
-        string raw = box.Text.Trim();
-        if (raw.Length == 0) return;
-
-        int lo = 0, hi = int.MaxValue;
-        if (box == StopOnErrorsBox) { lo = 0; hi = int.MaxValue; }
-        else if (box == RetentionBox)
-        {
-            lo = StressEngine.RetentionMinSeconds;
-            hi = StressEngine.RetentionMaxSeconds;
-        }
-        else if (box == ThreadsBox) { lo = 0; hi = 256; }
-
-        string msg;
-        if (!int.TryParse(raw, out int v))
-        {
-            // 非法输入退回 0（线程数/错误上限）或默认值，并明确告知，
-            // 而不是留下一个读不出数字的框让人以为生效了。
-            v = box == RetentionBox ? 300 : 0;
-            msg = UiLanguage.L("Status.NumberInvalid", raw, v);
-        }
-        else
-        {
-            int clamped = v < lo ? lo : (v > hi ? hi : v);
-            msg = clamped != v
-                ? UiLanguage.L("Status.NumberClamped", v, clamped, lo, hi)
-                : UiLanguage.L("Status.NumberAccepted", clamped);
-            v = clamped;
-        }
-
-        box.Text = v.ToString();
-        StatusText.Text = msg;
-        AppendLog($"[参数] {msg}");
-        SaveUi();
-        // 光标移到末尾：确认后继续微调时不用先按 End。
-        box.CaretIndex = box.Text.Length;
-    }
-
-    /// <summary>
-    /// 块大小框的回车处理。不能直接复用 <see cref="NumericBox_KeyDown"/>：
-    /// 块大小有「填 0 = 回到自动」的语义，会被改写成推荐值，
-    /// 所以确认消息要说明最终落到了哪个数，而不是简单回一句「已确认 0」。
-    /// </summary>
-    private void ChunkBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (e.Key != System.Windows.Input.Key.Enter) return;
-        e.Handled = true;
-
-        string raw = ChunkBox.Text.Trim();
-        if (raw.Length == 0) return;
-
-        if (!int.TryParse(raw, out int v))
-        {
-            StatusText.Text = UiLanguage.L("Status.NumberInvalid", raw, ChunkBox.Text);
-            AppendLog($"[参数] 块大小输入「{raw}」无法识别");
-            return;
-        }
-
-        // 填 0 由 TextChanged 里的逻辑改写成推荐值，这里读回改写后的结果再报告。
-        int shown = int.TryParse(ChunkBox.Text.Trim(), out int after) ? after : v;
-        string msg = v == 0
-            ? UiLanguage.L("Status.ChunkBackToAuto", shown)
-            : UiLanguage.L("Status.NumberAccepted", shown);
-        StatusText.Text = msg;
-        AppendLog($"[参数] {msg}");
-        SaveUi();
-        ChunkBox.CaretIndex = ChunkBox.Text.Length;
-    }
-
-    /// <summary>勾选框/下拉框变化时调用（RoutedEventArgs）。</summary>
-    private void UiChanged(object sender, RoutedEventArgs e) => SaveUi();
-
-    /// <summary>文本框变化时调用（TextChangedEventArgs）。</summary>
-    private void UiTextChanged(object sender, TextChangedEventArgs e) => SaveUi();
 
     /// <summary>程序改写输入框内容，不触发 TextChanged 里的处理。</summary>
     private void SetBoxTextSilently(TextBox box, string text)
@@ -437,23 +254,16 @@ public partial class MainWindow
     /// <summary>Enter 键 = 确认。两个框共用。</summary>
     private void DurationBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key != System.Windows.Input.Key.Enter) return;
+        // 主键盘 Enter 在 WPF 里是 Key.Return，Key.Enter 是小键盘的——两个都要认。
+        // 另一个根因在 XAML：参数区的 TextBox 禁用了 IME，否则中文输入法把 Enter 当
+        // 「确认候选」吃掉，连窗口级 PreviewKeyDown 都收不到（2026-12-02 实测）。
+        if (e.Key is not (System.Windows.Input.Key.Return or System.Windows.Input.Key.Enter)) return;
         CommitDurationMode();
         e.Handled = true;
         // 提交后把焦点留在可编辑那栏的末尾，方便继续改。
         var editable = _byPasses ? PassesBox : DurationBox;
         editable.Focus();
         editable.CaretIndex = editable.Text.Length;
-    }
-
-    /// <summary>勾选「保留时间测试」时才显示静置时长输入框。</summary>
-    private void RetentionCheck_Changed(object sender, System.Windows.RoutedEventArgs e)
-    {
-        if (RetentionPanel == null) return;   // InitializeComponent 期间可能还没建好
-        RetentionPanel.Visibility = RetentionCheck.IsChecked == true
-            ? System.Windows.Visibility.Visible
-            : System.Windows.Visibility.Collapsed;
-        SaveUi();   // 勾选状态也要记住（SaveUi 内部会挡掉启动恢复期）
     }
 
     /// <summary>失焦 = 隐式确认。用户点了别处（比如「开始测试」）时不该丢掉刚输入的值。</summary>

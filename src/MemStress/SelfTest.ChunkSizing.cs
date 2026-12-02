@@ -35,9 +35,9 @@ public static partial class SelfTest
         {
             int got = ChunkSizing.RecommendChunkMiB(c.Target, c.Cores, c.L3, Lp2M);
 
-            long p0 = long.MaxValue;
-            foreach (var s in c.L3) if (s > 0 && s < p0) p0 = s;
-            long lo = Math.Clamp((p0 + MiB - 1) / MiB, 16, 512);
+            // 下限自 2026-12-02 起是固定 16 MiB（与 MemTest86 MINMEMRANGEMB 同值），
+            // 不再随 L3 变——检测力由 Slice 保证，下限只防块数爆炸。见 ChunkSizing 类注释。
+            const long lo = 16;
             long blocks = Math.Max(1, c.Target / ((long)got * MiB));
 
             // 四条判据：不小于下限、不超过硬上限、16 的整数倍、块数够用（或恰在下限）。

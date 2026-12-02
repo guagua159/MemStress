@@ -1,7 +1,3 @@
-using System.Windows;
-using System.Windows.Controls;
-using MemStress.Core;
-
 namespace MemStress;
 
 /// <summary>

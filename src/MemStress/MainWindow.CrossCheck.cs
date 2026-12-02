@@ -1,6 +1,3 @@
-using System.Windows;
-using MemStress.Core;
-
 namespace MemStress;
 
 /// <summary>
@@ -32,7 +29,7 @@ public partial class MainWindow
             CrossCheckBox.IsEnabled = false;
             CrossCheckBox.IsChecked = false;
             CrossCheckPresetBox.IsEnabled = false;
-            CrossCheckHint.Text = "未找到 y-cruncher.exe：把它放到 tools\\ycruncher\\ 后重启本程序即可启用。";
+            CrossCheckHint.Text = UiLanguage.L("CrossCheck.NotFoundHint");
             return;
         }
 
@@ -109,6 +106,12 @@ public partial class MainWindow
         // 但 y-cruncher 正占着大页内存——这时重启，旧实例退出会先杀掉 yc 进程树，
         // 新实例又立刻申请同样大的大页分配，几乎必然失败。
         RestartElevatedButton.IsEnabled = false;
+        // 「开始测试」同样要禁（审计 G1，2026-12-02）：StopInternal 在压测收尾时把它置回可用，
+        // 而此刻 _running 已是 false，StartButton_Click 的 if (_running) return 守卫不住。
+        // 交叉验证期间点开始 = 新压测与 y-cruncher 同时申请大页（一方拿 Win32 1450）、
+        // StartButton_Click 会 Dispose 掉本方法正持有的 _crossCheckCts、本方法的 finally
+        // 还会把新压测的 StopButton/StatusText 覆盖掉。与 RestartElevated 同一行处理。
+        StartButton.IsEnabled = false;
 
         // 重新启用停止按钮：StopInternal 在压测收尾时把它置灰了，但交叉验证可能
         // 跑十几分钟（深度档更久），期间用户没有任何办法中止 y-cruncher，只能关窗口。
@@ -163,6 +166,7 @@ public partial class MainWindow
             // 只有非提权才显示过这个按钮；提权状态下它本来就是 Collapsed，
             // 恢复 IsEnabled 无副作用（可见性由 InitElevationUi 管）。
             if (!SystemInfo.IsElevated()) RestartElevatedButton.IsEnabled = true;
+            StartButton.IsEnabled = true;   // 与上面禁用对称
             // 交叉验证结束后停止按钮回到禁用态：压测已经停了，没有东西可停。
             StopButton.IsEnabled = false;
             StatusText.Text = UiLanguage.L("Status.Stopped");

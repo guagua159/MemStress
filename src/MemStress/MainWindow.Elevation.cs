@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using System.Windows;
-using System.Windows.Controls;
-using MemStress.Core;
 using Microsoft.Win32;
 
 namespace MemStress;

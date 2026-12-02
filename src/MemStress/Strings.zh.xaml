@@ -150,6 +150,8 @@
   <s:String x:Key="Status.DurationInvalid">时长「{0}」无效，已改为按轮数运行</s:String>
   <s:String x:Key="Dialog.Ok">确定</s:String>
   <s:String x:Key="Dialog.OpenFailed">打开失败</s:String>
+ <s:String x:Key="Dialog.QuitTitle">测试正在进行</s:String>
+ <s:String x:Key="Dialog.QuitConfirm">测试尚未结束，现在退出将中止它，本次不会生成报告。&#10;&#10;确定退出吗？</s:String>
   <s:String x:Key="Dialog.MachineInfoPending">机器信息尚未采集完成，请稍候再导出。</s:String>
   <s:String x:Key="Dialog.ReportWriteFailed">报告写入失败：{0}&#10;&#10;路径：{1}</s:String>
 
@@ -313,6 +315,31 @@
   <s:String x:Key="Status.NumberAccepted">已确认：{0}</s:String>
   <s:String x:Key="Status.NumberInvalid">「{0}」不是有效数字，已改为 {1}</s:String>
   <s:String x:Key="Status.NumberClamped">{0} 超出范围 {2}–{3}，已改为 {1}</s:String>
+ <s:String x:Key="Yc.Running">运行中…</s:String>
+ <s:String x:Key="Yc.VerdictAbnormal">不通过（运行异常）</s:String>
+ <s:String x:Key="Yc.VerdictAborted">被中止</s:String>
+ <s:String x:Key="Yc.VerdictFailed">不通过</s:String>
+ <s:String x:Key="Yc.VerdictUnknown">无法判定</s:String>
+ <s:String x:Key="Yc.VerdictPass">通过</s:String>
+ <s:String x:Key="Yc.Stopping">正在停止…</s:String>
+ <s:String x:Key="Yc.DetailAborted">测试没有跑完，不能算通过。{0}</s:String>
+ <s:String x:Key="Yc.DetailAbortedNoSummary">测试没有跑完，不能算通过。已清理进程树。</s:String>
+ <s:String x:Key="Yc.DetailFailed">日志里出现 Failed。共 {0} 轮迭代，耗时 {1} 分钟。</s:String>
+ <s:String x:Key="Yc.DetailUnknown">日志里没有可识别的测试结果（无 Passed 也无 Failed）。可能是 y-cruncher 版本改了输出格式，或进程被提前终止。</s:String>
+ <s:String x:Key="Yc.DetailPass">{0} 轮迭代全部 Passed，耗时 {1} 分钟。</s:String>
+ <s:String x:Key="Yc.LogPath">日志：{0}</s:String>
+ <s:String x:Key="Yc.PathHint">把 y-cruncher 解压到 tools\ycruncher\，或点「指定路径…」手动选择。</s:String>
+ <s:String x:Key="CrossCheck.NotFoundHint">未找到 y-cruncher.exe：把它放到 tools\ycruncher\ 后重启本程序即可启用。</s:String>
+ <s:String x:Key="Alloc.Done">已分配 {0} MiB&#10;{1}</s:String>
+ <s:String x:Key="Alloc.Released">已释放（测试结束）</s:String>
+ <s:String x:Key="Progress.Current">当前轮进度 {0:F1}% · 单轮 {1:F2} GiB · 已运行 {2}</s:String>
+ <s:String x:Key="Whea.EventLine">事件 {0}（{1}）于 {2:HH:mm:ss}：{3}</s:String>
+ <s:String x:Key="Chunk.RecommendFailed">自动推荐失败，沿用默认值：{0}</s:String>
+ <s:String x:Key="Report.Written">报告已写入 {0}</s:String>
+ <s:String x:Key="Report.ShownNotWritten">报告已显示，但写入文件失败：{0}。可用「复制全文」保存。</s:String>
+ <s:String x:Key="Dialog.StartFailedTitle">分配失败</s:String>
+ <s:String x:Key="Dialog.StartFailedBody">分配失败：{0}&#10;&#10;常见原因：内存占用率过高、页面文件不足、或系统已无连续内存。&#10;可调低「内存占用」或关闭大页后重试。</s:String>
+ <s:String x:Key="Dialog.OpenFailedTitle">打开失败</s:String>
   <s:String x:Key="Status.ChunkBackToAuto">已交还给自动计算：{0} MiB</s:String>
 
 </ResourceDictionary>

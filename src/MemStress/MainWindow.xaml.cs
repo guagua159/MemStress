@@ -1,12 +1,4 @@
-using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Text;
-using System.Text.Json.Nodes;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Threading;
-using MemStress.Core;
 
 namespace MemStress;
 
@@ -20,10 +12,12 @@ namespace MemStress;
 /// <item>MainWindow.CrossCheck.cs —— 压测收尾后的可选 y-cruncher 交叉验证</item>
 /// <item>MainWindow.YcTab.cs —— y-cruncher 前端页（档位/进度/判定）</item>
 /// <item>MainWindow.ToolLinks.cs —— 打开官网/工具目录/指定路径</item>
-/// <item>MainWindow.Options.cs —— 参数收集与小时/秒换算</item>
+/// <item>MainWindow.Options.cs —— 参数收集（BuildOptions）与轮数/时长状态机（CommitDurationMode）</item>
+/// <item>MainWindow.Preference.cs —— 参数区设置的跨进程持久化（RestoreUi / SaveUi / TimingPreference）</item>
+/// <item>MainWindow.Input.cs —— 参数区输入框的回车确认与越界纠正（NumericBox_KeyDown 等）</item>
 /// <item>MainWindow.Language.cs —— 语言切换与「上次异常结束」横幅</item>
 /// <item>MainWindow.Elevation.cs —— 提权状态与「以管理员重启」</item>
-/// <item>MainWindow.Shutdown.cs —— 关窗清理</item>
+/// <item>MainWindow.Shutdown.cs —— 关窗确认（测试进行中问是/否）与关窗清理</item>
 /// <item>MainWindow.Rows.cs —— ErrorRow 界面数据行</item>
 /// </list>
 /// 改界面控件行为看对应 partial；改压测内核看 Core/StressEngine.cs，不要在这里加算法。
@@ -81,7 +75,8 @@ public partial class MainWindow : Window
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _timer.Tick += Timer_Tick;
         Loaded += MainWindow_Loaded;
-        Closing += (_, _) => Shutdown();
+        // 关窗清理走 OnClosing 重写（MainWindow.Shutdown.cs），不用 Closing += lambda：
+        // lambda 丢弃了 CancelEventArgs，没有 e.Cancel 的路径，就无法在测试进行中弹确认。
         // y-cruncher 不在位时把交叉验证开关置灰并说明原因，别让用户点下去才报错
         InitCrossCheckUi();
         InitYcTab();
@@ -186,7 +181,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             // 推荐失败保持 XAML 里的 256，不弹窗、不阻断启动。
-            ChunkHint.Text = $"自动推荐失败，沿用默认值：{ex.Message}";
+            ChunkHint.Text = UiLanguage.L("Chunk.RecommendFailed", ex.Message);
             ShowChunkSource("Chunk.SourceAuto");
         }
     }
@@ -332,7 +327,7 @@ public partial class MainWindow : Window
                 _wheaEvents.Add(w);
                 _log?.WriteNote("whea", $"事件 {w.EventId} {w.Message}");
                 WheaBanner.Visibility = Visibility.Visible;
-                WheaText.Text = $"事件 {w.EventId}（{w.Level}）于 {w.Time:HH:mm:ss}：{w.Message}";
+                WheaText.Text = UiLanguage.L("Whea.EventLine", w.EventId, w.Level, w.Time, w.Message);
                 AppendLog($"[WHEA] 事件 {w.EventId} {w.Level} {w.Message}");
             });
         };
@@ -365,9 +360,14 @@ public partial class MainWindow : Window
         _running = true;
         _startedAt = DateTime.Now;
         // 新一轮开始：清掉上一轮的交叉验证结论，否则报告会混进上一次的结果。
+        // StartButton 在交叉验证期间已禁用（CrossCheck.cs），这里不会再撞上正在用的 CTS；
+        // 仍保留一道判断，防将来有人把 StartButton 的禁用挪走。
+        if (_crossCheck.State != CrossCheckState.Running)
+        {
+            _crossCheckCts.Dispose();
+            _crossCheckCts = new CancellationTokenSource();
+        }
         _crossCheck = new CrossCheckResult();
-        _crossCheckCts.Dispose();
-        _crossCheckCts = new CancellationTokenSource();
         Progress.Value = 0;
         AppendLog($"[开始] {opt.Describe()}");
         AppendLog($"[日志] {_log.SessionDir}");
@@ -377,7 +377,7 @@ public partial class MainWindow : Window
             await Task.Run(() => _engine.Start());
             _whea.Start();
             _timer.Start();
-            AllocText.Text = $"已分配 {_engine.TotalBytes / 1048576} MiB\n{_engine.Arena?.Note}";
+            AllocText.Text = UiLanguage.L("Alloc.Done", _engine.TotalBytes / 1048576, _engine.Arena?.Note);
             AppendLog($"[分配] {_engine.TotalBytes / 1048576} MiB，{_engine.Arena?.Note}");
             // 分配方式必须落进日志：大页与 4 KB 页的检测意义不同（大页绕开 TLB 压力，
             // 部分内存缺陷只有走 4 KB 页才暴露）。事后翻日志时必须能看出那次到底用的哪种，
@@ -393,8 +393,8 @@ public partial class MainWindow : Window
             StatusText.Text = UiLanguage.L("Status.StartFailed", ex.Message);
             AppendLog($"[错误] 启动失败：{ex.Message}");
             _softwareFailures.Add($"启动失败：{ex.Message}");
-            MessageBox.Show(this, $"分配失败：{ex.Message}\n\n常见原因：内存占用率过高、页面文件不足、或系统已无连续内存。\n可调低「内存占用」或关闭大页后重试。",
-                "MemStress", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, UiLanguage.L("Dialog.StartFailedBody", ex.Message),
+                UiLanguage.L("Dialog.StartFailedTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -452,7 +452,7 @@ public partial class MainWindow : Window
         {
             try { _engine?.Dispose(); } catch { }
             _engine = null;
-            Dispatcher.Invoke(() => AllocText.Text = "已释放（测试结束）");
+            Dispatcher.Invoke(() => AllocText.Text = UiLanguage.L("Alloc.Released"));
         });
     }
 
@@ -501,7 +501,7 @@ public partial class MainWindow : Window
     private void UpdateProgress(Metrics m)
     {
         Progress.Value = m.Percent;
-        ProgressText.Text = $"当前轮进度 {m.Percent:F1}% · 单轮 {m.BytesTotal / Metrics.BytesPerGiB:F2} GiB · 已运行 {_lastElapsed:hh\\:mm\\:ss}";
+        ProgressText.Text = UiLanguage.L("Progress.Current", m.Percent, m.BytesTotal / Metrics.BytesPerGiB, _lastElapsed);
     }
 
     private void MemPercentSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

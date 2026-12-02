@@ -1,7 +1,3 @@
-using System.Windows;
-using System.Windows.Controls;
-using MemStress.Core;
-
 namespace MemStress;
 
 /// <summary>
@@ -37,7 +33,7 @@ public partial class MainWindow
         {
             YcStatusText.Text = UiLanguage.L("Status.YcNotFound");
             YcStatusText.Foreground = System.Windows.Media.Brushes.Firebrick;
-            YcPathText.Text = "把 y-cruncher 解压到 tools\\ycruncher\\，或点「指定路径…」手动选择。";
+            YcPathText.Text = UiLanguage.L("Yc.PathHint");
             YcRunButton.IsEnabled = false;
         }
         else
@@ -84,7 +80,7 @@ public partial class MainWindow
         YcRunButton.IsEnabled = false;
         YcStopButton.IsEnabled = true;
         YcLogBox.Clear();
-        YcVerdictText.Text = "运行中…";
+        YcVerdictText.Text = UiLanguage.L("Yc.Running");
         YcVerdictText.Foreground = System.Windows.Media.Brushes.DarkSlateGray;
         YcVerdictDetail.Text = "";
         _ycStartedAt = DateTime.Now;
@@ -111,7 +107,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            YcVerdictText.Text = "不通过（运行异常）";
+            YcVerdictText.Text = UiLanguage.L("Yc.VerdictAbnormal");
             YcVerdictText.Foreground = System.Windows.Media.Brushes.Firebrick;
             YcVerdictDetail.Text = ex.Message;
         }
@@ -135,42 +131,41 @@ public partial class MainWindow
 
         if (result.ExitCode < 0)
         {
-            YcVerdictText.Text = "被中止";
+            YcVerdictText.Text = UiLanguage.L("Yc.VerdictAborted");
             YcVerdictText.Foreground = System.Windows.Media.Brushes.DarkOrange;
             // 外部终止/用户停止的细节在 Summary 里，展示出来用户才知道发生了什么
             YcVerdictDetail.Text = string.IsNullOrEmpty(result.Summary)
-                ? "测试没有跑完，不能算通过。已清理进程树。"
-                : $"测试没有跑完，不能算通过。{result.Summary}";
+                ? UiLanguage.L("Yc.DetailAbortedNoSummary")
+                : UiLanguage.L("Yc.DetailAborted", result.Summary);
         }
         else if (result.SawFailure)
         {
-            YcVerdictText.Text = "不通过";
+            YcVerdictText.Text = UiLanguage.L("Yc.VerdictFailed");
             YcVerdictText.Foreground = System.Windows.Media.Brushes.Firebrick;
-            YcVerdictDetail.Text = $"日志里出现 Failed。共 {result.Iterations} 轮迭代，耗时 {minutes:F1} 分钟。"
-                                 + (result.LogPath.Length > 0 ? $"\n日志：{result.LogPath}" : "");
+            YcVerdictDetail.Text = UiLanguage.L("Yc.DetailFailed", result.Iterations, $"{minutes:F1}")
+                                 + (result.LogPath.Length > 0 ? "\n" + UiLanguage.L("Yc.LogPath", result.LogPath) : "");
         }
         else if (!result.SawPassed)
         {
             // 无失败也无一轮 Passed：日志没给出任何证据（格式变了/空日志/强杀），
             // 不能宣布通过——宁可让用户去看日志，也不能假绿。
-            YcVerdictText.Text = "无法判定";
+            YcVerdictText.Text = UiLanguage.L("Yc.VerdictUnknown");
             YcVerdictText.Foreground = System.Windows.Media.Brushes.DarkOrange;
-            YcVerdictDetail.Text = "日志里没有可识别的测试结果（无 Passed 也无 Failed）。"
-                                 + "可能是 y-cruncher 版本改了输出格式，或进程被提前终止。"
-                                 + (result.LogPath.Length > 0 ? $"\n日志：{result.LogPath}" : "");
+            YcVerdictDetail.Text = UiLanguage.L("Yc.DetailUnknown")
+                                 + (result.LogPath.Length > 0 ? "\n" + UiLanguage.L("Yc.LogPath", result.LogPath) : "");
         }
         else
         {
-            YcVerdictText.Text = "通过";
+            YcVerdictText.Text = UiLanguage.L("Yc.VerdictPass");
             YcVerdictText.Foreground = System.Windows.Media.Brushes.SeaGreen;
-            YcVerdictDetail.Text = $"{result.Iterations} 轮迭代全部 Passed，耗时 {minutes:F1} 分钟。"
-                                 + (result.LogPath.Length > 0 ? $"\n日志：{result.LogPath}" : "");
+            YcVerdictDetail.Text = UiLanguage.L("Yc.DetailPass", result.Iterations, $"{minutes:F1}")
+                                 + (result.LogPath.Length > 0 ? "\n" + UiLanguage.L("Yc.LogPath", result.LogPath) : "");
         }
     }
 
     private void YcStop_Click(object sender, RoutedEventArgs e)
     {
         try { _ycCts?.Cancel(); } catch { }
-        YcVerdictText.Text = "正在停止…";
+        YcVerdictText.Text = UiLanguage.L("Yc.Stopping");
     }
 }
