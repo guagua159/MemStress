@@ -314,4 +314,10 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Btn.ChunkAuto">Back to auto</s:String>
   <s:String x:Key="Tip.ChunkAuto">Discard the manual value and compute from hardware again</s:String>
 
+  <!-- Feedback for Enter-to-confirm on numeric inputs -->
+  <s:String x:Key="Status.NumberAccepted">Confirmed: {0}</s:String>
+  <s:String x:Key="Status.NumberInvalid">"{0}" is not a valid number; set to {1}</s:String>
+  <s:String x:Key="Status.NumberClamped">{0} is outside {2}-{3}; set to {1}</s:String>
+  <s:String x:Key="Status.ChunkBackToAuto">Back to auto: {0} MiB</s:String>
+
 </ResourceDictionary>

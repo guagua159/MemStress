@@ -314,6 +314,94 @@ public partial class MainWindow
     /// <summary>交叉验证档位变化：记住选择。</summary>
     private void CrossCheckPreset_SelectionChanged(object sender, SelectionChangedEventArgs e) => SaveUi();
 
+    /// <summary>
+    /// 参数区普通输入框（线程数、错误上限、静置秒数）的回车处理。
+    ///
+    /// **解决什么**：这些框此前没有任何 KeyDown 处理器。值虽然会被读走
+    /// （TextChanged 触发 SaveUi 持久化），但按回车**没有任何反馈**——
+    /// 光标不动、文字不变、状态栏没消息，用户无法判断输入是否被接受。
+    /// 轮数/时长框有明确的「回车确认」语义（提交并切换模式），
+    /// 其余框却是死键，两者并存时更让人困惑。
+    ///
+    /// 这里统一做三件事：把内容规范化后写回（去掉前导零、纠正越界到边界）、
+    /// 持久化、在状态栏给一句确认。不改变任何测试参数的含义。
+    /// </summary>
+    private void NumericBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        e.Handled = true;
+        if (sender is not TextBox box) return;
+
+        // 空值不算确认：用户可能正在清空重打。留给他一个空框，不强行填默认值——
+        // 强行回填会把「我刚清空就按下回车」变成一次意外的值覆盖。
+        string raw = box.Text.Trim();
+        if (raw.Length == 0) return;
+
+        int lo = 0, hi = int.MaxValue;
+        if (box == StopOnErrorsBox) { lo = 0; hi = int.MaxValue; }
+        else if (box == RetentionBox)
+        {
+            lo = StressEngine.RetentionMinSeconds;
+            hi = StressEngine.RetentionMaxSeconds;
+        }
+        else if (box == ThreadsBox) { lo = 0; hi = 256; }
+
+        string msg;
+        if (!int.TryParse(raw, out int v))
+        {
+            // 非法输入退回 0（线程数/错误上限）或默认值，并明确告知，
+            // 而不是留下一个读不出数字的框让人以为生效了。
+            v = box == RetentionBox ? 300 : 0;
+            msg = UiLanguage.L("Status.NumberInvalid", raw, v);
+        }
+        else
+        {
+            int clamped = v < lo ? lo : (v > hi ? hi : v);
+            msg = clamped != v
+                ? UiLanguage.L("Status.NumberClamped", v, clamped, lo, hi)
+                : UiLanguage.L("Status.NumberAccepted", clamped);
+            v = clamped;
+        }
+
+        box.Text = v.ToString();
+        StatusText.Text = msg;
+        AppendLog($"[参数] {msg}");
+        SaveUi();
+        // 光标移到末尾：确认后继续微调时不用先按 End。
+        box.CaretIndex = box.Text.Length;
+    }
+
+    /// <summary>
+    /// 块大小框的回车处理。不能直接复用 <see cref="NumericBox_KeyDown"/>：
+    /// 块大小有「填 0 = 回到自动」的语义，会被改写成推荐值，
+    /// 所以确认消息要说明最终落到了哪个数，而不是简单回一句「已确认 0」。
+    /// </summary>
+    private void ChunkBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        e.Handled = true;
+
+        string raw = ChunkBox.Text.Trim();
+        if (raw.Length == 0) return;
+
+        if (!int.TryParse(raw, out int v))
+        {
+            StatusText.Text = UiLanguage.L("Status.NumberInvalid", raw, ChunkBox.Text);
+            AppendLog($"[参数] 块大小输入「{raw}」无法识别");
+            return;
+        }
+
+        // 填 0 由 TextChanged 里的逻辑改写成推荐值，这里读回改写后的结果再报告。
+        int shown = int.TryParse(ChunkBox.Text.Trim(), out int after) ? after : v;
+        string msg = v == 0
+            ? UiLanguage.L("Status.ChunkBackToAuto", shown)
+            : UiLanguage.L("Status.NumberAccepted", shown);
+        StatusText.Text = msg;
+        AppendLog($"[参数] {msg}");
+        SaveUi();
+        ChunkBox.CaretIndex = ChunkBox.Text.Length;
+    }
+
     /// <summary>勾选框/下拉框变化时调用（RoutedEventArgs）。</summary>
     private void UiChanged(object sender, RoutedEventArgs e) => SaveUi();
 
