@@ -93,13 +93,21 @@ public static class ChunkSizing
     }
 
     /// <summary>
-    /// 给界面看的推荐理由。必须带实际块数，用户才能核对——
-    /// 只说「推荐 128 MiB」而不说能分几块，等于让他相信一个无法验证的数字。
+    /// 给界面看的推荐理由（**短版**，一行放得下）。
     ///
-    /// 随界面语言切换：这段文字挂在参数栏里，是纯界面文案。
-    /// 英文版更短，因为 330px 窄栏放不下直译出来的长句。
+    /// 完整理由（内存/核数/L3/块数）在 <see cref="ExplainFull"/>，挂在 ToolTip 上。
+    /// 为什么分两份：这段文字在 330px 窄栏里，完整版要占 4–5 行，把下面的
+    /// 「轮数/时长」挤出可视区（实测截图确认）。短版只保留「推荐多少 + 能分几块 +
+    /// 并行是否充足」——这三个数就够用户核对，其余按需悬停查看。
     /// </summary>
     public static string Explain(long targetBytes, int physicalCores)
+        => Build(targetBytes, physicalCores, full: false);
+
+    /// <summary>完整理由，供 ToolTip。三行：推荐值 / 硬件依据 / 块数结论。</summary>
+    public static string ExplainFull(long targetBytes, int physicalCores)
+        => Build(targetBytes, physicalCores, full: true);
+
+    private static string Build(long targetBytes, int physicalCores, bool full)
     {
         var instances = Native.LastLevelCacheInstances();
         uint lpMin = Native.LargePageMinimum;
@@ -130,6 +138,7 @@ public static class ChunkSizing
         double perWorker = blocks / (double)Math.Max(1, physicalCores);
         string verdict = perWorker >= 1 ? UiLanguage.L("Chunk.ParallelOk") : UiLanguage.L("Chunk.ParallelShort");
 
-        return UiLanguage.L("Chunk.Explain", chunk, memText, physicalCores, l3Text, blocks, verdict);
+        return UiLanguage.L(full ? "Chunk.ExplainFull" : "Chunk.Explain",
+            chunk, memText, physicalCores, l3Text, blocks, verdict);
     }
 }

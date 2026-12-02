@@ -37,18 +37,22 @@
   <s:String x:Key="Profile.Thorough">Thorough — 7 patterns (adds modulo-X; ~4x slower, catches cache-masked faults)</s:String>
 
   <s:String x:Key="Label.MemPercent">Memory: {0}% of available</s:String>
-  <s:String x:Key="Label.Threads">Threads (0 = physical cores)</s:String>
+  <s:String x:Key="Label.Threads">Threads</s:String>
+  <s:String x:Key="Tip.Threads">0 = one per physical core (SMT is not used)</s:String>
   <s:String x:Key="Label.Chunk">Chunk size (MiB)</s:String>
   <s:String x:Key="Chunk.Computing">Detecting hardware…</s:String>
 
-  <s:String x:Key="Label.Passes">Passes (Enter to apply; 0 = use duration)</s:String>
-  <s:String x:Key="Label.Duration">Duration (hours, Enter to apply)</s:String>
+  <s:String x:Key="Label.Passes">Passes</s:String>
+  <s:String x:Key="Tip.Passes">Press Enter to apply. Set 0 to run by duration instead.</s:String>
+  <s:String x:Key="Label.Duration">Duration (h)</s:String>
+  <s:String x:Key="Tip.Duration">Press Enter to apply. Set 0 to run by passes instead.</s:String>
   <s:String x:Key="Hint.ByPasses">Running by passes. Enter a 0 to switch to duration.</s:String>
   <s:String x:Key="Hint.ByDuration">Running by duration. Enter a 0 to switch to passes.</s:String>
 
   <s:String x:Key="Label.StopOnErrors">Stop after N errors (0 = off)</s:String>
 
-  <s:String x:Key="Check.LargePage">Prefer large pages (2 MB; needs lock-pages privilege)</s:String>
+  <s:String x:Key="Check.LargePage">Prefer large pages (2 MB, better coverage)</s:String>
+  <s:String x:Key="Tip.LargePage">Requires SeLockMemoryPrivilege. Without it the tool falls back to 4 KB pages and says so in the UI and the report.</s:String>
   <s:String x:Key="Check.Inject">Inject one test error (verify the error path)</s:String>
   <s:String x:Key="Check.CrossCheck">Run y-cruncher cross-check after the test (optional)</s:String>
   <s:String x:Key="Label.CrossCheckPreset">Preset</s:String>
@@ -167,13 +171,16 @@
   <s:String x:Key="Chunk.L3Multi">L3 {0} MB x{1}</s:String>
   <s:String x:Key="Chunk.ParallelOk">good parallelism</s:String>
   <s:String x:Key="Chunk.ParallelShort">some workers idle</s:String>
-  <s:String x:Key="Chunk.Explain">{0} MiB ({1} / {2} cores, {3}, {4} blocks, {5})</s:String>
+  <s:String x:Key="Chunk.Explain">{0} MiB · {4} blocks · {5}</s:String>
+  <s:String x:Key="Chunk.ExplainFull">{0} MiB
+Memory {1} · {2} cores · {3}
+{4} blocks, {5}</s:String>
 
   <!-- 前导空格必须写成 &#32;：XAML 解析会裁掉 <s:String> 内容两端的空白字面量，
        写成 " (manual value)" 会丢掉那个空格，拼出来变成 "…parallelism)(manual value)"。 -->
-  <s:String x:Key="Chunk.Manual">&#32;(manual value)</s:String>
-  <s:String x:Key="Chunk.Reused">&#32;(reused from last run)</s:String>
-  <s:String x:Key="Chunk.Recomputed">&#32;(hardware changed; recalculated)</s:String>
+  <s:String x:Key="Chunk.Manual">&#32;· manual</s:String>
+  <s:String x:Key="Chunk.Reused">&#32;· reused</s:String>
+  <s:String x:Key="Chunk.Recomputed">&#32;· recalculated</s:String>
 
   <!-- Elevation state and dialogs -->
   <s:String x:Key="Status.Elevated">Administrator (large pages available)</s:String>

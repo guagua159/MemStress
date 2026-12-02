@@ -34,18 +34,22 @@
   <s:String x:Key="Profile.Thorough">彻底 — 7 种模式（含模 20 错位，慢约 4 倍，专查缓存掩盖的错误）</s:String>
 
   <s:String x:Key="Label.MemPercent">内存占用：{0}% 可用内存</s:String>
-  <s:String x:Key="Label.Threads">线程数（0=物理核）</s:String>
+  <s:String x:Key="Label.Threads">线程数</s:String>
+  <s:String x:Key="Tip.Threads">0 = 按物理核数自动（不启用超线程）</s:String>
   <s:String x:Key="Label.Chunk">块大小 MiB</s:String>
   <s:String x:Key="Chunk.Computing">按硬件计算中…</s:String>
 
-  <s:String x:Key="Label.Passes">轮数（回车确认；0=改为按时长）</s:String>
-  <s:String x:Key="Label.Duration">时长（小时，回车确认）</s:String>
+  <s:String x:Key="Label.Passes">轮数</s:String>
+  <s:String x:Key="Tip.Passes">回车确认。填 0 改为按时长运行。</s:String>
+  <s:String x:Key="Label.Duration">时长（小时）</s:String>
+  <s:String x:Key="Tip.Duration">回车确认。填 0 改为按轮数运行。</s:String>
   <s:String x:Key="Hint.ByPasses">按轮数运行（回车确认；轮数填 0 可改为按时长）。</s:String>
   <s:String x:Key="Hint.ByDuration">按时长运行（回车确认；时长填 0 可改为按轮数）。</s:String>
 
   <s:String x:Key="Label.StopOnErrors">错误数达到 N 时自动停止（0=不停）</s:String>
 
-  <s:String x:Key="Check.LargePage">优先使用大页（2 MB，需「锁定页面」特权）</s:String>
+  <s:String x:Key="Check.LargePage">优先使用大页（2 MB 页，覆盖率更高）</s:String>
+  <s:String x:Key="Tip.LargePage">需要「锁定页面」特权（SeLockMemoryPrivilege）。未授权时自动回退 4 KB 页，界面与报告都会标注。</s:String>
   <s:String x:Key="Check.Inject">注入一条测试错误（验证报错链路）</s:String>
   <s:String x:Key="Check.CrossCheck">压测结束后追加 y-cruncher 交叉验证（可选）</s:String>
   <s:String x:Key="Label.CrossCheckPreset">档位</s:String>
@@ -164,11 +168,14 @@
   <s:String x:Key="Chunk.L3Multi">L3 {0} MB×{1}</s:String>
   <s:String x:Key="Chunk.ParallelOk">并行充足</s:String>
   <s:String x:Key="Chunk.ParallelShort">部分 worker 空闲</s:String>
-  <s:String x:Key="Chunk.Explain">推荐 {0} MiB（{1}/{2} 核/{3}，可分 {4} 块，{5}）</s:String>
+  <s:String x:Key="Chunk.Explain">推荐 {0} MiB · {4} 块 · {5}</s:String>
+  <s:String x:Key="Chunk.ExplainFull">推荐 {0} MiB
+内存 {1} · {2} 核 · {3}
+可分 {4} 块，{5}</s:String>
 
-  <s:String x:Key="Chunk.Manual">（当前用手填值）</s:String>
-  <s:String x:Key="Chunk.Reused">（沿用上次结果）</s:String>
-  <s:String x:Key="Chunk.Recomputed">（硬件已变化，已重算）</s:String>
+  <s:String x:Key="Chunk.Manual">&#32;· 手填</s:String>
+  <s:String x:Key="Chunk.Reused">&#32;· 沿用上次</s:String>
+  <s:String x:Key="Chunk.Recomputed">&#32;· 已重算</s:String>
 
   <!-- 提权状态与对话框 -->
   <s:String x:Key="Status.Elevated">管理员（大页可用）</s:String>

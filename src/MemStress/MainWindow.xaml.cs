@@ -145,6 +145,11 @@ public partial class MainWindow : Window
 
             var pref = ChunkPreference.Load();
 
+            // 完整理由挂在 ToolTip 上：短版只留「推荐值 / 块数 / 并行是否充足」，
+            // 硬件依据（内存、核数、L3）按需悬停查看。窄栏里放不下完整版。
+            try { ChunkHint.ToolTip = ChunkSizing.ExplainFull(target, cores); }
+            catch { /* 探针异常时不影响主提示 */ }
+
             if (pref.IsManual && pref.ChunkMiB > 0)
             {
                 // 手填值优先于任何计算。提示仍显示硬件推荐，用户能看到「自动会给多少」。
