@@ -89,11 +89,13 @@ The "Report" tab shows it in the app.
 
 ## Wiki
 
-- [Tuning timings](https://github.com/guagua159/MemStress/wiki/调时序) — the four-step workflow and how to read the errors
-- [Test patterns](https://github.com/guagua159/MemStress/wiki/测试模式) — what each of the 8 fault models stresses
-- [FAQ](https://github.com/guagua159/MemStress/wiki/常见疑问) — memory usage display, CPU utilisation, report states, log cleanup
-- [Command line](https://github.com/guagua159/MemStress/wiki/命令行) — all self-test flags, CI integration
-- [Large pages](https://github.com/guagua159/MemStress/wiki/大页) — what they are, how to enable them, what they buy you
+[中文](https://github.com/guagua159/MemStress/wiki/Home) | [English](https://github.com/guagua159/MemStress/wiki/Home-en)
+
+- [Tuning timings](https://github.com/guagua159/MemStress/wiki/Tuning-en) — the four-step workflow and how to read the errors
+- [Test patterns](https://github.com/guagua159/MemStress/wiki/Patterns-en) — what each of the 8 fault models stresses
+- [FAQ](https://github.com/guagua159/MemStress/wiki/FAQ-en) — memory usage display, CPU utilisation, report states, log cleanup
+- [Command line](https://github.com/guagua159/MemStress/wiki/CLI-en) — all self-test flags, CI integration
+- [Large pages](https://github.com/guagua159/MemStress/wiki/LargePages-en) — what they are, how to enable them, what they buy you
 
 ## License and disclaimer
 
