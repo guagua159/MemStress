@@ -94,6 +94,20 @@
                   <Slider x:Name="MemPercentSlider" Minimum="20" Maximum="95" Value="85" TickFrequency="5"
                           IsSnapToTickEnabled="True" ValueChanged="MemPercentSlider_ValueChanged" Margin="0,2,0,8" />
 
+                  <!-- 静置时长：Retention 模式（保留时间测试）的静置秒数。
+                       放在「内存占用」下面——两者都是跟内存直接相关的参数，
+                       挤在参数栏下半部分反而不好找。
+                       只在**会跑保留时间测试**时显示（可见性由勾选组合决定，
+                       不是由档位决定——「彻底」档也含 Retention，那个档位下要能调）。 -->
+                  <StackPanel x:Name="RetentionPanel" Visibility="Collapsed" Margin="0,0,0,8">
+                    <TextBlock Text="{DynamicResource Label.RetentionSeconds}" Style="{StaticResource MetricLabel}"
+                               TextWrapping="Wrap" />
+                    <TextBox x:Name="RetentionBox" Text="300" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"
+                             InputMethod.IsInputMethodEnabled="False" />
+                    <TextBlock Text="{DynamicResource Hint.Retention}" Style="{StaticResource MetricLabel}"
+                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                  </StackPanel>
+
                   <!-- 测试模式：只在「自定义」档时暴露勾选框。
                        其它档已经用档位名表达了「跑哪几种」，再摆一排勾选框是冗余。
                        非自定义档时下面的 PatternSummary 列出该档包含哪些模式，信息不丢。 -->
@@ -188,20 +202,6 @@
                              TextWrapping="Wrap" Margin="0,8,0,0" />
                   <TextBox x:Name="StopOnErrorsBox" Text="0" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"
                              InputMethod.IsInputMethodEnabled="False" />
-
-                  <!-- 静置时长：Retention 模式（保留时间测试）的静置秒数。
-                       只在**会跑保留时间测试**时显示（可见性由勾选组合决定，
-                       不是由档位决定——「彻底」档也含 Retention，那个档位下要能调）。
-                       放在这里而不是模式勾选区里：那个区在非自定义档是折叠的，
-                       「彻底」档就调不到了。 -->
-                  <StackPanel x:Name="RetentionPanel" Visibility="Collapsed" Margin="0,8,0,0">
-                    <TextBlock Text="{DynamicResource Label.RetentionSeconds}" Style="{StaticResource MetricLabel}"
-                               TextWrapping="Wrap" />
-                    <TextBox x:Name="RetentionBox" Text="300" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"
-                             InputMethod.IsInputMethodEnabled="False" />
-                    <TextBlock Text="{DynamicResource Hint.Retention}" Style="{StaticResource MetricLabel}"
-                               TextWrapping="Wrap" Margin="0,2,0,0" />
-                  </StackPanel>
 
                   <!-- CheckBox 的 Content 是 object，直接用 DynamicResource 得不到换行：
                        英文标签比中文长 40%，在 330px 窄栏里会被裁成「needs lock-pac」。
