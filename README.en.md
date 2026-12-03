@@ -2,10 +2,18 @@
 
 [中文](README.md) | **English**
 
-A memory stress test tool built with .NET 10 + WPF, with a graphical interface and structured error logging.
+A **RAM test** and **memory stress test** tool for Windows, built with .NET 10 + WPF: a graphical interface, structured error logging, zero NuGet dependencies, MIT licensed.
 
 [![release](https://img.shields.io/github/v/release/guagua159/MemStress)](https://github.com/guagua159/MemStress/releases/latest)
-Zero NuGet dependencies, MIT licensed.
+
+**Use it to check whether your RAM is stable** — at stock JEDEC settings, or after an XMP/EXPO overclock on DDR4 or DDR5, where marginal timings show up as errors under load. It is a free, open-source MemTest86 alternative that runs inside Windows, so it can run alongside your normal workload instead of requiring a reboot into a UEFI test environment.
+
+Useful when you want to:
+
+- verify a RAM kit after enabling **XMP/EXPO**, or after changing **DDR4/DDR5** timings;
+- catch **RAM instability** that only appears under sustained load rather than immediately;
+- collect **WHEA** hardware error records alongside byte-level verification;
+- run a **soak test** / **burn-in test** overnight and get a structured report you can attach to a forum post or support ticket.
 
 ## What it does
 
@@ -204,6 +212,8 @@ If you want the CPU loaded hard enough to hear the fan, run the y-cruncher cross
 - Only memory the user-mode allocator can reach is testable; kernel and reserved regions are not.
 - Temperature-related instability needs a GPU load or a long run to reproduce.
 - It changes no system settings, installs no drivers and requires no reboot.
+- On DDR5, on-die ECC corrects single-bit errors inside the memory chip without reporting them to the system. Some weak cells can therefore stay hidden, so "zero errors" is weaker evidence on DDR5 than on DDR4.
+- It cannot tell you which DIMM is at fault. The address-to-slot mapping is not exposed to user-mode code, so locating a bad stick means swapping sticks and retesting.
 
 ## Command-line self-test
 
@@ -247,7 +257,7 @@ MemStress\
 
 ## License and disclaimer
 
-[MIT](LICENSE). Third-party tools such as y-cruncher are obtained by the user and are not distributed with this repository.
+[MIT](LICENSE) — free and open source. Third-party tools such as y-cruncher are obtained by the user and are not distributed with this repository.
 
 A stress test keeps memory and CPU at full load for a long time, which can destabilise the system or cause data loss.
 **Assess the risk yourself.**
