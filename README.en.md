@@ -6,17 +6,38 @@ A memory stress test tool for Windows: graphical interface, structured error log
 
 [![release](https://img.shields.io/github/v/release/guagua159/MemStress)](https://github.com/guagua159/MemStress/releases/latest)
 
-## Goal
+## Why this exists
 
-**Find out whether a set of memory settings is stable on this particular machine** — at JEDEC defaults, or after enabling XMP / EXPO and tuning DDR4 / DDR5 timings.
+Two concrete things led to building it:
 
-A timing problem often does not show up immediately; it tends to appear under sustained load, or as "the test passed but the game crashed". This tool does one thing: it reads and writes a region of memory continuously, verifies it byte by byte, and records where and how it went wrong — so you can decide what to change next.
+- **TM5 (TestMem5) and MemTestPro have not been updated in a long time.** They are the
+  memory testing tools the overclocking community reaches for most, but both projects
+  are effectively unmaintained — when a new platform, new memory or a new problem shows
+  up, there is no expecting them to handle it.
+- **Tools like MemTest86 are cumbersome to use.** You have to prepare a UEFI boot stick,
+  reboot into the test environment, drive a text interface, and then find a way to turn
+  the results into text you can paste into a forum post.
 
-It is **another option alongside MemTest86 and TM5**: it runs inside Windows, so there is no reboot into a UEFI test environment, you can keep using the machine while it runs, and the report is plain structured text you can paste into a forum post.
+So the goal here is to **redo memory stress testing in a more modern way** — a graphical
+interface, running inside Windows, with results that are structured data from the start.
+It does not aim to test more deeply than MemTest86 does; the point is that **the tool
+itself is alive, maintainable, and convenient to use**.
 
-If you are looking for a **MemTest86 or TM5 alternative**, this tool takes a different direction:
-not deeper memory testing, but **a different place to run it** — inside Windows,
-with a graphical interface, producing a structured report.
+If you are looking for a **TM5 or MemTestPro alternative**, what this project offers is
+a memory stress tester that is still being maintained and works the way you would expect
+a tool to work today.
+
+Tools like MemTest86 test more deeply, but you have to reboot into UEFI to use them.
+This project takes the other direction — comparable depth, but a tool that is alive and
+convenient to use.
+
+## What it does
+
+Continuously reads and writes a region of memory, verifies it byte by byte, and records
+where and how it went wrong — so you can judge whether a set of memory settings is stable.
+
+A timing problem often does not show up immediately; it tends to appear under sustained
+load, or as "the test passed but the game crashed".
 
 ## Features
 
@@ -27,10 +48,10 @@ with a graphical interface, producing a structured report.
 - Optional **y-cruncher cross-check** covers what pure memory verification cannot reach.
 - English and Chinese UI, and a report you can paste straight into a forum post or support ticket.
 
-## When it is useful
+## Typical use
 
 - You have just enabled XMP / EXPO or changed memory timings, and want to know whether that is stable;
-- You want to run a memory test inside Windows rather than rebooting into UEFI;
+- You want a quick screen before running TM5 — or the other way round, screening here and double-checking with another tool;
 - You need a report with error addresses and error contents, to explain a problem in a forum thread or a support ticket;
 - You want a cross-check: y-cruncher on top of pure memory verification.
 
