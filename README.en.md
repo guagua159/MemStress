@@ -6,11 +6,13 @@ A **Windows memory stress test tool** built with .NET 10 + WPF: graphical interf
 
 [![release](https://img.shields.io/github/v/release/guagua159/MemStress)](https://github.com/guagua159/MemStress/releases/latest)
 
-## For memory overclockers
+## What it does
 
-**It runs inside Windows, no reboot into UEFI.** You can keep using the machine while it runs, and paste the report straight into a forum thread instead of rebooting into a test USB with an English-only UI.
+It repeatedly reads and writes a percentage of your memory that you specify, using 8 fault models, then reads the data back and compares it byte by byte. Any mismatched bit is logged with the block index, in-block offset, absolute address, expected value and actual value.
 
-**Errors are reported down to the byte, so you can see which block and which bit:**
+**It runs inside Windows, no reboot into UEFI.** You can keep using the machine while it runs, and paste the report straight into a forum thread or a support ticket.
+
+**Errors are reported down to the byte:**
 
 | What the report gives you | Why it matters when tuning timings |
 |---|---|
@@ -23,18 +25,10 @@ A **Windows memory stress test tool** built with .NET 10 + WPF: graphical interf
 **Design choices aimed at the overclocking workflow:**
 
 - **8 fault models that each stress something different** — this is not the same test run eight times. `ModuloX` deliberately steps around the write buffer and cache, because algorithms that read straight back miss an entire class of errors. `Retention` writes, leaves the memory idle, then reads it back, which is the only way to catch **insufficient refresh / weak retention** — the classic symptom of pushing tREFI too far, and structurally unreachable by the other patterns. The first 7 are grouped into profiles automatically; `Retention` needs several minutes of idle time, so you **tick it and run it on its own**.
-- **The report distinguishes pass / fail / not tested.** When the WHEA event log cannot be read it says "not monitored", not "no events"; when the cross-check did not complete it says "cannot determine", not "pass". While tuning timings a false "pass" is worse than an error.
+- **The report distinguishes pass / fail / not tested.** When the WHEA event log cannot be read it says "not monitored", not "no events"; when the cross-check did not complete it says "cannot determine", not "pass".
 - **Cross-checks against y-cruncher** to cover what pure memory verification cannot reach.
-- **Stop after N errors** — useful when you want a quick answer on whether a setting is viable, instead of running the full duration every time.
+- **Stop after N errors** — useful when you want a quick answer on whether a setting is viable.
 - English and Chinese UI, and a report you can paste straight into a forum post or support ticket.
-
-## What it does
-
-It repeatedly reads and writes a percentage of your memory that you specify, using 7 fault models, then reads the data back and compares it byte by byte. Any mismatched bit is logged with the block index, in-block offset, absolute address, expected value and actual value.
-
-An optional external tool cross-check covers what pure memory verification cannot reach; WHEA monitoring brings hardware-corrected errors into the verdict as well.
-
-**The report distinguishes three states — pass / fail / not tested.** When the WHEA event log cannot be read it says "not monitored", not "no events". When the cross-check did not complete it says "cannot determine", not "pass".
 
 ## Installation
 
