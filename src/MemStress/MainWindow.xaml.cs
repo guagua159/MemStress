@@ -386,6 +386,10 @@ public partial class MainWindow : Window
             // 部分内存缺陷只有走 4 KB 页才暴露）。事后翻日志时必须能看出那次到底用的哪种，
             // 否则同一台机器两次结果不一致时无从解释。此前只打在界面上，关掉就没了。
             _log?.WriteNote("allocation", $"{_engine.Arena?.Kind} | {_engine.TotalBytes / 1048576} MiB | {_engine.Arena?.Note}");
+            // 实际跑哪些模式必须落进日志：档位名只是快捷设置，用户可能自己勾过组合。
+            // 事后翻日志时若看不出「那次到底跑了哪几种模式」，就没法判断结果对应什么配置——
+            // 这与分配方式必须记录是同一个理由（都是「关掉就没了、事后要能解释」）。
+            AppendLog($"[模式] {string.Join(", ", opt.Patterns)}");
         }
         catch (Exception ex)
         {
