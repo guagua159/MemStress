@@ -8,10 +8,6 @@ A **Windows memory stress test tool** built with .NET 10 + WPF: graphical interf
 
 ## For memory overclockers
 
-**One clean pass does not mean stable, and an hour without errors does not mean it will survive a game.**
-
-The hard part of memory overclocking is not "run it once". It is telling whether this run was **actually stable or just lucky**. This tool exists to give you evidence you can act on while you iterate on timings — not a bare "PASS".
-
 **It runs inside Windows, no reboot into UEFI.** You can keep using the machine while it runs, and paste the report straight into a forum thread instead of rebooting into a test USB with an English-only UI.
 
 **Errors are reported down to the byte, so you can see which block and which bit:**
@@ -91,18 +87,18 @@ secpol.msc → Local Policies → User Rights Assignment → Lock pages in memor
 
 A workflow for memory overclockers — **screen fast first, then confirm over a long run**:
 
-1. **Screen**: pick the "Quick Check" profile, set "Stop after N errors" to `1`, run for a few minutes. If it errors, your margin is already thin — **don't run the full duration yet**, look at where the errors land. If it's clean, continue.
+1. **Screen**: pick the "Quick Check" profile, set "Stop after N errors" to `1`, run for a few minutes. If it errors, look at where the errors land in the report; if it's clean, continue.
 2. **Locate**: read the error table in the report.
-   - Errors **clustered in a few blocks / one address range** → usually a bad region or an address-decoding problem, not a timing issue;
+   - Errors **clustered in a few blocks / one address range** → usually a bad region or an address-decoding problem;
    - Errors **spread across the whole range** → more likely a timing, voltage or IMC margin problem;
-   - **Errors within seconds** → the timing margin is already thin; consider loosening tCL/tRCD/tRP or raising DRAM voltage;
+   - **Errors within seconds** → the margin is already thin; consider loosening tCL/tRCD/tRP or raising DRAM voltage;
    - **Errors only after a long run** → more likely temperature or a cumulative effect; check cooling and `tREFI`.
-3. **Confirm**: set "Stop after N errors" back to 0, pick the "Deep" or "Thorough" profile, and let it run for a few hours. When tuning timings, **re-run after every change** — adjusting one parameter can mask a problem with another.
-4. **Cross-check**: tick "Run y-cruncher cross-check after the test". Pure memory verification cannot reach CPU-side or some controller behaviour; y-cruncher covers that gap. Only treat a setting as stable once both pass.
+3. **Confirm**: set "Stop after N errors" back to 0, pick the "Deep" or "Thorough" profile, and let it run for a few hours. Re-run after every parameter change.
+4. **Cross-check**: tick "Run y-cruncher cross-check after the test". Pure memory verification cannot reach CPU-side or some controller behaviour; y-cruncher covers that gap.
 
 **A few things people get wrong:**
 
-- **Don't judge timing headroom with the "Standard" profile.** It only runs 4 patterns and misses `ModuloX` (which steps around the write buffer and cache) and `Retention` (insufficient refresh) — and those are exactly the ones behind "passes the test, crashes in a game". The "Thorough" profile covers the first; **the second needs "Retention test" ticked and run on its own**.
+- **The "Standard" profile runs only 4 patterns**, and does not include `ModuloX` (steps around the write buffer and cache) or `Retention` (insufficient refresh). The "Thorough" profile covers the first; **the second needs "Retention test" ticked and run on its own**.
 - **Be extra careful on DDR5**: on-die ECC silently corrects single-bit errors inside the memory chip without telling the system, so "zero errors" is **weaker evidence on DDR5 than on DDR4**. DDR5 users should soak longer.
 - **If you changed the chunk size by hand, remember you can undo it**: enter **0** to hand it back to auto, or click "Back to auto".
 
