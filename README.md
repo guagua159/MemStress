@@ -139,11 +139,9 @@ dotnet build src/MemStress/MemStress.csproj
   附上 `logs\` 里对应会话目录的 `report.md` 与 `errors.csv`，能省很多来回。
 - **提改进**：任何觉得别扭的地方都欢迎说。界面交互、报告格式、新增测试模式都算。
 - **直接改**：仓库是 MIT 许可，[Fork](https://github.com/guagua159/MemStress/fork) 之后
-  提 PR 即可。代码结构与改动注意事项见 `MAINTENANCE.md`（在 Wiki 与仓库说明里有指引）。
+  提 PR 即可。环境准备、代码结构、改完必须跑的验证清单，都写在
+  [Wiki：参与开发](https://github.com/guagua159/MemStress/wiki/参与开发)。
 - **翻译**：界面已支持中英双语，其它语言的界面文案也欢迎补充。
-
-开发相关的内容（改动流程、踩过的坑、验证清单）集中在 `MAINTENANCE.md` 与
-`CHANGELOG.md`，两者记录了每一处改动的原因与验证方式。
 
 ## 许可与免责
 

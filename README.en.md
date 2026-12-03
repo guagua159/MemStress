@@ -144,10 +144,8 @@ This is currently maintained by one person, and other people are welcome to join
 
 - **Report a problem**: open an [Issue](https://github.com/guagua159/MemStress/issues) and attach the `report.md` and `errors.csv` from the matching session folder under `logs\` — that saves a lot of back and forth.
 - **Suggest an improvement**: anything that feels awkward is fair game. Interface behaviour, report format, new test patterns.
-- **Change the code**: MIT licensed — [fork it](https://github.com/guagua159/MemStress/fork) and open a PR. `MAINTENANCE.md` describes the code layout and the things to watch out for.
+- **Change the code**: MIT licensed — [fork it](https://github.com/guagua159/MemStress/fork) and open a PR. The environment setup, code layout, and the verification checklist to run after a change are all in [Wiki: Contributing](https://github.com/guagua159/MemStress/wiki/参与开发).
 - **Translate**: the UI is already English and Chinese; interface text in other languages is welcome too.
-
-Development notes (how changes are made, what has bitten us before, the verification checklist) live in `MAINTENANCE.md` and `CHANGELOG.md`, which record the reason and the verification for every change.
 
 ## License and disclaimer
 
