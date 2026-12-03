@@ -48,7 +48,10 @@ public partial class MainWindow
             Passes = Math.Max(0, Int(PassesBox, 0)),
             DurationSeconds = HoursToSeconds(DurationBox.Text),
             UseLargePages = LargePageCheck.IsChecked == true,
-            InjectError = InjectCheck.IsChecked == true,
+            // 故障注入只在命令行可用（--inject-error），界面上没有入口——
+            // 那是维护自检用的开关，露给用户只会招来误操作（勾上之后满屏报错，
+            // 用户会以为内存坏了）。CLI 路径见 SelfTest.cs。
+            InjectError = false,
             CrossCheck = CrossCheckBox.IsChecked == true,
             StopOnErrors = StopOnErrorsFromUi(),
             // 保留时间测试现在是一个普通可勾选模式，不再独占整个测试。

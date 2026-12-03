@@ -86,11 +86,10 @@ public partial class MainWindow
         ThreadsBox.Text = p.Threads.ToString();
         StopOnErrorsBox.Text = p.StopOnErrors.ToString();
 
-        // 注入错误的勾选不恢复（见 UiPreference 注释），每次启动从不勾开始。
+        // 静置秒数要恢复（它是 Retention 模式的参数，用户可能特意调过）。
         RetentionBox.Text = p.RetentionSeconds.ToString();
 
         LargePageCheck.IsChecked = p.LargePages;
-        InjectCheck.IsChecked = false;
 
         // 交叉验证档位：控件项由 InitCrossCheckUi 填充，可能还没填好，所以包一层。
         try

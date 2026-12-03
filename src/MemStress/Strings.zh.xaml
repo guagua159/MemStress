@@ -55,7 +55,6 @@
 
   <s:String x:Key="Check.LargePage">优先使用大页（2 MB 页，覆盖率更高）</s:String>
   <s:String x:Key="Tip.LargePage">需要「锁定页面」特权（SeLockMemoryPrivilege）。未授权时自动回退 4 KB 页，界面与报告都会标注。</s:String>
-  <s:String x:Key="Check.Inject">注入一条测试错误（验证报错链路）</s:String>
   <s:String x:Key="Check.CrossCheck">压测结束后追加 y-cruncher 交叉验证（可选）</s:String>
   <s:String x:Key="Label.CrossCheckPreset">档位</s:String>
   <s:String x:Key="Hint.CrossCheck">用不同类型的负载再验一遍；耗时较长，默认关闭。</s:String>

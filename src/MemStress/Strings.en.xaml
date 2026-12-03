@@ -58,7 +58,6 @@
 
   <s:String x:Key="Check.LargePage">Prefer large pages (2 MB, better coverage)</s:String>
   <s:String x:Key="Tip.LargePage">Requires SeLockMemoryPrivilege. Without it the tool falls back to 4 KB pages and says so in the UI and the report.</s:String>
-  <s:String x:Key="Check.Inject">Inject one test error (verify the error path)</s:String>
   <s:String x:Key="Check.CrossCheck">Run y-cruncher cross-check after the test (optional)</s:String>
   <s:String x:Key="Label.CrossCheckPreset">Preset</s:String>
   <s:String x:Key="Hint.CrossCheck">Verifies with a different workload; takes a while, off by default.</s:String>

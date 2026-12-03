@@ -209,9 +209,6 @@
                             ToolTip="{DynamicResource Tip.LargePage}">
                     <TextBlock Text="{DynamicResource Check.LargePage}" TextWrapping="Wrap" />
                   </CheckBox>
-                  <CheckBox x:Name="InjectCheck" Checked="UiChanged" Unchecked="UiChanged" Margin="0,4,0,0">
-                    <TextBlock Text="{DynamicResource Check.Inject}" TextWrapping="Wrap" />
-                  </CheckBox>
                   <!-- 交叉验证是可选项：默认关闭，因为它会额外花几十分钟到几小时 -->
                   <CheckBox x:Name="CrossCheckBox" Checked="UiChanged" Unchecked="UiChanged" Margin="0,10,0,0">
                     <TextBlock Text="{DynamicResource Check.CrossCheck}" TextWrapping="Wrap" />
