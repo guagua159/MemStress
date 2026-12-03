@@ -17,11 +17,33 @@ A memory stress test tool for Windows: graphical interface, structured error log
 
 ## Installation
 
-Download the latest [`MemStress-*-win-x64.zip`](https://github.com/guagua159/MemStress/releases/latest) and double-click `MemStress.exe` after extracting.
+Download the latest [`MemStress-*-win-x64.zip`](https://github.com/guagua159/MemStress/releases/latest), extract it anywhere, and double-click `MemStress.exe`.
 
-Requires the .NET 10 Desktop Runtime — see "Run desktop apps" on [Microsoft's download page](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
+**The .NET 10 Desktop Runtime is required** (.NET Desktop Runtime 10.0).
+Without it, double-clicking gives you `You must install .NET to run this application.`
 
-Building from source: see [Wiki: Installation and large pages](https://github.com/guagua159/MemStress/wiki/安装与大页).
+Download: on [Microsoft's page](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), find the "Run desktop apps" section and get the x64 **.NET Desktop Runtime**.
+
+Two things to note:
+
+1. The plain ".NET Runtime" is not enough — that one is for console programs. This is a GUI app and needs the Desktop Runtime.
+2. It must be version 10.x.
+
+To check whether it is installed:
+
+```bash
+dotnet --list-runtimes
+```
+
+The output should include `Microsoft.WindowsDesktop.App 10.x.x`.
+
+Building from source needs the .NET SDK 10.x (the SDK already includes the runtime, so nothing extra to install):
+
+```bash
+dotnet build src/MemStress/MemStress.csproj
+```
+
+The build output lands in the repository root.
 
 ## Usage
 
@@ -69,9 +91,9 @@ The "Report" tab shows it in the app.
 
 - [Tuning timings](https://github.com/guagua159/MemStress/wiki/调时序) — the four-step workflow and how to read the errors
 - [Test patterns](https://github.com/guagua159/MemStress/wiki/测试模式) — what each of the 8 fault models stresses
-- [FAQ](https://github.com/guagua159/MemStress/wiki/常见疑问) — memory usage display, CPU utilisation, large pages, report states
+- [FAQ](https://github.com/guagua159/MemStress/wiki/常见疑问) — memory usage display, CPU utilisation, report states, log cleanup
 - [Command line](https://github.com/guagua159/MemStress/wiki/命令行) — all self-test flags, CI integration
-- [Installation and large pages](https://github.com/guagua159/MemStress/wiki/安装与大页) — runtime requirements, enabling large pages
+- [Large pages](https://github.com/guagua159/MemStress/wiki/大页) — what they are, how to enable them, what they buy you
 
 ## License and disclaimer
 

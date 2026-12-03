@@ -17,11 +17,33 @@ Windows 上的内存压力测试工具：图形界面、结构化报错日志、
 
 ## 安装
 
-下载最新的 [`MemStress-*-win-x64.zip`](https://github.com/guagua159/MemStress/releases/latest)，解压后双击 `MemStress.exe`。
+下载最新的 [`MemStress-*-win-x64.zip`](https://github.com/guagua159/MemStress/releases/latest)，解压到任意目录，双击 `MemStress.exe`。
 
-需要 .NET 10 桌面运行时（[微软官方下载](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) 里的「Run desktop apps」）。
+**运行前必须安装 .NET 10 桌面运行时**（.NET Desktop Runtime 10.0）。
+未安装时双击会提示 `You must install .NET to run this application.`
 
-从源码构建请看 [Wiki：安装与大页](https://github.com/guagua159/MemStress/wiki/安装与大页)。
+下载：[微软官方页面](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) 里找到「Run desktop apps」一节，下载「.NET Desktop Runtime」的 x64 安装包。
+
+两点注意：
+
+1. 只装「.NET Runtime」不够——那是给控制台程序用的。本程序是图形界面程序，需要 Desktop Runtime。
+2. 版本必须是 10.x。
+
+确认是否已安装：
+
+```bash
+dotnet --list-runtimes
+```
+
+输出里应有 `Microsoft.WindowsDesktop.App 10.x.x` 这一行。
+
+从源码构建需要 .NET SDK 10.x（SDK 已包含运行时，不必单独装）：
+
+```bash
+dotnet build src/MemStress/MemStress.csproj
+```
+
+构建产物落在仓库根目录。
 
 ## 使用
 
@@ -69,9 +91,9 @@ Windows 上的内存压力测试工具：图形界面、结构化报错日志、
 
 - [调时序](https://github.com/guagua159/MemStress/wiki/调时序) — 内存超频时的四步流程与报错判读
 - [测试模式](https://github.com/guagua159/MemStress/wiki/测试模式) — 8 种故障模型各压什么
-- [常见疑问](https://github.com/guagua159/MemStress/wiki/常见疑问) — 内存占用显示、CPU 占用、大页、报告三态
+- [常见疑问](https://github.com/guagua159/MemStress/wiki/常见疑问) — 内存占用显示、CPU 占用、报告三态、日志清理
 - [命令行](https://github.com/guagua159/MemStress/wiki/命令行) — 全部自检项与参数、CI 集成
-- [安装与大页](https://github.com/guagua159/MemStress/wiki/安装与大页) — 运行时要求、大页开启步骤
+- [大页](https://github.com/guagua159/MemStress/wiki/大页) — 大页是什么、怎么开、开了有什么用
 
 ## 许可与免责
 
