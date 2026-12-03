@@ -24,6 +24,8 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --yctailtest          验证 y-cruncher 日志解析与失败判定（含措辞覆盖）
   --p0test              验证 CSV 转义与日志写失败降级
   --chunksizingtest     验证块大小推荐算法的 8 组固定输入
+  --arena-guard         验证块大小契约（1 MiB 下限、32 字节倍数）
+  --langpacktest        验证语言包无重复 key、中英键集合一致
   --arena-guard         验证块大小契约（<1 MiB 或非 32 字节倍数必须被拒绝）
 
 自检可调参数：

@@ -76,6 +76,14 @@ jobs:
       - name: CSV 转义与日志写失败降级
         run: .\MemStress.exe --p0test
 
+      # 语言包守卫。放在这里而不是靠「程序能启动」来间接发现：
+      # 重复的 x:Key 会让 XamlReader 在加载时挂起（实测：程序启动即卡死，
+      # 连 --help 都不输出），那样 CI 表现为「所有步骤一起超时」，
+      # 没有任何输出指向真正原因。这项自检用 XML 文本解析，
+      # 不碰资源系统，因此不会被故障本身拖死。
+      - name: 语言包守卫（重复 key / 中英键不一致）
+        run: .\MemStress.exe --langpacktest
+
       # 版本号只在 csproj 里存在一份，README 不再重复写死（原先靠 grep 比对
       # README 的「当前版本 X.Y」，那要求发版时手工同步两处文本，漏一处就红；
       # 而 README 里的 zip 文件名同样写死版本却无人校验，会静默过期）。

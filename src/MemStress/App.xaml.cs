@@ -37,6 +37,23 @@ public partial class App : Application
 
         base.OnStartup(e);
 
+        // 语言包完整性检查必须在**任何**资源加载之前。
+        //
+        // 2026-12-03 实测：语言包里出现重复的 x:Key 时，XamlReader 不是抛异常，
+        // 而是**加载期挂起**——程序启动即卡死，连 --help 都不输出、CPU 0.1 秒。
+        // 而下面的 UiLanguage.Apply 正是第一次加载语言包的地方，
+        // 任何自检分支都在它之后——也就是说带重复 key 的构建**连自检都跑不起来**，
+        // 现象是「CI 全部挂起」而不是「某条断言失败」。
+        //
+        // 所以这道关卡必须排在最前面：它自己只用 XML 文本解析，不碰资源系统，
+        // 因此不会被重复 key 拖死。详见 SelfTest.LangPack.cs。
+        if (SelfTest.LangPackHasProblems())
+        {
+            SelfTest.PrintLangPackProblems();
+            Shutdown(2);
+            return;
+        }
+
         // 语言包必须在任何窗口创建之前装好：XAML 里的 {DynamicResource ...} 在
         // InitializeComponent 时就要解析，晚一步就会先显示一遍空文本再刷新。
         // 命令行自检不走这条路（它在下面几个分支里直接 Shutdown），
@@ -73,6 +90,12 @@ public partial class App : Application
         if (e.Args.Any(a => a is "--arena-guard"))
         {
             Shutdown(SelfTest.RunArenaGuardTest());
+            return;
+        }
+
+        if (e.Args.Any(a => a is "--langpacktest"))
+        {
+            Shutdown(SelfTest.RunLangPackTest());
             return;
         }
 
