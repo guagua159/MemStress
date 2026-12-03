@@ -51,12 +51,14 @@ public partial class MainWindow
             InjectError = InjectCheck.IsChecked == true,
             CrossCheck = CrossCheckBox.IsChecked == true,
             StopOnErrors = StopOnErrorsFromUi(),
-            // 保留时间测试：勾选后只跑这一个模式（它含数分钟阻塞等待，
-            // 与其它模式混跑会让「一轮」的含义变得不可预期）。
-            OnlyPattern = RetentionCheck.IsChecked == true ? "Retention" : null,
+            // 保留时间测试现在是一个普通可勾选模式，不再独占整个测试。
+            // 它含数分钟静置，与其它模式同跑时会拖慢整体，但语义仍然正确
+            // （每个模式各自走完「写 → 静置 → 校验」）。
             RetentionSeconds = Math.Clamp(Int(RetentionBox, 300),
                 StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds),
-            Profile = (StressProfile)ProfileBox.SelectedIndex
+            Profile = (StressProfile)ProfileBox.SelectedIndex,
+            // 自定义模式下用户勾选的模式。非自定义时这个字段被引擎忽略。
+            CustomPatterns = CheckedPatterns()
         };
     }
 

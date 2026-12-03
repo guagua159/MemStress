@@ -1,18 +1,25 @@
 namespace MemStress.Core;
 
+/// <summary>
+/// 档位。此前有四档（快速/标准/深度/彻底），实际用起来没人需要从中挑——
+/// 「标准」与「深度」的差别用户判断不了，「彻底」又慢到不适合日常。
+///
+/// 改为两档 + 自定义：
+/// - <see cref="Quick"/>：快速筛查，几种模式，先看有没有错；
+/// - <see cref="Thorough"/>：全部模式（含 Modulo-X 与 Retention），覆盖最全；
+/// - 自定义：由用户逐个勾选模式，见 <see cref="TestOptions.CustomPatterns"/>。
+/// </summary>
 public enum StressProfile
 {
-    /// <summary>快速筛查：移动反转 + 地址即数据。</summary>
+    /// <summary>快速筛查：移动反转 + 地址即数据 + 随机填充。速度与覆盖的折中。</summary>
     Quick,
-    /// <summary>标准：4 种模式（加随机填充与块拷贝），日常筛查的默认档。</summary>
-    Standard,
-    /// <summary>深度：全部 6 种模式（加走 1 与棋盘格），覆盖位线与相邻单元耦合。</summary>
-    Deep,
     /// <summary>
-    /// 彻底：在 6 种模式之上加 Modulo-X。慢约 4 倍，但能查出被缓存/写缓冲掩盖的错误
-    /// （移动反转类算法「写后立即读」的固有盲区，见 StressEngine.ModuloX.cs 的说明）。
+    /// 彻底测试：全部 8 种模式。慢（Modulo-X 慢约 4 倍，Retention 要静置数分钟），
+    /// 但覆盖最全——包括缓存掩盖类错误与刷新不足。
     /// </summary>
-    Thorough
+    Thorough,
+    /// <summary>自定义：由用户勾选要跑哪些模式。</summary>
+    Custom
 }
 
 public sealed class TestOptions
@@ -37,7 +44,7 @@ public sealed class TestOptions
     /// <summary>按时间跑的秒数（Passes==0 时生效）。</summary>
     public int DurationSeconds { get; set; } = 600;
 
-    public StressProfile Profile { get; set; } = StressProfile.Standard;
+    public StressProfile Profile { get; set; } = StressProfile.Quick;
 
     public int Seed { get; set; } = 0x5EED;
 
@@ -71,19 +78,36 @@ public sealed class TestOptions
 
     /// <summary>
     /// 维护用：只跑指定的一个模式（空=按档位）。用于单独测量某个模式的吞吐与检测能力，
-    /// 否则档位里几个模式混在一起，说不清慢的是哪个。仅命令行自检使用，界面不暴露。
+    /// 否则几个模式混在一起，说不清慢的是哪个。仅命令行自检使用，界面不暴露。
     /// </summary>
     public string? OnlyPattern { get; set; }
+
+    /// <summary>
+    /// 自定义模式下要跑的模式名（<see cref="StressProfile.Custom"/> 时生效）。
+    /// 空则回退到「彻底」的全部模式——自定义却一个都不选没有意义，
+    /// 那样用户会得到「什么都没跑却显示通过」的结果。
+    /// </summary>
+    public string[] CustomPatterns { get; set; } = Array.Empty<string>();
 
     public string[] Patterns => OnlyPattern is { Length: > 0 } one
         ? new[] { one }
         : Profile switch
         {
-            StressProfile.Quick => new[] { "MovingInversion", "AddressAsData" },
-            StressProfile.Standard => new[] { "MovingInversion", "AddressAsData", "RandomFill", "BlockCopy" },
-            StressProfile.Deep => new[] { "MovingInversion", "AddressAsData", "RandomFill", "BlockCopy", "WalkingOnes", "Checkerboard" },
-            _ => new[] { "MovingInversion", "AddressAsData", "RandomFill", "BlockCopy", "WalkingOnes", "Checkerboard", "ModuloX" }
+            StressProfile.Quick => new[] { "MovingInversion", "AddressAsData", "RandomFill" },
+            StressProfile.Custom => CustomPatterns.Length > 0
+                ? CustomPatterns
+                // 自定义一个都没勾：跑全部，而不是什么都不跑。
+                // 「没跑却显示通过」比「跑了太久」危险得多。
+                : AllPatterns,
+            _ => AllPatterns
         };
+
+    /// <summary>全部 8 种模式。彻底档与自定义档的默认内容。</summary>
+    public static readonly string[] AllPatterns =
+    {
+        "MovingInversion", "AddressAsData", "RandomFill", "BlockCopy",
+        "WalkingOnes", "Checkerboard", "ModuloX", "Retention"
+    };
 
     public TestOptions Clone() => (TestOptions)MemberwiseClone();
 

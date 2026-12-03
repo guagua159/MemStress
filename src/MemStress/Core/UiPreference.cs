@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Linq;
 
 namespace MemStress.Core;
 
@@ -25,8 +26,15 @@ public sealed class UiPreference
     public static readonly string FilePath = Path.Combine(AppPaths.Root, "ui-pref.json");
 
     // ---- 测试强度 ----
-    /// <summary>档位索引：0 快速 / 1 标准 / 2 深度 / 3 彻底。XAML 默认 1。</summary>
-    public int ProfileIndex { get; set; } = 1;
+    /// <summary>档位索引：0 快速 / 1 彻底 / 2 自定义。XAML 默认 0。</summary>
+    public int ProfileIndex { get; set; }
+    /// <summary>
+    /// 用户勾选的模式名列表（英文标识符）。空表示用档位的默认组合。
+    ///
+    /// 为什么要单独存：档位只是快捷设置，用户手动改过勾选后档位会变成「自定义」，
+    /// 只存档位索引就丢了具体组合。
+    /// </summary>
+    public string[] Patterns { get; set; } = Array.Empty<string>();
     /// <summary>内存占用百分比（20–95）。XAML 默认 85。</summary>
     public int MemPercent { get; set; } = 85;
     /// <summary>线程数，0 = 按物理核。XAML 默认 0。</summary>
@@ -62,7 +70,20 @@ public sealed class UiPreference
 
             var d = new UiPreference();
             // 逐项带范围校验：手改过的 JSON 或旧版本留下的越界值不该让界面进入奇怪状态。
-            d.ProfileIndex = Clamp(o["profileIndex"]?.GetValue<int>() ?? d.ProfileIndex, 0, 3);
+            d.ProfileIndex = Clamp(o["profileIndex"]?.GetValue<int>() ?? d.ProfileIndex, 0, 2);
+            // 模式列表：只保留已知模式名，手改过的 JSON 里塞了不存在的名字要丢掉。
+            var pats = o["patterns"]?.AsArray();
+            if (pats != null)
+            {
+                var list = new List<string>();
+                foreach (var p in pats)
+                {
+                    string? s = p?.GetValue<string>();
+                    if (!string.IsNullOrEmpty(s) && TestOptions.AllPatterns.Contains(s) && !list.Contains(s))
+                        list.Add(s);
+                }
+                d.Patterns = list.ToArray();
+            }
             d.MemPercent = Clamp(o["memPercent"]?.GetValue<int>() ?? d.MemPercent, 20, 95);
             // 线程数上限 256 与 NumericBox_KeyDown 的 clamp 一致（审计 S2）：此前只有下限，
             // 打字途中（UiTextChanged 每字符触发 SaveUi）存进去的 99999 会被原样恢复。
@@ -87,6 +108,7 @@ public sealed class UiPreference
             var o = new JsonObject
             {
                 ["profileIndex"] = ProfileIndex,
+                ["patterns"] = new JsonArray(Patterns.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
                 ["memPercent"] = MemPercent,
                 ["threads"] = Threads,
                 ["stopOnErrors"] = StopOnErrors,

@@ -73,7 +73,11 @@ public partial class MainWindow
     {
         var p = UiPreference.Load();
 
-        ProfileBox.SelectedIndex = p.ProfileIndex;
+        // 模式勾选与档位：先恢复勾选组合，再让档位显示与之相符。
+        // 顺序反了会让 ProfileBox 的 SelectionChanged 覆盖刚恢复的勾选。
+        RestorePatternChecks(p.Patterns);
+        ProfileBox.SelectedIndex = Math.Clamp(p.ProfileIndex, 0, 2);
+
         MemPercentSlider.Value = p.MemPercent;
         // Slider 的 ValueChanged 会更新标签，但只在控件已建好时；这里显式再刷一次，
         // 避免「值变了而文字还写着 85%」。
@@ -82,10 +86,7 @@ public partial class MainWindow
         ThreadsBox.Text = p.Threads.ToString();
         StopOnErrorsBox.Text = p.StopOnErrors.ToString();
 
-        // Retention / Inject 的勾选不恢复（见 UiPreference 注释），每次启动从不勾开始。
-        // 勾选状态决定静置输入框可见性，显式同步一次。
-        RetentionCheck.IsChecked = false;
-        RetentionPanel.Visibility = Visibility.Collapsed;
+        // 注入错误的勾选不恢复（见 UiPreference 注释），每次启动从不勾开始。
         RetentionBox.Text = p.RetentionSeconds.ToString();
 
         LargePageCheck.IsChecked = p.LargePages;
@@ -121,6 +122,9 @@ public partial class MainWindow
         var p = new UiPreference
         {
             ProfileIndex = Math.Max(0, ProfileBox.SelectedIndex),
+            // 存勾选的模式列表而不只是档位：档位只是快捷设置，
+            // 用户手动改过勾选后，档位会变成「自定义」，只存档位就丢了具体组合。
+            Patterns = CheckedPatterns(),
             MemPercent = (int)Math.Round(MemPercentSlider.Value),
             Threads = int.TryParse(ThreadsBox.Text.Trim(), out int t) ? Math.Max(0, t) : 0,
             StopOnErrors = int.TryParse(StopOnErrorsBox.Text.Trim(), out int s) ? Math.Max(0, s) : 0,

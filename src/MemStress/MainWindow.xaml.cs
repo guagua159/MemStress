@@ -91,6 +91,9 @@ public partial class MainWindow : Window
         // 必须在 _uiReady = true 之后：写输入框会触发 TextChanged，
         // 而 TextChanged 依赖 _uiReady 判断「这是不是用户操作」。
         RestoreTiming();
+        // 建模式勾选区（8 个勾选框），并按当前档位预置。
+        // 必须在 RestoreUi 之前——RestoreUi 会用偏好里的勾选组合覆盖它。
+        InitPatternList();
         // 恢复档位、内存占比、线程数、错误上限与四个开关。
         RestoreUi();
         // 语言下拉框指向当前语言。语言包在 App.OnStartup 里已装好，
@@ -511,24 +514,31 @@ public partial class MainWindow : Window
         SaveUi();
     }
 
+    /// <summary>
+    /// 刷新「当前会跑哪些模式」的说明文字。
+    ///
+    /// 现在模式是逐个勾选的（档位只是快捷设置），所以这里按**勾选状态**生成，
+    /// 而不是按档位——否则用户手动改过勾选后，这段文字会与实际跑的模式不符。
+    /// </summary>
     private void UpdatePatternText()
     {
         // SelectionChanged 在 InitializeComponent 期间就会触发，此时控件还没建好
         if (PatternText == null || ProfileBox == null) return;
-        var opt = new TestOptions { Profile = (StressProfile)Math.Max(0, ProfileBox.SelectedIndex) };
+
+        var selected = CheckedPatterns();
+        if (selected.Length == 0)
+        {
+            PatternText.Text = UiLanguage.L("Pattern.NoneSelected");
+            return;
+        }
+
         var sb = new StringBuilder();
-        foreach (var p in opt.Patterns)
+        foreach (var p in selected)
         {
             var k = Patterns.Parse(p);
-            sb.AppendLine($"• {Patterns.Name(k)}");
+            sb.AppendLine($"• {Patterns.ShortName(k)}（{Patterns.Name(k)}）");
             sb.AppendLine($"  {Patterns.Description(k)}");
         }
         PatternText.Text = sb.ToString();
-    }
-
-    private void ProfileBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        UpdatePatternText();
-        SaveUi();
     }
 }

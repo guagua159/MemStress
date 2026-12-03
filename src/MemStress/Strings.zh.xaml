@@ -28,10 +28,14 @@
   <!-- 压测页：参数区 -->
   <s:String x:Key="Section.Intensity">测试强度</s:String>
   <s:String x:Key="Label.Profile">档位</s:String>
-  <s:String x:Key="Profile.Quick">快速筛查 — 2 种模式（移动反转、地址即数据）</s:String>
-  <s:String x:Key="Profile.Standard">标准 — 4 种模式（加随机填充、块拷贝）</s:String>
-  <s:String x:Key="Profile.Deep">深度 — 6 种模式（加走 1、棋盘格）</s:String>
-  <s:String x:Key="Profile.Thorough">彻底 — 7 种模式（含模 20 错位，慢约 4 倍，专查缓存掩盖的错误）</s:String>
+  <s:String x:Key="Profile.Quick">快速筛查 — 3 种模式</s:String>
+<s:String x:Key="Profile.Thorough">彻底测试 — 全部 8 种模式（慢，但覆盖最全）</s:String>
+  <s:String x:Key="Profile.Custom">自定义 — 自己勾选要跑的模式</s:String>
+  <s:String x:Key="Label.Patterns">测试模式（可自由勾选）</s:String>
+  <s:String x:Key="Hint.Patterns">档位只是快捷设置。下面每个模式都能单独勾选，手动改过之后档位会自动变成「自定义」。</s:String>
+  <s:String x:Key="Pattern.NoneSelected">（一个模式都没勾，将按全部模式运行）</s:String>
+  
+  
 
   <s:String x:Key="Label.MemPercent">内存占用：{0}% 可用内存</s:String>
   <s:String x:Key="Label.Threads">线程数</s:String>
@@ -341,5 +345,15 @@
  <s:String x:Key="Dialog.StartFailedBody">分配失败：{0}&#10;&#10;常见原因：内存占用率过高、页面文件不足、或系统已无连续内存。&#10;可调低「内存占用」或关闭大页后重试。</s:String>
  <s:String x:Key="Dialog.OpenFailedTitle">打开失败</s:String>
   <s:String x:Key="Status.ChunkBackToAuto">已交还给自动计算：{0} MiB</s:String>
+
+  <!-- 模式短名：勾选框只显示这个，完整说明在「测试模式说明」区 -->
+  <s:String x:Key="Pattern.Name.MovingInversion">移动反转</s:String>
+  <s:String x:Key="Pattern.Name.AddressAsData">地址即数据</s:String>
+  <s:String x:Key="Pattern.Name.RandomFill">随机填充</s:String>
+  <s:String x:Key="Pattern.Name.BlockCopy">块间搬运</s:String>
+  <s:String x:Key="Pattern.Name.WalkingOnes">走 1</s:String>
+  <s:String x:Key="Pattern.Name.Checkerboard">棋盘格</s:String>
+  <s:String x:Key="Pattern.Name.ModuloX">模 20 错位</s:String>
+  <s:String x:Key="Pattern.Name.Retention">保留时间</s:String>
 
 </ResourceDictionary>

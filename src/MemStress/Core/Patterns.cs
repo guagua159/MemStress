@@ -52,6 +52,18 @@ public static class Patterns
     };
 
     /// <summary>
+    /// 模式的短名（本地化）。用于勾选框——参数栏只有 330px 宽，
+    /// 完整说明有 60~76 字，放进勾选框会被裁成残句。完整说明在下方「测试模式说明」区。
+    /// </summary>
+    public static string ShortName(PatternKind k)
+    {
+        string key = "Pattern.Name." + Name(k);
+        string localized = UiLanguage.L(key);
+        // 键漏配时退回英文标识符：至少是个能认的名字。
+        return localized.StartsWith('!') ? Name(k) : localized;
+    }
+
+    /// <summary>
     /// 每个模式压什么，界面上直接展示，避免用户只看进度不懂含义。
     /// 随界面语言切换：这段文字在「测试模式说明」卡片里，是纯界面文案，
     /// 但它也会进报告——所以英文界面上跑出来的报告里，模式说明也是英文。

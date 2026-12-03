@@ -31,7 +31,7 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --percent P           内存占用比例 0.01–0.95（默认 0.85）
   --chunk N             块大小 MiB（默认 256）
   --passes N            轮数，>0 时忽略 --seconds
-  --profile NAME        quick | standard | deep | thorough
+  --profile NAME        quick | thorough | custom
   --pattern NAME        只跑一个模式（MovingInversion / AddressAsData / RandomFill /
                         BlockCopy / WalkingOnes / Checkerboard / ModuloX / Retention）
   --retention-seconds N 保留时间测试的静置秒数（默认 300，范围 180–3600）

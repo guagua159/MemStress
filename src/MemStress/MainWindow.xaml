@@ -83,17 +83,33 @@
               <Border Style="{StaticResource Card}">
                 <StackPanel>
                   <TextBlock Text="{DynamicResource Section.Intensity}" Style="{StaticResource H2}" />
-                  <TextBlock Text="{DynamicResource Label.Profile}" Style="{StaticResource MetricLabel}" />
-                  <ComboBox x:Name="ProfileBox" SelectedIndex="1" SelectionChanged="ProfileBox_SelectionChanged" Margin="0,2,0,8">
+                  <TextBlock x:Name="ProfileLabel" Text="{DynamicResource Label.Profile}" Style="{StaticResource MetricLabel}" />
+                  <ComboBox x:Name="ProfileBox" SelectedIndex="0" SelectionChanged="ProfileBox_SelectionChanged" Margin="0,2,0,8">
                     <ComboBoxItem Content="{DynamicResource Profile.Quick}" />
-                    <ComboBoxItem Content="{DynamicResource Profile.Standard}" />
-                    <ComboBoxItem Content="{DynamicResource Profile.Deep}" />
                     <ComboBoxItem Content="{DynamicResource Profile.Thorough}" />
+                    <ComboBoxItem Content="{DynamicResource Profile.Custom}" />
                   </ComboBox>
 
                   <TextBlock x:Name="MemPercentLabel" Text="{DynamicResource Label.MemPercent}" Style="{StaticResource MetricLabel}" />
                   <Slider x:Name="MemPercentSlider" Minimum="20" Maximum="95" Value="85" TickFrequency="5"
                           IsSnapToTickEnabled="True" ValueChanged="MemPercentSlider_ValueChanged" Margin="0,2,0,8" />
+
+                  <!-- 测试模式：8 个勾选框。档位只是快捷设置——
+                       选「快速」自动勾 3 种，选「彻底」全勾，选「自定义」可自由改。
+                       勾选区始终可见，用户不必切到自定义档才知道现在跑的是哪些模式。 -->
+                  <TextBlock Text="{DynamicResource Label.Patterns}" Style="{StaticResource MetricLabel}"
+                             Margin="0,2,0,0" />
+                  <ItemsControl x:Name="PatternList" Margin="0,2,0,0">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <CheckBox Content="{Binding Title}" Tag="{Binding Name}"
+                                  Checked="PatternCheck_Changed" Unchecked="PatternCheck_Changed"
+                                  Margin="0,1,0,0" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock x:Name="PatternHint" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
+                             Margin="0,4,0,0" Text="{DynamicResource Hint.Patterns}" />
 
                   <!-- 两栏参数用 Grid 按行对齐，而不是两个各自独立的 StackPanel。
                        各自成栏时，右栏多出来的说明文字会把右侧撑高，导致左右两个输入框
@@ -170,13 +186,11 @@
                   <TextBox x:Name="StopOnErrorsBox" Text="0" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"
                              InputMethod.IsInputMethodEnabled="False" />
 
-                  <!-- 静置时长只在「保留时间测试」被选中时有意义。该模式必须显式勾选
-                       （它含数分钟阻塞等待，不能进档位自动选中），勾选后才显示这个输入框。 -->
-                  <CheckBox x:Name="RetentionCheck" Margin="0,10,0,0"
-                            Checked="RetentionCheck_Changed" Unchecked="RetentionCheck_Changed">
-                    <TextBlock Text="{DynamicResource Check.Retention}" TextWrapping="Wrap" />
-                  </CheckBox>
-                  <StackPanel x:Name="RetentionPanel" Visibility="Collapsed" Margin="20,4,0,0">
+                  <!-- 静置时长：Retention 模式（保留时间测试）的静置秒数。
+                       该模式现在是上面「测试模式」勾选区里的普通一项，不再单独勾选。
+                       勾了它这个输入框才有意义，但始终显示——
+                       折叠又展开会让用户找不到设置在哪。 -->
+                  <StackPanel x:Name="RetentionPanel" Margin="0,8,0,0">
                     <TextBlock Text="{DynamicResource Label.RetentionSeconds}" Style="{StaticResource MetricLabel}"
                                TextWrapping="Wrap" />
                     <TextBox x:Name="RetentionBox" Text="300" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"

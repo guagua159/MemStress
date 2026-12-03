@@ -106,14 +106,4 @@ public partial class MainWindow
         SaveUi();
         ChunkBox.CaretIndex = ChunkBox.Text.Length;
     }
-
-    /// <summary>勾选「保留时间测试」时才显示静置时长输入框。</summary>
-    private void RetentionCheck_Changed(object sender, System.Windows.RoutedEventArgs e)
-    {
-        if (RetentionPanel == null) return;   // InitializeComponent 期间可能还没建好
-        RetentionPanel.Visibility = RetentionCheck.IsChecked == true
-            ? System.Windows.Visibility.Visible
-            : System.Windows.Visibility.Collapsed;
-        SaveUi();   // 勾选状态也要记住（SaveUi 内部会挡掉启动恢复期）
-    }
 }

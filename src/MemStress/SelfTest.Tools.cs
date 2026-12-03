@@ -205,8 +205,8 @@ public static partial class SelfTest
 
     private static StressProfile ParseProfile(string[] args)
     {
-        string p = GetString(args, "--profile", "Standard");
-        return Enum.TryParse<StressProfile>(p, true, out var v) ? v : StressProfile.Standard;
+        string p = GetString(args, "--profile", "Quick");
+        return Enum.TryParse<StressProfile>(p, true, out var v) ? v : StressProfile.Quick;
     }
 
     /// <summary>

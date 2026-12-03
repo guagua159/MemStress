@@ -31,10 +31,14 @@
   <!-- Stress page: parameters -->
   <s:String x:Key="Section.Intensity">Test Intensity</s:String>
   <s:String x:Key="Label.Profile">Profile</s:String>
-  <s:String x:Key="Profile.Quick">Quick — 2 patterns (moving inversion, address-as-data)</s:String>
-  <s:String x:Key="Profile.Standard">Standard — 4 patterns (adds random fill, block copy)</s:String>
-  <s:String x:Key="Profile.Deep">Deep — 6 patterns (adds walking ones, checkerboard)</s:String>
-  <s:String x:Key="Profile.Thorough">Thorough — 7 patterns (adds modulo-X; ~4x slower, catches cache-masked faults)</s:String>
+  <s:String x:Key="Profile.Quick">Quick — 3 patterns</s:String>
+<s:String x:Key="Profile.Thorough">Thorough — all 8 patterns (slow, but the best coverage)</s:String>
+  <s:String x:Key="Profile.Custom">Custom — pick the patterns yourself</s:String>
+  <s:String x:Key="Label.Patterns">Test patterns (tick to choose)</s:String>
+  <s:String x:Key="Hint.Patterns">The profile is just a shortcut. Every pattern below can be ticked on its own; once you change them the profile switches to "Custom".</s:String>
+  <s:String x:Key="Pattern.NoneSelected">(No pattern ticked — all patterns will run)</s:String>
+  
+  
 
   <s:String x:Key="Label.MemPercent">Memory: {0}% of available</s:String>
   <s:String x:Key="Label.Threads">Threads</s:String>
@@ -346,5 +350,15 @@ Memory {1} · {2} cores · {3}
  <s:String x:Key="Dialog.StartFailedBody">Allocation failed: {0}&#10;&#10;Common causes: memory usage too high, page file too small, or no contiguous memory left.&#10;Lower "Memory" or turn off large pages and retry.</s:String>
  <s:String x:Key="Dialog.OpenFailedTitle">Open failed</s:String>
   <s:String x:Key="Status.ChunkBackToAuto">Back to auto: {0} MiB</s:String>
+
+  <!-- 模式短名：勾选框只显示这个，完整说明在「测试模式说明」区 -->
+  <s:String x:Key="Pattern.Name.MovingInversion">Moving inversion</s:String>
+  <s:String x:Key="Pattern.Name.AddressAsData">Address as data</s:String>
+  <s:String x:Key="Pattern.Name.RandomFill">Random fill</s:String>
+  <s:String x:Key="Pattern.Name.BlockCopy">Block copy</s:String>
+  <s:String x:Key="Pattern.Name.WalkingOnes">Walking ones</s:String>
+  <s:String x:Key="Pattern.Name.Checkerboard">Checkerboard</s:String>
+  <s:String x:Key="Pattern.Name.ModuloX">Modulo-X</s:String>
+  <s:String x:Key="Pattern.Name.Retention">Retention</s:String>
 
 </ResourceDictionary>

@@ -47,7 +47,7 @@ The build output lands in the repository root.
 
 ## Usage
 
-1. Pick a profile (default "Standard"), adjust the memory percentage (default 85% of available memory)
+1. Pick a profile (default "Quick"), adjust the memory percentage (default 85% of available memory)
 2. Click "Start Test"
 
 The UI shows elapsed time, throughput, total I/O, passes and error count as it runs.
