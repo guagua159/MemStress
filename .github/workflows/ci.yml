@@ -31,7 +31,12 @@ jobs:
       # fetch-depth: 0 拉全量历史。矩阵门控要用 git diff 比较 base 与 head，
       # 默认的浅克隆（depth=1）只含一个提交，基线在本地不存在，
       # 门控会退化成「保守全跑」——优化就永远不生效（实测踩过）。
-      - uses: actions/checkout@v4
+      #
+      # checkout v7 / setup-dotnet v6 跑在 Node.js 24 上。GitHub 已于 2025-09-19
+      # 弃用 Node.js 20 运行时，v4 版本会被强制跑在 Node 24 上并持续告警。
+      # setup-dotnet v5 起的唯一 breaking change 就是「升 Node 24」，
+      # 要求 runner ≥ v2.327.1（GitHub 托管 runner 均满足）。
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -39,7 +44,7 @@ jobs:
       # 不钉死某个小版本。钉死会让「本地能构建、CI 找不到该版本」这类问题反复出现。
       # '10.x' 与 '10.0.x' 在 setup-dotnet 里等价：两者都解析成 channel 10.0
       # （createChannelArgument → channelForMajor('10') 返回 '10.0'）。
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
 
@@ -177,8 +182,10 @@ jobs:
         pattern: [MovingInversion, AddressAsData, RandomFill, BlockCopy, WalkingOnes, Checkerboard, ModuloX]
     name: 矩阵 ${{ matrix.pattern }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      # 同上：Node 24 运行时。矩阵 job 里的 checkout 不需要 fetch-depth: 0
+      # （门控在主 job 里做，这里只跑单模式的 9 格）。
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
       - name: 构建
