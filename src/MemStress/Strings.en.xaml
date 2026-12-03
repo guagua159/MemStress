@@ -35,7 +35,8 @@
 <s:String x:Key="Profile.Thorough">Thorough — all 8 patterns (slow, but the best coverage)</s:String>
   <s:String x:Key="Profile.Custom">Custom — pick the patterns yourself</s:String>
   <s:String x:Key="Label.Patterns">Test patterns (tick to choose)</s:String>
-  <s:String x:Key="Hint.Patterns">The profile is just a shortcut. Every pattern below can be ticked on its own; once you change them the profile switches to "Custom".</s:String>
+  <s:String x:Key="Hint.Patterns">Tick the patterns you want. Ticking none runs all of them.</s:String>
+  <s:String x:Key="Pattern.Summary">Includes: {0}</s:String>
   <s:String x:Key="Pattern.NoneSelected">(No pattern ticked — all patterns will run)</s:String>
   
   

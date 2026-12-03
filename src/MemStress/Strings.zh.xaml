@@ -32,7 +32,8 @@
 <s:String x:Key="Profile.Thorough">彻底测试 — 全部 8 种模式（慢，但覆盖最全）</s:String>
   <s:String x:Key="Profile.Custom">自定义 — 自己勾选要跑的模式</s:String>
   <s:String x:Key="Label.Patterns">测试模式（可自由勾选）</s:String>
-  <s:String x:Key="Hint.Patterns">档位只是快捷设置。下面每个模式都能单独勾选，手动改过之后档位会自动变成「自定义」。</s:String>
+  <s:String x:Key="Hint.Patterns">勾选想跑的模式。全部取消勾选则按全部模式运行。</s:String>
+  <s:String x:Key="Pattern.Summary">包含：{0}</s:String>
   <s:String x:Key="Pattern.NoneSelected">（一个模式都没勾，将按全部模式运行）</s:String>
   
   

@@ -26,6 +26,26 @@ public partial class MainWindow
     /// <summary>程序批量改勾选时抑制事件。</summary>
     private bool _suppressPatternEvent;
 
+    /// <summary>
+    /// 已排队了一个延迟同步。延迟期间用户若自己动了勾选框，
+    /// 就取消那个待执行的同步——否则它会把用户的改动覆盖掉。
+    /// </summary>
+    private bool _pendingSync;
+
+    /// <summary>
+    /// 安排一次延迟同步（等 ItemsControl 的容器生成后再刷勾选状态）。
+    /// </summary>
+    private void ScheduleSync()
+    {
+        _pendingSync = true;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_pendingSync) return;   // 期间用户改过勾选，跳过
+            _pendingSync = false;
+            SyncPatternChecks();
+        }), System.Windows.Threading.DispatcherPriority.ContextIdle);
+    }
+
     /// <summary>模式勾选区初始化。必须在 <c>_uiReady = true</c> 之后调用。</summary>
     private void InitPatternList()
     {
@@ -42,14 +62,15 @@ public partial class MainWindow
         _suppressPatternEvent = true;
         try
         {
-            ApplyProfilePatterns((StressProfile)Math.Max(0, ProfileBox.SelectedIndex));
+            var profile = (StressProfile)Math.Max(0, ProfileBox.SelectedIndex);
+            ApplyProfilePatterns(profile);
+            UpdatePatternVisibility(profile);
         }
         finally { _suppressPatternEvent = false; }
 
         // ItemsControl 的容器在 Loaded 之后才生成，此刻同步一个都找不到。
         // 排到 dispatcher 队列末尾再同步一次——那时已是首帧之后，容器已就绪。
-        Dispatcher.BeginInvoke(new Action(SyncPatternChecks),
-            System.Windows.Threading.DispatcherPriority.ContextIdle);
+        ScheduleSync();
     }
 
     /// <summary>
@@ -58,18 +79,22 @@ public partial class MainWindow
     /// </summary>
     private void ApplyProfilePatterns(StressProfile profile)
     {
-        _checkedPatterns.Clear();
         switch (profile)
         {
             case StressProfile.Quick:
+                _checkedPatterns.Clear();
                 foreach (var p in new[] { "MovingInversion", "AddressAsData", "RandomFill" })
                     _checkedPatterns.Add(p);
                 break;
             case StressProfile.Thorough:
+                _checkedPatterns.Clear();
                 foreach (var p in TestOptions.AllPatterns) _checkedPatterns.Add(p);
                 break;
             case StressProfile.Custom:
-                // 自定义档不预置任何东西——保持用户上次的勾选。
+                // 自定义档**保持当前勾选不变**——所以这里不能先 Clear。
+                // （早先 Clear 写在 switch 之前，导致「保持不变」从不生效：
+                //  从「快速筛查」切到「自定义」时勾选被清空，用户以为设置丢了。）
+                //
                 // 若一个都没勾，引擎会回退到全部模式（见 TestOptions.Patterns）。
                 break;
         }
@@ -143,6 +168,10 @@ public partial class MainWindow
         if (cb.IsChecked == true) _checkedPatterns.Add(tag);
         else _checkedPatterns.Remove(tag);
 
+        // 用户已经动了勾选，之前排队的延迟同步不能再执行——
+        // 它会把用户的改动覆盖回旧状态。
+        _pendingSync = false;
+
         // 手动改过就不再是任何预设档位——把档位切到「自定义」，
         // 让界面如实反映「现在是自定义组合」。
         if (ProfileBox.SelectedIndex != (int)StressProfile.Custom)
@@ -166,8 +195,33 @@ public partial class MainWindow
         {
             ApplyProfilePatterns(profile);
         }
+        else
+        {
+            // 切到自定义：勾选组合保持不变，但要把它刷到界面上——
+            // 否则勾选框还停留在上一个档位刚设好的状态，与内部记录不一致。
+            //
+            // 但此刻面板刚展开，ItemsControl 的容器还没生成，
+            // ContainerFromItem 全返回 null，SyncPatternChecks 一个都找不到。
+            // 所以排到 dispatcher 队列末尾再刷——那时布局已完成、容器已就绪。
+            ScheduleSync();
+        }
+        UpdatePatternVisibility(profile);
         UpdatePatternText();
         SaveUi();
+    }
+
+    /// <summary>
+    /// 按档位显示或隐藏模式勾选区。
+    ///
+    /// 只有「自定义」档才暴露勾选框：其它档已经用档位名说明了跑哪几种模式，
+    /// 再摆一排勾选框是冗余，还会让用户以为「这些勾选框没勾满所以少跑了几个」。
+    /// 非自定义档时改用一行摘要列出该档包含哪些模式——信息不丢，但不再占版面。
+    /// </summary>
+    private void UpdatePatternVisibility(StressProfile profile)
+    {
+        bool custom = profile == StressProfile.Custom;
+        PatternPanel.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+        PatternSummary.Visibility = custom ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>当前勾选的模式名列表（给 TestOptions 用）。</summary>
@@ -181,11 +235,14 @@ public partial class MainWindow
     }
 
     /// <summary>恢复偏好里的勾选组合。</summary>
-    private void RestorePatternChecks(string[] saved)
+    private void RestorePatternChecks(string[] saved, int fallbackProfileIndex)
     {
+        var profile = (StressProfile)Math.Clamp(fallbackProfileIndex, 0, 2);
         if (saved == null || saved.Length == 0)
         {
-            ApplyProfilePatterns((StressProfile)Math.Max(0, ProfileBox.SelectedIndex));
+            // 没有勾选记录（首次运行、或偏好来自旧版本）：按档位兜底。
+            ApplyProfilePatterns(profile);
+            UpdatePatternVisibility(profile);
             return;
         }
         _checkedPatterns.Clear();
@@ -193,13 +250,36 @@ public partial class MainWindow
             if (TestOptions.AllPatterns.Contains(p)) _checkedPatterns.Add(p);
         if (_checkedPatterns.Count == 0)
         {
-            ApplyProfilePatterns((StressProfile)Math.Max(0, ProfileBox.SelectedIndex));
+            ApplyProfilePatterns(profile);
+            UpdatePatternVisibility(profile);
             return;
         }
         SyncPatternChecks();
-        // 勾选与预设档位不一致时，档位显示为「自定义」。
+
+        // 恢复的组合若正好等于某个预设档位，就显示那个档位而不是一律「自定义」——
+        // 用户上次用的是「快速筛查」，重启后不该看到「自定义」这种让人以为
+        // 自己的设置没被记住的标签。
+        var matched = MatchProfile();
         _suppressPatternEvent = true;
-        try { ProfileBox.SelectedIndex = (int)StressProfile.Custom; }
+        try { ProfileBox.SelectedIndex = (int)matched; }
         finally { _suppressPatternEvent = false; }
+        UpdatePatternVisibility(matched);
+    }
+
+    /// <summary>
+    /// 当前勾选组合对应哪个档位。完全匹配某个预设就返回那个；否则是「自定义」。
+    /// 「彻底」匹配全部 8 种——注意自定义也可能正好勾满 8 种，那它与「彻底」无差别，
+    /// 显示「彻底」更准确。
+    /// </summary>
+    private StressProfile MatchProfile()
+    {
+        var cur = CheckedPatterns();
+        foreach (var profile in new[] { StressProfile.Quick, StressProfile.Thorough })
+        {
+            var preset = new TestOptions { Profile = profile }.Patterns;
+            if (preset.Length == cur.Length && preset.OrderBy(x => x).SequenceEqual(cur.OrderBy(x => x)))
+                return profile;
+        }
+        return StressProfile.Custom;
     }
 }

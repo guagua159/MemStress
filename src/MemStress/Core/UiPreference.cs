@@ -26,7 +26,14 @@ public sealed class UiPreference
     public static readonly string FilePath = Path.Combine(AppPaths.Root, "ui-pref.json");
 
     // ---- 测试强度 ----
-    /// <summary>档位索引：0 快速 / 1 彻底 / 2 自定义。XAML 默认 0。</summary>
+    /// <summary>
+    /// 档位索引（0 快速 / 1 彻底 / 2 自定义）。
+    ///
+    /// **只用于「没有模式勾选记录」时的兜底**——比如偏好文件来自旧版本、
+    /// 或只有档位没有 patterns 字段。有勾选记录时档位由勾选组合反推
+    /// （见 <c>MainWindow.RestorePatternChecks</c>），比存索引更准：
+    /// 组合与预设相同时显示预设档位，否则显示「自定义」。
+    /// </summary>
     public int ProfileIndex { get; set; }
     /// <summary>
     /// 用户勾选的模式名列表（英文标识符）。空表示用档位的默认组合。

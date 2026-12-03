@@ -73,10 +73,10 @@ public partial class MainWindow
     {
         var p = UiPreference.Load();
 
-        // 模式勾选与档位：先恢复勾选组合，再让档位显示与之相符。
-        // 顺序反了会让 ProfileBox 的 SelectionChanged 覆盖刚恢复的勾选。
-        RestorePatternChecks(p.Patterns);
-        ProfileBox.SelectedIndex = Math.Clamp(p.ProfileIndex, 0, 2);
+        // 模式勾选与档位：由 RestorePatternChecks 一并决定——它恢复勾选组合后
+        // 会判断该组合对应哪个档位（正好等于某个预设就显示那个，否则显示「自定义」）。
+        // 这里不再单独设 ProfileBox.SelectedIndex，否则会覆盖掉它的判定。
+        RestorePatternChecks(p.Patterns, p.ProfileIndex);
 
         MemPercentSlider.Value = p.MemPercent;
         // Slider 的 ValueChanged 会更新标签，但只在控件已建好时；这里显式再刷一次，

@@ -94,22 +94,25 @@
                   <Slider x:Name="MemPercentSlider" Minimum="20" Maximum="95" Value="85" TickFrequency="5"
                           IsSnapToTickEnabled="True" ValueChanged="MemPercentSlider_ValueChanged" Margin="0,2,0,8" />
 
-                  <!-- 测试模式：8 个勾选框。档位只是快捷设置——
-                       选「快速」自动勾 3 种，选「彻底」全勾，选「自定义」可自由改。
-                       勾选区始终可见，用户不必切到自定义档才知道现在跑的是哪些模式。 -->
-                  <TextBlock Text="{DynamicResource Label.Patterns}" Style="{StaticResource MetricLabel}"
-                             Margin="0,2,0,0" />
-                  <ItemsControl x:Name="PatternList" Margin="0,2,0,0">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <CheckBox Content="{Binding Title}" Tag="{Binding Name}"
-                                  Checked="PatternCheck_Changed" Unchecked="PatternCheck_Changed"
-                                  Margin="0,1,0,0" />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <TextBlock x:Name="PatternHint" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
-                             Margin="0,4,0,0" Text="{DynamicResource Hint.Patterns}" />
+                  <!-- 测试模式：只在「自定义」档时暴露勾选框。
+                       其它档已经用档位名表达了「跑哪几种」，再摆一排勾选框是冗余。
+                       非自定义档时下面的 PatternSummary 列出该档包含哪些模式，信息不丢。 -->
+                  <StackPanel x:Name="PatternPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                    <TextBlock Text="{DynamicResource Label.Patterns}" Style="{StaticResource MetricLabel}" />
+                    <ItemsControl x:Name="PatternList" Margin="0,2,0,0">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <CheckBox Content="{Binding Title}" Tag="{Binding Name}"
+                                    Checked="PatternCheck_Changed" Unchecked="PatternCheck_Changed"
+                                    Margin="0,1,0,0" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="PatternHint" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
+                               Margin="0,4,0,0" Text="{DynamicResource Hint.Patterns}" />
+                  </StackPanel>
+                  <TextBlock x:Name="PatternSummary" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
+                             Margin="0,4,0,0" />
 
                   <!-- 两栏参数用 Grid 按行对齐，而不是两个各自独立的 StackPanel。
                        各自成栏时，右栏多出来的说明文字会把右侧撑高，导致左右两个输入框

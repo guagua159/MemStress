@@ -529,9 +529,12 @@ public partial class MainWindow : Window
         if (selected.Length == 0)
         {
             PatternText.Text = UiLanguage.L("Pattern.NoneSelected");
+            PatternSummary.Text = UiLanguage.L("Pattern.NoneSelected");
             return;
         }
 
+        // 完整说明（含每个模式压什么）——自定义档下勾选框旁边就有，
+        // 下面是「测试模式说明」卡片，按勾选状态列出。
         var sb = new StringBuilder();
         foreach (var p in selected)
         {
@@ -540,5 +543,10 @@ public partial class MainWindow : Window
             sb.AppendLine($"  {Patterns.Description(k)}");
         }
         PatternText.Text = sb.ToString();
+
+        // 摘要：非自定义档时勾选区是折叠的，这里用一行告诉用户跑的是哪几种。
+        var names = new List<string>();
+        foreach (var p in selected) names.Add(Patterns.ShortName(Patterns.Parse(p)));
+        PatternSummary.Text = UiLanguage.L("Pattern.Summary", string.Join("、", names));
     }
 }
