@@ -2,18 +2,35 @@
 
 [中文](README.md) | **English**
 
-A **RAM test** and **memory stress test** tool for Windows, built with .NET 10 + WPF: a graphical interface, structured error logging, zero NuGet dependencies, MIT licensed.
+A **Windows memory stress test tool** built with .NET 10 + WPF: graphical interface, structured error logging, zero NuGet dependencies, MIT licensed.
 
 [![release](https://img.shields.io/github/v/release/guagua159/MemStress)](https://github.com/guagua159/MemStress/releases/latest)
 
-**Use it to check whether your RAM is stable** — at stock JEDEC settings, or after an XMP/EXPO overclock on DDR4 or DDR5, where marginal timings show up as errors under load. It is a free, open-source MemTest86 alternative that runs inside Windows, so it can run alongside your normal workload instead of requiring a reboot into a UEFI test environment.
+## For memory overclockers
 
-Useful when you want to:
+**One clean pass does not mean stable, and an hour without errors does not mean it will survive a game.**
 
-- verify a RAM kit after enabling **XMP/EXPO**, or after changing **DDR4/DDR5** timings;
-- catch **RAM instability** that only appears under sustained load rather than immediately;
-- collect **WHEA** hardware error records alongside byte-level verification;
-- run a **soak test** / **burn-in test** overnight and get a structured report you can attach to a forum post or support ticket.
+The hard part of memory overclocking is not "run it once". It is telling whether this run was **actually stable or just lucky**. This tool exists to give you evidence you can act on while you iterate on timings — not a bare "PASS".
+
+**It runs inside Windows, no reboot into UEFI.** You can keep using the machine while it runs, and paste the report straight into a forum thread instead of rebooting into a test USB with an English-only UI.
+
+**Errors are reported down to the byte, so you can see which block and which bit:**
+
+| What the report gives you | Why it matters when tuning timings |
+|---|---|
+| Block index, in-block offset, absolute address | Errors clustering in one address range usually points at a bad region or address decoding; errors spread across the whole range point more at timings / voltage / IMC |
+| Expected vs actual value | Lets you work out how many bits flipped and which ones; comparing the two also tells you whether the error went 0→1 or 1→0 |
+| Timing (how long before the first error) | Errors within seconds means the timing margin is already thin; errors only after tens of minutes points more at temperature or a cumulative effect |
+| Which patterns caught it | Only one pattern failing suggests a data- or access-pattern-sensitive fault; every pattern failing suggests something global |
+| WHEA records | Hardware-corrected errors count toward the verdict too, not just what software observed |
+
+**Design choices aimed at the overclocking workflow:**
+
+- **8 fault models that each stress something different** — this is not the same test run eight times. `ModuloX` deliberately steps around the write buffer and cache, because algorithms that read straight back miss an entire class of errors. `Retention` writes, leaves the memory idle, then reads it back, which is the only way to catch **insufficient refresh / weak retention** — the classic symptom of pushing tREFI too far, and structurally unreachable by the other patterns. The first 7 are grouped into profiles automatically; `Retention` needs several minutes of idle time, so you **tick it and run it on its own**.
+- **The report distinguishes pass / fail / not tested.** When the WHEA event log cannot be read it says "not monitored", not "no events"; when the cross-check did not complete it says "cannot determine", not "pass". While tuning timings a false "pass" is worse than an error.
+- **Cross-checks against y-cruncher** to cover what pure memory verification cannot reach.
+- **Stop after N errors** — useful when you want a quick answer on whether a setting is viable, instead of running the full duration every time.
+- English and Chinese UI, and a report you can paste straight into a forum post or support ticket.
 
 ## What it does
 
@@ -69,6 +86,25 @@ secpol.msc → Local Policies → User Rights Assignment → Lock pages in memor
 ```
 
 ## Usage
+
+### Using it while tuning timings
+
+A workflow for memory overclockers — **screen fast first, then confirm over a long run**:
+
+1. **Screen**: pick the "Quick Check" profile, set "Stop after N errors" to `1`, run for a few minutes. If it errors, your margin is already thin — **don't run the full duration yet**, look at where the errors land. If it's clean, continue.
+2. **Locate**: read the error table in the report.
+   - Errors **clustered in a few blocks / one address range** → usually a bad region or an address-decoding problem, not a timing issue;
+   - Errors **spread across the whole range** → more likely a timing, voltage or IMC margin problem;
+   - **Errors within seconds** → the timing margin is already thin; consider loosening tCL/tRCD/tRP or raising DRAM voltage;
+   - **Errors only after a long run** → more likely temperature or a cumulative effect; check cooling and `tREFI`.
+3. **Confirm**: set "Stop after N errors" back to 0, pick the "Deep" or "Thorough" profile, and let it run for a few hours. When tuning timings, **re-run after every change** — adjusting one parameter can mask a problem with another.
+4. **Cross-check**: tick "Run y-cruncher cross-check after the test". Pure memory verification cannot reach CPU-side or some controller behaviour; y-cruncher covers that gap. Only treat a setting as stable once both pass.
+
+**A few things people get wrong:**
+
+- **Don't judge timing headroom with the "Standard" profile.** It only runs 4 patterns and misses `ModuloX` (which steps around the write buffer and cache) and `Retention` (insufficient refresh) — and those are exactly the ones behind "passes the test, crashes in a game". The "Thorough" profile covers the first; **the second needs "Retention test" ticked and run on its own**.
+- **Be extra careful on DDR5**: on-die ECC silently corrects single-bit errors inside the memory chip without telling the system, so "zero errors" is **weaker evidence on DDR5 than on DDR4**. DDR5 users should soak longer.
+- **If you changed the chunk size by hand, remember you can undo it**: enter **0** to hand it back to auto, or click "Back to auto".
 
 ### Basic flow
 
