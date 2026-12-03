@@ -6,6 +6,18 @@ A memory stress test tool for Windows: graphical interface, structured error log
 
 [![release](https://img.shields.io/github/v/release/guagua159/MemStress)](https://github.com/guagua159/MemStress/releases/latest)
 
+## Goal
+
+**Find out whether a set of memory settings is stable on this particular machine** — at JEDEC defaults, or after enabling XMP / EXPO and tuning DDR4 / DDR5 timings.
+
+A timing problem often does not show up immediately; it tends to appear under sustained load, or as "the test passed but the game crashed". This tool does one thing: it reads and writes a region of memory continuously, verifies it byte by byte, and records where and how it went wrong — so you can decide what to change next.
+
+It is **another option alongside MemTest86 and TM5**: it runs inside Windows, so there is no reboot into a UEFI test environment, you can keep using the machine while it runs, and the report is plain structured text you can paste into a forum post.
+
+If you are looking for a **MemTest86 or TM5 alternative**, this tool takes a different direction:
+not deeper memory testing, but **a different place to run it** — inside Windows,
+with a graphical interface, producing a structured report.
+
 ## Features
 
 - **8 fault models**, byte-by-byte verification. Every error is logged with block index, offset, absolute address, expected value and actual value.
@@ -14,6 +26,13 @@ A memory stress test tool for Windows: graphical interface, structured error log
 - **WHEA monitoring** brings hardware-corrected errors into the verdict.
 - Optional **y-cruncher cross-check** covers what pure memory verification cannot reach.
 - English and Chinese UI, and a report you can paste straight into a forum post or support ticket.
+
+## When it is useful
+
+- You have just enabled XMP / EXPO or changed memory timings, and want to know whether that is stable;
+- You want to run a memory test inside Windows rather than rebooting into UEFI;
+- You need a report with error addresses and error contents, to explain a problem in a forum thread or a support ticket;
+- You want a cross-check: y-cruncher on top of pure memory verification.
 
 ## Installation
 
@@ -97,6 +116,17 @@ The "Report" tab shows it in the app.
 - [FAQ](https://github.com/guagua159/MemStress/wiki/FAQ-en) — memory usage display, CPU utilisation, report states, log cleanup
 - [Command line](https://github.com/guagua159/MemStress/wiki/CLI-en) — all self-test flags, CI integration
 - [Large pages](https://github.com/guagua159/MemStress/wiki/LargePages-en) — what they are, how to enable them, what they buy you
+
+## Contributing
+
+This is currently maintained by one person, and other people are welcome to join:
+
+- **Report a problem**: open an [Issue](https://github.com/guagua159/MemStress/issues) and attach the `report.md` and `errors.csv` from the matching session folder under `logs\` — that saves a lot of back and forth.
+- **Suggest an improvement**: anything that feels awkward is fair game. Interface behaviour, report format, new test patterns.
+- **Change the code**: MIT licensed — [fork it](https://github.com/guagua159/MemStress/fork) and open a PR. `MAINTENANCE.md` describes the code layout and the things to watch out for.
+- **Translate**: the UI is already English and Chinese; interface text in other languages is welcome too.
+
+Development notes (how changes are made, what has bitten us before, the verification checklist) live in `MAINTENANCE.md` and `CHANGELOG.md`, which record the reason and the verification for every change.
 
 ## License and disclaimer
 

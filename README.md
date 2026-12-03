@@ -6,6 +6,22 @@ Windows 上的内存压力测试工具：图形界面、结构化报错日志、
 
 [![release](https://img.shields.io/github/v/release/guagua159/MemStress)](https://github.com/guagua159/MemStress/releases/latest)
 
+## 目标
+
+**判断一套内存参数在当前这台机器上是否稳定**——无论是 JEDEC 默认频率，
+还是开了 XMP / EXPO、调整过 DDR4 / DDR5 时序之后的超频配置。
+
+时序余量不足往往不会立刻报错，而是在持续负载下才现形，或者干脆以
+「跑测试没事、进游戏就崩」的形式出现。这个工具做的事就是：持续读写一段内存、
+逐字节校验、把出错的位置与内容记录下来，让你据此判断下一步该动哪个参数。
+
+它是 **MemTest86 / TM5 之外的另一个选择**：跑在 Windows 里，不重启进 UEFI
+测试环境，可以和日常工作同时进行，报告是可直接贴到论坛的结构化文本。
+
+如果你在找 MemTest86 或 TM5 的替代品，这个工具提供的是另一个方向：
+不是更深的内存测试，而是**换个地方跑**——在 Windows 里、用图形界面、
+产出结构化报告。
+
 ## 特点
 
 - **8 种故障模型**逐字节校验，每条错误记录块号、偏移、绝对地址、期望值与实际值。
@@ -14,6 +30,13 @@ Windows 上的内存压力测试工具：图形界面、结构化报错日志、
 - **WHEA 监控**把硬件层已纠正的错误也纳入判定。
 - 可与 **y-cruncher 交叉验证**，补足纯内存校验覆盖不到的部分。
 - 界面中英双语，报告可直接贴到论坛或工单。
+
+## 适合什么场景
+
+- 刚调完 XMP / EXPO 或内存时序，想确认这套参数稳不稳；
+- 想在 Windows 里跑内存测试，不想重启进 UEFI 环境；
+- 需要一份带错误地址与错误内容的报告，用来在论坛或工单里说明问题；
+- 想交叉验证：纯内存校验之外，再跑一遍 y-cruncher 看看。
 
 ## 安装
 
@@ -97,6 +120,20 @@ dotnet build src/MemStress/MemStress.csproj
 - [常见疑问](https://github.com/guagua159/MemStress/wiki/常见疑问) — 内存占用显示、CPU 占用、报告三态、日志清理
 - [命令行](https://github.com/guagua159/MemStress/wiki/命令行) — 全部自检项与参数、CI 集成
 - [大页](https://github.com/guagua159/MemStress/wiki/大页) — 大页是什么、怎么开、开了有什么用
+
+## 参与维护
+
+这个工具目前由一个人维护，欢迎一起参与：
+
+- **报问题**：开 [Issue](https://github.com/guagua159/MemStress/issues)，
+  附上 `logs\` 里对应会话目录的 `report.md` 与 `errors.csv`，能省很多来回。
+- **提改进**：任何觉得别扭的地方都欢迎说。界面交互、报告格式、新增测试模式都算。
+- **直接改**：仓库是 MIT 许可，[Fork](https://github.com/guagua159/MemStress/fork) 之后
+  提 PR 即可。代码结构与改动注意事项见 `MAINTENANCE.md`（在 Wiki 与仓库说明里有指引）。
+- **翻译**：界面已支持中英双语，其它语言的界面文案也欢迎补充。
+
+开发相关的内容（改动流程、踩过的坑、验证清单）集中在 `MAINTENANCE.md` 与
+`CHANGELOG.md`，两者记录了每一处改动的原因与验证方式。
 
 ## 许可与免责
 
