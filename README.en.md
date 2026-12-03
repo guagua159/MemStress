@@ -91,6 +91,7 @@ The "Report" tab shows it in the app.
 
 [中文](https://github.com/guagua159/MemStress/wiki/Home) | [English](https://github.com/guagua159/MemStress/wiki/Home-en)
 
+- [Usage guide](https://github.com/guagua159/MemStress/wiki/Usage-en) — the full guide: prerequisites, step-by-step operation, how to use each feature
 - [Tuning timings](https://github.com/guagua159/MemStress/wiki/Tuning-en) — the four-step workflow and how to read the errors
 - [Test patterns](https://github.com/guagua159/MemStress/wiki/Patterns-en) — what each of the 8 fault models stresses
 - [FAQ](https://github.com/guagua159/MemStress/wiki/FAQ-en) — memory usage display, CPU utilisation, report states, log cleanup

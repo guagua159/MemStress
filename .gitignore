@@ -28,6 +28,10 @@ tools/
 # 说明书由本地脚本生成，不入库
 docs/*.docx
 
+# 使用说明：内容已并入 GitHub Wiki（wiki/使用说明），
+# 本地这份只是打包发行版时的附件源，不随仓库分发。
+/使用说明.txt
+
 # 内部工作文档与个人开发工具，只留在本机，不随公开仓库分发
 AGENTS.md
 src/MemStress/AGENTS.md
