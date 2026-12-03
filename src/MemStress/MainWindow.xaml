@@ -190,10 +190,11 @@
                              InputMethod.IsInputMethodEnabled="False" />
 
                   <!-- 静置时长：Retention 模式（保留时间测试）的静置秒数。
-                       该模式现在是上面「测试模式」勾选区里的普通一项，不再单独勾选。
-                       勾了它这个输入框才有意义，但始终显示——
-                       折叠又展开会让用户找不到设置在哪。 -->
-                  <StackPanel x:Name="RetentionPanel" Margin="0,8,0,0">
+                       只在**会跑保留时间测试**时显示（可见性由勾选组合决定，
+                       不是由档位决定——「彻底」档也含 Retention，那个档位下要能调）。
+                       放在这里而不是模式勾选区里：那个区在非自定义档是折叠的，
+                       「彻底」档就调不到了。 -->
+                  <StackPanel x:Name="RetentionPanel" Visibility="Collapsed" Margin="0,8,0,0">
                     <TextBlock Text="{DynamicResource Label.RetentionSeconds}" Style="{StaticResource MetricLabel}"
                                TextWrapping="Wrap" />
                     <TextBox x:Name="RetentionBox" Text="300" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"

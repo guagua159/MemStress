@@ -99,6 +99,8 @@ public partial class MainWindow
                 break;
         }
         SyncPatternChecks();
+        // 勾选组合变了，可能含/不含 Retention → 静置时长可见性随之改变。
+        UpdateRetentionVisibility();
     }
 
     /// <summary>把勾选状态写回界面上的勾选框（不触发事件）。</summary>
@@ -172,6 +174,9 @@ public partial class MainWindow
         // 它会把用户的改动覆盖回旧状态。
         _pendingSync = false;
 
+        // 勾了/取消了「保留时间」→ 静置时长的可见性随之改变。
+        UpdateRetentionVisibility();
+
         // 手动改过就不再是任何预设档位——把档位切到「自定义」，
         // 让界面如实反映「现在是自定义组合」。
         if (ProfileBox.SelectedIndex != (int)StressProfile.Custom)
@@ -222,6 +227,23 @@ public partial class MainWindow
         bool custom = profile == StressProfile.Custom;
         PatternPanel.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
         PatternSummary.Visibility = custom ? Visibility.Collapsed : Visibility.Visible;
+        UpdateRetentionVisibility();
+    }
+
+    /// <summary>
+    /// 静置时长只在**会跑保留时间测试**时显示。
+    ///
+    /// 判定依据是「勾选组合里有没有 Retention」，不是「档位是不是自定义」——
+    /// 「彻底」档也含 Retention，那个档位下静置时长同样要能调。
+    ///
+    /// 它放在模式勾选区**里面**（而不是独立一栏）：它是那个模式的参数，
+    /// 单独摆在下面会让人不知道它归谁管。
+    /// </summary>
+    private void UpdateRetentionVisibility()
+    {
+        if (RetentionPanel == null) return;
+        bool uses = _checkedPatterns.Contains("Retention");
+        RetentionPanel.Visibility = uses ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>当前勾选的模式名列表（给 TestOptions 用）。</summary>
@@ -255,6 +277,7 @@ public partial class MainWindow
             return;
         }
         SyncPatternChecks();
+        UpdateRetentionVisibility();
 
         // 恢复的组合若正好等于某个预设档位，就显示那个档位而不是一律「自定义」——
         // 用户上次用的是「快速筛查」，重启后不该看到「自定义」这种让人以为
