@@ -18,18 +18,7 @@ Two concrete things led to building it:
   reboot into the test environment, drive a text interface, and then find a way to turn
   the results into text you can paste into a forum post.
 
-So the goal here is to **redo memory stress testing in a more modern way** — a graphical
-interface, running inside Windows, with results that are structured data from the start.
-It does not aim to test more deeply than MemTest86 does; the point is that **the tool
-itself is alive, maintainable, and convenient to use**.
-
-If you are looking for a **TM5 or MemTestPro alternative**, what this project offers is
-a memory stress tester that is still being maintained and works the way you would expect
-a tool to work today.
-
-Tools like MemTest86 test more deeply, but you have to reboot into UEFI to use them.
-This project takes the other direction — comparable depth, but a tool that is alive and
-convenient to use.
+So what this project aims to do is: take memory stress testing and redo it in a more modern way, as an optional alternative to TM5 or MemTestPro.
 
 ## What it does
 
