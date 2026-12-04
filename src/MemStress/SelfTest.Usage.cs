@@ -32,7 +32,6 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --seconds N           按时间跑的秒数（默认 8）
   --percent P           内存占用比例 0.01–0.95（默认 0.85）
   --chunk N             块大小 MiB（默认 256）
-  --passes N            轮数，>0 时忽略 --seconds
   --profile NAME        quick | thorough | custom
   --pattern NAME        只跑一个模式（MovingInversion / AddressAsData / RandomFill /
                         BlockCopy / WalkingOnes / Checkerboard / ModuloX / Retention）
@@ -46,7 +45,7 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --report PATH         报告输出路径（默认会话目录 report.md）
 
 说明：
-  · 时长在界面上以小时输入（可填小数），命令行一律用秒。
+  · 时长在界面上以整数分钟输入，命令行一律用秒。
   · 报告只写 report.md，不生成 html、不自动打开浏览器。
   · 交叉验证（y-cruncher）需在界面勾选，或在该页手动运行；命令行不触发它。
 """);

@@ -18,9 +18,6 @@ public sealed unsafe partial class StressEngine : IDisposable
     private long _errors;
     /// <summary>还在跑的 worker 数。最后一个退出的负责收尾，让「自然跑完」与「手动停止」走同一套结束逻辑。</summary>
     private int _workersAlive;
-    /// <summary>每个 worker 各自已跑完的轮数。全局轮次取最小值——只有所有 worker 都跑完第 N 轮，
-    /// 才算「完成 N 轮」（worker 是按块分片的，快的那个先到不代表整轮跑完）。</summary>
-    private int[] _workerDone = Array.Empty<int>();
     private DateTime _startedAt;
     private readonly System.Diagnostics.Stopwatch _clock = new();
     private TimeSpan _finalElapsed;
@@ -85,7 +82,6 @@ public sealed unsafe partial class StressEngine : IDisposable
         _running = true;
         _threads = new Thread[threads];
         Interlocked.Exchange(ref _workersAlive, threads);
-        _workerDone = new int[threads];
         for (int i = 0; i < threads; i++)
         {
             int idx = i;
@@ -129,11 +125,8 @@ public sealed unsafe partial class StressEngine : IDisposable
                         Beat(workerIndex, pass, pat, block.Index, ct);
                     }
                 }
-                // 轮数按「每个 worker 自己跑了几轮」判断。早先用的是全局累加计数，
-                // 16 个 worker 各跑 1 轮就把它推到 16，于是「轮数=1」实际只跑了 1/16 轮。
-                _workerDone[workerIndex] = pass;
-                if (_opt.Passes > 0 && pass >= _opt.Passes) return;
-                if (_opt.Passes <= 0 && (DateTime.Now - _startedAt).TotalSeconds >= _opt.DurationSeconds) return;
+                // 压测总是按时长停止；内部 pass 计数保留（故障注入定位、心跳、进度都要用）。
+                if ((DateTime.Now - _startedAt).TotalSeconds >= _opt.DurationSeconds) return;
             }
         }
         catch (OperationCanceledException) { }

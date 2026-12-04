@@ -76,11 +76,15 @@ The build output lands in the repository root.
 
 ## Usage
 
-1. Pick a profile (default "Quick"), adjust the memory percentage (default 85% of available memory)
+1. Pick a profile (default "Quick"), set the duration (whole minutes)
 2. Click "Start Test"
 
-The UI shows elapsed time, throughput, total I/O, passes and error count as it runs.
-"Passes" and "Duration" are mutually exclusive — filling one greys out the other.
+Memory usage is fixed at **75% of physical RAM**, computed automatically — there is no
+slider. This ratio was measured not to trigger system paging while keeping good coverage.
+The UI no longer shows a pass counter: tests run by duration and finish naturally when
+the set time elapses.
+
+The UI shows elapsed time, throughput, total I/O and error count as it runs.
 
 **Run as administrator** if you can: that enables large pages (2 MB), which improves coverage.
 

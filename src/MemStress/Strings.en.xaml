@@ -41,18 +41,14 @@
   
   
 
-  <s:String x:Key="Label.MemPercent">Memory: {0}% of available</s:String>
   <s:String x:Key="Label.Threads">Threads</s:String>
   <s:String x:Key="Tip.Threads">0 = one per physical core (SMT is not used)</s:String>
   <s:String x:Key="Label.Chunk">Chunk size (MiB)</s:String>
+  <s:String x:Key="Label.ChunkShort">Chunk size (MiB)</s:String>
   <s:String x:Key="Chunk.Computing">Detecting hardware…</s:String>
 
-  <s:String x:Key="Label.Passes">Passes</s:String>
-  <s:String x:Key="Tip.Passes">Press Enter to apply. Set 0 to run by duration instead.</s:String>
-  <s:String x:Key="Label.Duration">Duration (h)</s:String>
-  <s:String x:Key="Tip.Duration">Press Enter to apply. Set 0 to run by passes instead.</s:String>
-  <s:String x:Key="Hint.ByPasses">Running by passes. Enter a 0 to switch to duration.</s:String>
-  <s:String x:Key="Hint.ByDuration">Running by duration. Enter a 0 to switch to passes.</s:String>
+  <s:String x:Key="Label.Duration">Duration (min)</s:String>
+  <s:String x:Key="Tip.Duration">Press Enter to apply. Enter a positive whole number of minutes.</s:String>
 
   <s:String x:Key="Label.StopOnErrors">Stop after N errors (0 = off)</s:String>
 
@@ -71,7 +67,6 @@
   <s:String x:Key="Metric.Elapsed">Elapsed</s:String>
   <s:String x:Key="Metric.Throughput">Throughput</s:String>
   <s:String x:Key="Metric.Bytes">Total I/O</s:String>
-  <s:String x:Key="Metric.Passes">Passes</s:String>
   <s:String x:Key="Metric.Errors">Errors</s:String>
   <s:String x:Key="Progress.Waiting">Waiting to start</s:String>
 
@@ -154,7 +149,6 @@
   <s:String x:Key="Status.CrossCheckRunning">Cross-check running: {0}</s:String>
   <s:String x:Key="Status.YcFound">Found</s:String>
   <s:String x:Key="Status.YcNotFound">Not found</s:String>
-  <s:String x:Key="Status.DurationInvalid">Duration "{0}" is invalid; switched to passes</s:String>
   <s:String x:Key="Dialog.Ok">OK</s:String>
   <s:String x:Key="Dialog.OpenFailed">Open failed</s:String>
  <s:String x:Key="Dialog.QuitTitle">Test in progress</s:String>
@@ -177,17 +171,13 @@
   <s:String x:Key="Chunk.L3Multi">L3 {0} MB x{1}</s:String>
   <s:String x:Key="Chunk.ParallelOk">good parallelism</s:String>
   <s:String x:Key="Chunk.ParallelShort">some workers idle</s:String>
-  <s:String x:Key="Chunk.Explain">{0} MiB · {4} blocks · {5}</s:String>
+  <s:String x:Key="Chunk.Explain">{0} MiB · {5}</s:String>
   <s:String x:Key="Chunk.ExplainFull">{0} MiB
 Memory {1} · {2} cores · {3}
 {4} blocks, {5}</s:String>
 
   <!-- 前导空格必须写成 &#32;：XAML 解析会裁掉 <s:String> 内容两端的空白字面量，
        写成 " (manual value)" 会丢掉那个空格，拼出来变成 "…parallelism)(manual value)"。 -->
-  <s:String x:Key="Chunk.Manual">· manual</s:String>
-  <s:String x:Key="Chunk.Reused">· reused</s:String>
-  <s:String x:Key="Chunk.Recomputed">· recalculated</s:String>
-
   <!-- Elevation state and dialogs -->
   <s:String x:Key="Status.Elevated">Administrator (large pages available)</s:String>
   <s:String x:Key="Status.NotElevated">Not elevated (large pages unavailable)</s:String>
@@ -219,7 +209,6 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Rpt.Errors">- 错误数：{0}</s:String>
   <s:String x:Key="Rpt.WheaCount">- WHEA 事件：{0}</s:String>
   <s:String x:Key="Rpt.LogDir">- 日志目录：`{0}`</s:String>
-  <s:String x:Key="Rpt.RoundsDone">{0} full passes completed</s:String>
   <s:String x:Key="Rpt.RoundsPercent">{0}% of one pass (less than a full pass)</s:String>
   <s:String x:Key="Rpt.NoIO">no I/O performed</s:String>
 
@@ -276,8 +265,7 @@ Memory {1} · {2} cores · {3}
 
   <!-- Parameter description (TestOptions.DescribeLocalized, report only) -->
   <s:String x:Key="Opt.SizePercent">{0} of available RAM</s:String>
-  <s:String x:Key="Opt.Passes">{0} passes</s:String>
-  <s:String x:Key="Opt.Hours">{0} h</s:String>
+  <s:String x:Key="Opt.Minutes">{0} min</s:String>
   <s:String x:Key="Opt.LargePageOn">on</s:String>
   <s:String x:Key="Opt.LargePageOff">off</s:String>
   <s:String x:Key="Opt.StopOnErrors"> | stop after {0} errors</s:String>

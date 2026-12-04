@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -152,13 +151,9 @@ public sealed partial class ExternalTool
 
     private static JsonObject LoadPrefs()
     {
-        try
-        {
-            if (File.Exists(PrefsPath))
-                return JsonNode.Parse(File.ReadAllText(PrefsPath)) as JsonObject ?? new JsonObject();
-        }
-        catch { /* 配置文件坏了就当没有，不影响启动 */ }
-        return new JsonObject();
+        // 与三个偏好类共用 I/O 原语；这里「文件不存在/损坏」要的是空对象而不是 null，
+        // 因为调用方在返回值上直接索引，null 会炸。
+        return PreferenceFile.ReadObject(PrefsPath) ?? new JsonObject();
     }
 
     /// <summary>记住用户手动选的路径。</summary>
@@ -168,7 +163,7 @@ public sealed partial class ExternalTool
         {
             var prefs = LoadPrefs();
             prefs[toolId] = exePath;
-            File.WriteAllText(PrefsPath, prefs.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            PreferenceFile.WriteObject(PrefsPath, prefs);
         }
         catch { /* 记不住也不该让主流程失败 */ }
     }
@@ -227,4 +222,8 @@ public sealed partial class ExternalTool
             Presets = YcPreset.All
         },
     };
+
+    /// <summary>按 id 从目录取工具；没有则返回 null。</summary>
+    public static ExternalTool? Find(string id) =>
+        Catalog.FirstOrDefault(t => t.Id == id);
 }

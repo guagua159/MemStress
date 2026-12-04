@@ -12,7 +12,7 @@ namespace MemStress;
 /// <item>MainWindow.CrossCheck.cs —— 压测收尾后的可选 y-cruncher 交叉验证</item>
 /// <item>MainWindow.YcTab.cs —— y-cruncher 前端页（档位/进度/判定）</item>
 /// <item>MainWindow.ToolLinks.cs —— 打开官网/工具目录/指定路径</item>
-/// <item>MainWindow.Options.cs —— 参数收集（BuildOptions）与轮数/时长状态机（CommitDurationMode）</item>
+/// <item>MainWindow.Options.cs —— 参数收集（BuildOptions）与时长提交（CommitDuration）</item>
 /// <item>MainWindow.Preference.cs —— 参数区设置的跨进程持久化（RestoreUi / SaveUi / TimingPreference）</item>
 /// <item>MainWindow.Input.cs —— 参数区输入框的回车确认与越界纠正（NumericBox_KeyDown 等）</item>
 /// <item>MainWindow.Language.cs —— 语言切换与「上次异常结束」横幅</item>
@@ -30,6 +30,9 @@ public partial class MainWindow : Window
     private WheaMonitor? _whea;
     private LogWriter? _log;
     private JsonObject? _systemInfo;
+    /// <summary>后台 WMI 采集完成后要补写的会话头（Start 早于采集完成时先写快版）。</summary>
+    private LogWriter? _headerPendingLog;
+    private string _headerPendingOptions = "";
     private DateTime _startedAt;
     private TimeSpan _lastElapsed;
     private long _lastAllocatedBytes;
@@ -96,6 +99,11 @@ public partial class MainWindow : Window
         InitPatternList();
         // 恢复档位、内存占比、线程数、错误上限与四个开关。
         RestoreUi();
+        // 块大小立即填好：它只依赖偏好文件 + Native 快探针（可用内存/核数/L3/大页/注册表 CPU 型号），
+        // 与下面那 4 次慢 WMI 查询无关。此前放在 SystemInfo.Collect 的回调里，
+        // 导致块大小框要等约 2 秒机器信息采集完才显示数字——像「卡顿一下才加载」。
+        // 放在 RestoreUi 之后是因为要用恢复好的界面状态；内存目标现按物理总量 75% 自动算。
+        ApplyChunkRecommendation();
         // 语言下拉框指向当前语言。语言包在 App.OnStartup 里已装好，
         // 这里只是把控件状态与之一致——不能反过来（由控件触发切换）。
         SyncLanguageBox();
@@ -110,13 +118,23 @@ public partial class MainWindow : Window
             Dispatcher.Invoke(() =>
             {
                 _systemInfo = info;
+                // 若 Start 早于本次采集完成、当时用快版（skipSlow）写了会话头，
+                // 现在把完整机器信息补写进去——session.json 最终内容与同步采集完全相同。
+                if (_headerPendingLog != null)
+                {
+                    var fullHeader = info.DeepClone().AsObject();
+                    fullHeader["options"] = _headerPendingOptions;
+                    fullHeader["mode"] = "gui";
+                    _headerPendingLog.WriteSessionHeader(fullHeader);
+                    _headerPendingLog = null;
+                }
                 MachineText.Text =
                     UiLanguage.L("Label.MachineDetail", info["cpu"], info["physicalCores"], info["cpuThreads"]) + "\n" +
                     UiLanguage.L("Label.MainboardDetail", info["mainboard"], info["bios"]) + "\n" +
                     UiLanguage.L("Label.MemoryDetail", info["totalPhysicalMiB"], info["availablePhysicalMiB"]) + "\n" +
                     UiLanguage.L("Label.PageDetail", info["largePageMinimumKB"], info["numaNodes"]);
                 AppendLog($"[信息] {info["cpu"]} / {info["mainboard"]} / 可用 {info["availablePhysicalMiB"]} MiB");
-                ApplyChunkRecommendation();
+                // 块大小已在上面同步填好，这里不再重复调用（此前它要等这一刻才显示）。
             });
         });
     }
@@ -130,8 +148,9 @@ public partial class MainWindow : Window
     ///   硬件不变结果必然相同，重算是无用功）；
     /// - 其余情况（首次启动 / 换过硬件）→ 重算并存盘。
     ///
-    /// 放在机器信息采集完成之后（同一个 Dispatcher.Invoke 内）：界面上「块大小」
-    /// 与「运行信息」应当同时就绪，否则会出现提示写着推荐值而 CPU/内存还在读取中。
+    /// 启动时在 <c>RestoreUi</c> 之后同步调用（见 MainWindow_Loaded）：它只依赖偏好文件
+    /// 与 Native 快探针，不必等 4 次慢 WMI 查询，所以块大小框能立即显示。
+    /// 「运行信息」区（CPU/主板/内存条）仍由后台采集完后单独填，两者不再捆绑。
     /// </summary>
     private void ApplyChunkRecommendation()
     {
@@ -139,21 +158,21 @@ public partial class MainWindow : Window
         {
             // 按界面当前的内存占用比例估算目标，而不是用全部可用内存——
             // 用户把滑块拉到 20% 时，推荐值应当基于那 20%，否则块数会对不上。
-            long target = (long)(Native.AvailablePhysicalBytes() * (MemPercentSlider.Value / 100.0));
+            long target = AutoMemoryTargetBytes();
             int cores = Native.PhysicalCoreCount();
             string fp = ChunkPreference.CurrentFingerprint();
 
             var pref = ChunkPreference.Load();
 
-            // 完整理由挂在 ToolTip 上：短版只留「推荐值 / 块数 / 并行是否充足」，
-            // 硬件依据（内存、核数、L3）按需悬停查看。窄栏里放不下完整版。
+            // 完整理由挂在 ToolTip 上：短版只留「推荐值 / 并行是否充足」，
+            // 块数与硬件依据（内存、核数、L3）按需悬停查看。窄栏里放不下完整版。
             try { ChunkHint.ToolTip = ChunkSizing.ExplainFull(target, cores); }
             catch { /* 探针异常时不影响主提示 */ }
 
             if (pref.IsManual && pref.ChunkMiB > 0)
             {
                 // 手填值优先于任何计算。提示仍显示硬件推荐，用户能看到「自动会给多少」。
-                ChunkHint.Text = ChunkSizing.Explain(target, cores) + " " + UiLanguage.L("Chunk.Manual");
+                ChunkHint.Text = ChunkSizing.Explain(target, cores);
                 ShowChunkSource("Chunk.SourceManual");
                 SetChunkBoxText(pref.ChunkMiB);
                 return;
@@ -165,14 +184,13 @@ public partial class MainWindow : Window
             {
                 // 指纹一致：沿用上次的值，不重算。
                 chunk = pref.ChunkMiB;
-                ChunkHint.Text = ChunkSizing.Explain(target, cores) + " " + UiLanguage.L("Chunk.Reused");
+                ChunkHint.Text = ChunkSizing.Explain(target, cores);
                 ShowChunkSource("Chunk.SourceReused");
             }
             else
             {
                 chunk = ChunkSizing.RecommendChunkMiB(target, cores);
-                ChunkHint.Text = ChunkSizing.Explain(target, cores)
-                    + (pref.Fingerprint.Length > 0 ? " " + UiLanguage.L("Chunk.Recomputed") : "");
+                ChunkHint.Text = ChunkSizing.Explain(target, cores);
                 ShowChunkSource("Chunk.SourceAuto");
                 pref.ChunkMiB = chunk;
                 pref.Fingerprint = fp;
@@ -190,6 +208,29 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// 只按当前内存占比重刷块大小提示行（短版 + 悬停完整版）。
+    ///
+    /// 与 <see cref="ApplyChunkRecommendation"/> 的差别：这里**不动块大小框、不写偏好**——
+    /// 拖动内存滑块只改变「打算分配多少内存」，进而改变推荐值与可分块数这些**说明数字**，
+    /// 不该顺手改掉用户手填的块大小（尤其手填态下框里是用户自己的数）。
+    /// 提示只显示「推荐值 / 并行是否充足」——块数与硬件依据在 ToolTip 里。
+    /// </summary>
+    private void RefreshChunkHintText()
+    {
+        try
+        {
+            long target = AutoMemoryTargetBytes();
+            int cores = Native.PhysicalCoreCount();
+
+            try { ChunkHint.ToolTip = ChunkSizing.ExplainFull(target, cores); }
+            catch { /* 探针异常时不影响主提示 */ }
+
+            ChunkHint.Text = ChunkSizing.Explain(target, cores);
+        }
+        catch { /* 探针全失败：保留当前提示，不阻断滑块 */ }
+    }
+
+    /// <summary>
     /// 标注当前块大小的来源，并在手填时显示「恢复自动」按钮。
     ///
     /// 为什么要单独标注：此前的提示行尾巴上只有一个「· 手填」，用户扫一眼会以为
@@ -201,18 +242,28 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowChunkSource(string sourceKey)
     {
-        ChunkSourceText.Text = UiLanguage.L(sourceKey);
         bool manual = sourceKey == "Chunk.SourceManual";
         ResetChunkButton.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
-        // 手填时状态文字用醒目的颜色，自动时用常规灰——不靠颜色区分也能读，
-        // 颜色只是加速识别。
-        ChunkSourceText.Foreground = manual
-            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xB2, 0x6A, 0x00))
-            : (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
-                System.Windows.Media.Color.FromRgb(0x6B, 0x76, 0x84));
+
+        // 标签与来源同一行：`块大小(MiB) · 手动填写` / `块大小(MiB) · 自动计算`。
+        // 「沿用上次」不在这里显示——下方提示行已有「· 沿用上次」，标签行重复一遍既冗长又挤。
+        // 来源用醒目色区分手填/自动，前缀保持常规灰——颜色只是加速识别，不靠它单独传达状态。
+        string sourceText = sourceKey == "Chunk.SourceReused"
+            ? UiLanguage.L("Chunk.SourceAuto")
+            : UiLanguage.L(sourceKey);
+        var label = new System.Windows.Documents.Run(UiLanguage.L("Label.ChunkShort"));
+        label.Foreground = new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(0x6B, 0x76, 0x84));
+        var source = new System.Windows.Documents.Run(" · " + sourceText);
+        source.Foreground = new System.Windows.Media.SolidColorBrush(manual
+            ? System.Windows.Media.Color.FromRgb(0xB2, 0x6A, 0x00)
+            : System.Windows.Media.Color.FromRgb(0x6B, 0x76, 0x84));
+        ChunkSourceText.Inlines.Clear();
+        ChunkSourceText.Inlines.Add(label);
+        ChunkSourceText.Inlines.Add(source);
     }
 
-    /// <summary>「恢复自动」：清掉手填偏好，立即重算并填回。</summary>
+    /// <summary>「恢复自动」：清掉手填偏好并立即重算块大小；线程数一并回到默认。</summary>
     private void ResetChunkButton_Click(object sender, RoutedEventArgs e)
     {
         var pref = ChunkPreference.Load();
@@ -220,6 +271,11 @@ public partial class MainWindow : Window
         pref.ChunkMiB = 0;
         pref.Fingerprint = "";      // 强制重算（不能沿用旧指纹的缓存值）
         pref.Save();
+
+        // 线程数一并恢复默认：0 = 按物理核数，与 XAML 初值、UiPreference.Threads 默认值一致。
+        // 写 TextBox 会触发既有的 UiTextChanged → SaveUi() 链路把 threads=0 持久化，
+        // 不必在这里另写偏好文件；也不新增语言键（按钮标签仍是「恢复自动」，语义自洽）。
+        ThreadsBox.Text = "0";
 
         // 用户在本次会话里可能改过输入框，_chunkTouched 会是 true，
         // 不重置的话 SetChunkBoxText 会拒绝写入，按钮看起来点了没反应。
@@ -279,9 +335,9 @@ public partial class MainWindow : Window
             // 与「手动填写」的状态自相矛盾。
             try
             {
-                long target = (long)(Native.AvailablePhysicalBytes() * (MemPercentSlider.Value / 100.0));
+                long target = AutoMemoryTargetBytes();
                 int cores = Native.PhysicalCoreCount();
-                ChunkHint.Text = ChunkSizing.Explain(target, cores) + " " + UiLanguage.L("Chunk.Manual");
+                ChunkHint.Text = ChunkSizing.Explain(target, cores);
                 ChunkHint.ToolTip = ChunkSizing.ExplainFull(target, cores);
             }
             catch { /* 探针异常时保留原提示 */ }
@@ -311,16 +367,27 @@ public partial class MainWindow : Window
         WheaBanner.Visibility = Visibility.Collapsed;
         ReportBanner.Visibility = Visibility.Collapsed;   // 上一轮的报告提示不能串到这一轮
         ErrorValue.Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32));
-        _stopReason = opt.Passes > 0 ? $"{opt.Passes} 轮完成" : $"{SecondsToHoursText(opt.DurationSeconds)} 小时到";
+        _stopReason = $"{SecondsToMinutesText(opt.DurationSeconds)} 分钟到";
         _completedNaturally = false;
         _startedStopOnErrors = opt.StopOnErrors;
         _softwareFailures.Clear();   // 上一轮的失败不能串到这一轮的报告里
 
-        _systemInfo ??= SystemInfo.Collect();
-        var header = _systemInfo.DeepClone().AsObject();
+        // 会话头不再同步等 4 次 WMI（本机约 1.25s，用户刚开窗口就点开始时会卡住「分配」）。
+        // 已采完就用完整信息；没采完先用 BCL/Win32 快版写头，后台采集完成后自动补写完整版，
+        // session.json 的最终内容与以前完全一致（见 MainWindow_Loaded 的后台回调）。
+        bool wmiPending = _systemInfo == null;
+        var headerSource = _systemInfo ?? SystemInfo.Collect(skipSlow: true);
+        var header = headerSource.DeepClone().AsObject();
         header["options"] = opt.Describe();
         header["mode"] = "gui";
-        _log.WriteSessionHeader(header);
+        // WMI 未就绪时只写 session.json，不写 JSONL：完整信息到达后由后台回调补写一次 header 行，
+        // 避免同一个会话在 errors.jsonl 里出现两条 header（下游按行解析会当成两条头记录）。
+        _log.WriteSessionHeader(header, writeJsonl: !wmiPending);
+        if (wmiPending)
+        {
+            _headerPendingLog = _log;
+            _headerPendingOptions = header["options"]!.ToString();
+        }
 
         _whea = new WheaMonitor();
         _whea.WheaFound += w =>
@@ -472,7 +539,6 @@ public partial class MainWindow : Window
         ElapsedValue.Text = m.Elapsed.ToString(@"hh\:mm\:ss");
         ThroughputValue.Text = $"{m.GigaBytesPerSecond:F2} GiB/s";
         BytesValue.Text = Metrics.FormatBytes(m.BytesDone);
-        PassValue.Text = m.Pass.ToString();
         UpdateProgress(m);
 
         if (!_engine.IsRunning && _running)
@@ -489,7 +555,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                _stopReason = opt.Passes > 0 ? "全部轮次完成" : "时长到";
+                _stopReason = "时长到";
                 _completedNaturally = true;
             }
             var released = StopInternal();
@@ -509,13 +575,6 @@ public partial class MainWindow : Window
     {
         Progress.Value = m.Percent;
         ProgressText.Text = UiLanguage.L("Progress.Current", m.Percent, m.BytesTotal / Metrics.BytesPerGiB, _lastElapsed);
-    }
-
-    private void MemPercentSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (MemPercentLabel != null)
-            MemPercentLabel.Text = UiLanguage.L("Label.MemPercent", $"{e.NewValue:F0}");
-        SaveUi();
     }
 
     /// <summary>

@@ -124,16 +124,22 @@ public sealed class LogWriter : IDisposable
         }
     }
 
-    public void WriteSessionHeader(JsonObject meta)
+    /// <param name="writeJsonl">是否同时向 errors.jsonl 追加 header 行。
+    /// 会话头两阶段写时，快版只写 session.json，等完整信息就绪再写一次 JSONL——
+    /// 否则同一个会话会在 JSONL 里留下两条 header，破坏按行解析的下游。</param>
+    public void WriteSessionHeader(JsonObject meta, bool writeJsonl = true)
     {
         lock (_lock)
         {
+            // 会话头两阶段写：session.json 是直接覆写文件，日志已 Dispose 也能补写完整机器信息；
+            // errors.jsonl 的 header 行依赖仍打开的句子句柄，日志已释放时跳过，不制造假失败。
             try
             {
                 var text = meta.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
                 File.WriteAllText(MetaPath, text, new UTF8Encoding(false));
             }
             catch (Exception ex) { MarkFailed(ex); }
+            if (!writeJsonl || _disposed) return;
             try
             {
                 _jsonl.WriteLine(meta.ToJsonString());

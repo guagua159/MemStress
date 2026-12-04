@@ -22,7 +22,7 @@ public partial class MainWindow
     /// </summary>
     private void InitCrossCheckUi()
     {
-        var tool = ExternalTool.Catalog.FirstOrDefault(t => t.Id == "ycruncher");
+        var tool = ExternalTool.Find("ycruncher");
         string? exe = tool?.ResolvePath();
         if (exe == null)
         {
@@ -73,7 +73,7 @@ public partial class MainWindow
             return;
         }
 
-        var tool = ExternalTool.Catalog.FirstOrDefault(t => t.Id == "ycruncher");
+        var tool = ExternalTool.Find("ycruncher");
         string? exe = tool?.ResolvePath();
         if (exe == null)
         {
@@ -87,12 +87,10 @@ public partial class MainWindow
         AppendLog($"[交叉验证] 启动 y-cruncher（{preset.Label}），预计 {preset.TotalSeconds / 60} 分钟…");
         StatusText.Text = UiLanguage.L("Status.CrossCheckRunning", $"y-cruncher {preset.Label}…");
 
-        // exe 非空即说明 tool 非空（exe 来自 tool?.ResolvePath()），这里用 ! 明确表态
-        var runner = new ExternalTool
-        {
-            Id = "ycruncher", DisplayName = "y-cruncher",
-            DownloadUrl = tool!.DownloadUrl, Role = tool.Role
-        };
+        // 直接用目录里的完整定义（含 Presets/ArtifactGlobs），不再复制出第二个实例——
+        // 此前 new 出来的 runner 只抄了四个字段，目录一改（比如加 ArtifactGlobs）它就静默过时。
+        // exe 非空即说明 tool 非空（exe 来自 tool?.ResolvePath()）；! 在这里明确表态。
+        var runner = tool!;
 
         // 立刻标记「进行中」：用户可能在交叉验证跑到一半时导出报告，
         // 那一刻若仍是默认的 NotRequested，报告会写成「未启用」——把「正在测」说成「没测」。

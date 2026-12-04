@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Linq;
 
 namespace MemStress.Core;
@@ -42,8 +40,6 @@ public sealed class UiPreference
     /// 只存档位索引就丢了具体组合。
     /// </summary>
     public string[] Patterns { get; set; } = Array.Empty<string>();
-    /// <summary>内存占用百分比（20–95）。XAML 默认 85。</summary>
-    public int MemPercent { get; set; } = 85;
     /// <summary>线程数，0 = 按物理核。XAML 默认 0。</summary>
     public int Threads { get; set; }
     /// <summary>线程数上限，与 NumericBox_KeyDown 的 clamp 同值。</summary>
@@ -68,15 +64,13 @@ public sealed class UiPreference
 
     public static UiPreference Load()
     {
+        var o = PreferenceFile.ReadObject(FilePath);
+        if (o == null) return new UiPreference();
         try
         {
-            if (!File.Exists(FilePath)) return new UiPreference();
-            var o = JsonNode.Parse(File.ReadAllText(FilePath)) as JsonObject;
-            if (o == null) return new UiPreference();
-
             var d = new UiPreference();
             // 逐项带范围校验：手改过的 JSON 或旧版本留下的越界值不该让界面进入奇怪状态。
-            d.ProfileIndex = Clamp(o["profileIndex"]?.GetValue<int>() ?? d.ProfileIndex, 0, 2);
+            d.ProfileIndex = Clamp(PreferenceFile.ReadInt(o, "profileIndex", d.ProfileIndex), 0, 2);
             // 模式列表：只保留已知模式名，手改过的 JSON 里塞了不存在的名字要丢掉。
             var pats = o["patterns"]?.AsArray();
             if (pats != null)
@@ -90,18 +84,17 @@ public sealed class UiPreference
                 }
                 d.Patterns = list.ToArray();
             }
-            d.MemPercent = Clamp(o["memPercent"]?.GetValue<int>() ?? d.MemPercent, 20, 95);
             // 线程数上限 256 与 NumericBox_KeyDown 的 clamp 一致（审计 S2）：此前只有下限，
             // 打字途中（UiTextChanged 每字符触发 SaveUi）存进去的 99999 会被原样恢复。
-            d.Threads = Clamp(o["threads"]?.GetValue<int>() ?? d.Threads, 0, MaxThreads);
-            d.StopOnErrors = Math.Max(0, o["stopOnErrors"]?.GetValue<int>() ?? d.StopOnErrors);
+            d.Threads = Clamp(PreferenceFile.ReadInt(o, "threads", d.Threads), 0, MaxThreads);
+            d.StopOnErrors = Math.Max(0, PreferenceFile.ReadInt(o, "stopOnErrors", d.StopOnErrors));
             // retentionEnabled / injectError 旧文件里可能还有，忽略即可（不在本类字段里）。
             d.RetentionSeconds = Clamp(
-                o["retentionSeconds"]?.GetValue<int>() ?? d.RetentionSeconds,
+                PreferenceFile.ReadInt(o, "retentionSeconds", d.RetentionSeconds),
                 StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds);
-            d.LargePages = o["largePages"]?.GetValue<bool>() ?? d.LargePages;
-            d.CrossCheck = o["crossCheck"]?.GetValue<bool>() ?? d.CrossCheck;
-            d.CrossCheckPreset = Math.Max(0, o["crossCheckPreset"]?.GetValue<int>() ?? d.CrossCheckPreset);
+            d.LargePages = PreferenceFile.ReadBool(o, "largePages", d.LargePages);
+            d.CrossCheck = PreferenceFile.ReadBool(o, "crossCheck", d.CrossCheck);
+            d.CrossCheckPreset = Math.Max(0, PreferenceFile.ReadInt(o, "crossCheckPreset", d.CrossCheckPreset));
             return d;
         }
         catch { return new UiPreference(); }
@@ -109,23 +102,17 @@ public sealed class UiPreference
 
     public void Save()
     {
-        try
+        PreferenceFile.WriteObject(FilePath, new JsonObject
         {
-            var o = new JsonObject
-            {
-                ["profileIndex"] = ProfileIndex,
-                ["patterns"] = new JsonArray(Patterns.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
-                ["memPercent"] = MemPercent,
-                ["threads"] = Threads,
-                ["stopOnErrors"] = StopOnErrors,
-                ["retentionSeconds"] = RetentionSeconds,
-                ["largePages"] = LargePages,
-                ["crossCheck"] = CrossCheck,
-                ["crossCheckPreset"] = CrossCheckPreset
-            };
-            File.WriteAllText(FilePath, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        }
-        catch { /* 只读安装目录：下次启动回退到默认值 */ }
+            ["profileIndex"] = ProfileIndex,
+            ["patterns"] = new JsonArray(Patterns.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
+            ["threads"] = Threads,
+            ["stopOnErrors"] = StopOnErrors,
+            ["retentionSeconds"] = RetentionSeconds,
+            ["largePages"] = LargePages,
+            ["crossCheck"] = CrossCheck,
+            ["crossCheckPreset"] = CrossCheckPreset
+        });
     }
 
     private static int Clamp(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);

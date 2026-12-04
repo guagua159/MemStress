@@ -48,7 +48,6 @@ public sealed class Metrics
     public long BytesDone { get; init; }
     public long BytesTotal { get; init; }
     public long Errors { get; init; }
-    public int Pass { get; init; }
     public double GigaBytesPerSecond => Elapsed.TotalSeconds > 0.05 ? BytesDone / Elapsed.TotalSeconds / BytesPerGiB : 0;
     /// <summary>单轮内进度：BytesDone 跨轮累加，取模避免第二轮起一直显示 100%。</summary>
     public double Percent => BytesTotal > 0 ? Math.Min(100, BytesDone % BytesTotal * 100.0 / BytesTotal) : 0;

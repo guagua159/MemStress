@@ -83,7 +83,7 @@ public partial class MainWindow
         {
             case StressProfile.Quick:
                 _checkedPatterns.Clear();
-                foreach (var p in new[] { "MovingInversion", "AddressAsData", "RandomFill" })
+                foreach (var p in TestOptions.QuickPatterns)
                     _checkedPatterns.Add(p);
                 break;
             case StressProfile.Thorough:
@@ -297,9 +297,13 @@ public partial class MainWindow
     private StressProfile MatchProfile()
     {
         var cur = CheckedPatterns();
+        // 预设组合取 TestOptions 的共享列表，不再为此临时构造一个 TestOptions——
+        // 列表本身一份，比较逻辑不变（长度 + 排序后逐项相等）。
         foreach (var profile in new[] { StressProfile.Quick, StressProfile.Thorough })
         {
-            var preset = new TestOptions { Profile = profile }.Patterns;
+            var preset = profile == StressProfile.Quick
+                ? TestOptions.QuickPatterns
+                : TestOptions.AllPatterns;
             if (preset.Length == cur.Length && preset.OrderBy(x => x).SequenceEqual(cur.OrderBy(x => x)))
                 return profile;
         }

@@ -1,6 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-
 namespace MemStress.Core;
 
 /// <summary>
@@ -47,8 +44,8 @@ public sealed class ChunkPreference
             foreach (var s in l3) if (s > 0 && s < m) m = s;
             minL3 = m == long.MaxValue ? 0 : m;
         }
-        // CPU 型号走 WMI 要 1~2 秒，但指纹只用来判断「要不要重算」，
-        // 而这个判断本身发生在启动的后台线程里（SystemInfo.Collect 之后），不阻塞界面。
+        // CPU 型号走注册表（见 SafeCpuName），不是 WMI——指纹只用来判断「要不要重算」，
+        // 启动时同步调用也只需微秒级，不必等机器信息的那 4 次慢 WMI 查询。
         string cpu = SafeCpuName();
         return $"{cpu}|{Native.PhysicalCoreCount()}|{Native.TotalPhysicalBytes()}|{minL3}|{l3.Length}|{Native.LargePageMinimum}";
     }
@@ -70,16 +67,15 @@ public sealed class ChunkPreference
     /// <summary>读取偏好。文件不存在或损坏时返回一个「从未算过」的空对象，不抛异常。</summary>
     public static ChunkPreference Load()
     {
+        var o = PreferenceFile.ReadObject(FilePath);
+        if (o == null) return new ChunkPreference();
         try
         {
-            if (!File.Exists(FilePath)) return new ChunkPreference();
-            var o = JsonNode.Parse(File.ReadAllText(FilePath)) as JsonObject;
-            if (o == null) return new ChunkPreference();
             return new ChunkPreference
             {
-                IsManual = o["isManual"]?.GetValue<bool>() ?? false,
-                ChunkMiB = o["chunkMiB"]?.GetValue<int>() ?? 0,
-                Fingerprint = o["fingerprint"]?.GetValue<string>() ?? ""
+                IsManual = PreferenceFile.ReadBool(o, "isManual", false),
+                ChunkMiB = PreferenceFile.ReadInt(o, "chunkMiB", 0),
+                Fingerprint = PreferenceFile.ReadString(o, "fingerprint", "")
             };
         }
         catch { return new ChunkPreference(); }
@@ -88,17 +84,11 @@ public sealed class ChunkPreference
     /// <summary>写回偏好。失败不抛异常——设置写不进去不该阻断启动。</summary>
     public void Save()
     {
-        try
+        PreferenceFile.WriteObject(FilePath, new JsonObject
         {
-            var o = new JsonObject
-            {
-                ["isManual"] = IsManual,
-                ["chunkMiB"] = ChunkMiB,
-                ["fingerprint"] = Fingerprint
-            };
-            File.WriteAllText(FilePath,
-                o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        }
-        catch { /* 只读安装目录：下次启动重新判断即可 */ }
+            ["isManual"] = IsManual,
+            ["chunkMiB"] = ChunkMiB,
+            ["fingerprint"] = Fingerprint
+        });
     }
 }

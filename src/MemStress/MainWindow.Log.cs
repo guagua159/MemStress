@@ -127,7 +127,6 @@ public partial class MainWindow
             // 报告里于是出现「已释放（已释放（测试结束））」这种嵌套废话。
             AllocationKind = _engine?.Arena?.Kind.ToString() ?? Fallback(_lastAllocationKind, "已释放"),
             AllocationNote = _engine?.Arena?.Note ?? Fallback(_lastAllocationNote, ""),
-            Passes = snap?.Pass ?? 0,
             Errors = _errors.Select(r => r.Error).ToList(),
             Whea = _wheaEvents.ToList(),
             WheaQueryable = _whea?.Queryable ?? false,

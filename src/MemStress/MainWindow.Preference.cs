@@ -9,55 +9,30 @@ namespace MemStress;
 /// 从 MainWindow.Options.cs 拆出（审计 M3，2026-12-02）：Options 原本 566 行，混了参数收集、
 /// 轮数/时长状态机、偏好持久化、键盘处理四件事——G2/S1/S2 三个缺陷都在同一个文件里，
 /// 说明它的职责边界已经模糊。本分片只管「把界面状态写盘 / 从盘读回」，
-/// 不碰 BuildOptions 与 CommitDurationMode 的语义。
+/// 不碰 BuildOptions 与 CommitDuration 的语义。
 /// </summary>
 public partial class MainWindow
 {
     /// <summary>
-    /// 记住用户提交的轮数/时长选择与数值。只在 CommitDurationMode 成功提交后调用，
+    /// 记住用户提交的时长。只在 CommitDuration 成功提交后调用，
     /// 编辑中途（TextChanged）不写盘——那会把半截输入也存下来。
     /// </summary>
-    private static void SaveTiming(bool byPasses, int passes, string hours)
+    private static void SaveTiming(string minutes)
     {
         var p = TimingPreference.Load();
-        p.ByPasses = byPasses;
-        if (byPasses) p.Passes = passes;
-        else p.Hours = hours;
+        p.Minutes = minutes;
         p.Save();
     }
 
     /// <summary>
-    /// 启动时把上次的选择与数值填回界面。
-    ///
-    /// 必须在 <c>_uiReady = true</c> 之后调用：写输入框会触发 TextChanged，
-    /// 而 TextChanged 的处理依赖 _uiReady 判断「是不是用户操作」。
-    ///
-    /// 恢复的值要过一遍合法化，不能盲信偏好文件：
-    /// 用户可能手改过 JSON，或者上次存的是旧版本的范围。
+    /// 启动时把上次的时长填回界面。必须在 <c>_uiReady = true</c> 之后调用。
+    /// 恢复的值要过一遍合法化，不能盲信偏好文件（手改过的 JSON 或旧版本范围）。
     /// </summary>
     private void RestoreTiming()
     {
         var p = TimingPreference.Load();
-
-        // 轮数：合法范围 1..100000（与 BuildOptions 的 Math.Max(0,...) 不冲突，
-        // 这里只保证填回去的是个能用的数字）。
-        // 范围与 CommitDurationMode 的非法判定一致（审计 S1）：此前只查 > 0，
-        // timing-pref.json 里的 "99999999" 会被原样采用，下次启动直接是 48 小时。
-        int passes = TimingPreference.IsValidPasses(p.Passes) ? p.Passes : 1;
-
-        // 时长：必须落在 [MinHours, MaxHours] 才采用，否则退回默认。
-        string hours = TimingPreference.IsValidHours(p.Hours) ? p.Hours : $"{DefaultHours:F1}";
-
-        _byPasses = p.ByPasses;
-        _syncingDuration = true;
-        try
-        {
-            PassesBox.Text = passes.ToString();
-            DurationBox.Text = hours;
-        }
-        finally { _syncingDuration = false; }
-
-        ApplyDurationMode();
+        // 时长必须是合法整数且落在 [MinMinutes, MaxMinutes]，否则退回默认。
+        DurationBox.Text = TimingPreference.IsValidMinutes(p.Minutes) ? p.Minutes : DefaultMinutes.ToString();
     }
 
     /// <summary>
@@ -77,11 +52,6 @@ public partial class MainWindow
         // 会判断该组合对应哪个档位（正好等于某个预设就显示那个，否则显示「自定义」）。
         // 这里不再单独设 ProfileBox.SelectedIndex，否则会覆盖掉它的判定。
         RestorePatternChecks(p.Patterns, p.ProfileIndex);
-
-        MemPercentSlider.Value = p.MemPercent;
-        // Slider 的 ValueChanged 会更新标签，但只在控件已建好时；这里显式再刷一次，
-        // 避免「值变了而文字还写着 85%」。
-        MemPercentLabel.Text = UiLanguage.L("Label.MemPercent", $"{p.MemPercent:F0}");
 
         ThreadsBox.Text = p.Threads.ToString();
         StopOnErrorsBox.Text = p.StopOnErrors.ToString();
@@ -124,7 +94,6 @@ public partial class MainWindow
             // 存勾选的模式列表而不只是档位：档位只是快捷设置，
             // 用户手动改过勾选后，档位会变成「自定义」，只存档位就丢了具体组合。
             Patterns = CheckedPatterns(),
-            MemPercent = (int)Math.Round(MemPercentSlider.Value),
             Threads = int.TryParse(ThreadsBox.Text.Trim(), out int t) ? Math.Max(0, t) : 0,
             StopOnErrors = int.TryParse(StopOnErrorsBox.Text.Trim(), out int s) ? Math.Max(0, s) : 0,
             RetentionSeconds = int.TryParse(RetentionBox.Text.Trim(), out int rs)

@@ -60,7 +60,18 @@ public static class SystemInfo
             return o;
         }
 
-        var cpu = Query("Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed");
+        // 一次 PowerShell 进程取回四类 CIM 数据。此前四次 Query 各启一个 powershell.exe
+        // （每次约 0.4s 进程启动 + CIM 初始化），用户刚开窗口就点「开始」时，这 1.7s
+        // 会同步卡在 StartButton_Click 的 _systemInfo ??= Collect() 上，看起来像「分配慢」。
+        // 字段映射与原来逐字相同——session.json / report.md 的 schema 不变。
+        const string ps = @"
+$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed
+$board = Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer,Product
+$bios = Get-CimInstance Win32_BIOS | Select-Object SMBIOSBIOSVersion,ReleaseDate
+$mem = @(Get-CimInstance Win32_PhysicalMemory | Select-Object BankLabel,DeviceLocator,Capacity,Speed,ConfiguredClockSpeed,Manufacturer,PartNumber)
+[pscustomobject]@{ cpu=$cpu; board=$board; bios=$bios; mem=$mem }";
+        var bundle = Query(ps);
+        var cpu = bundle?["cpu"]?.AsObject();
         if (cpu != null)
         {
             o["cpu"] = (cpu["Name"]?.ToString() ?? "").Trim();
@@ -69,14 +80,14 @@ public static class SystemInfo
             o["cpuMaxMHz"] = cpu["MaxClockSpeed"]?.GetValue<int>() ?? 0;
         }
 
-        var board = Query("Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer,Product");
+        var board = bundle?["board"]?.AsObject();
         if (board != null) o["mainboard"] = $"{board["Manufacturer"]} {board["Product"]}".Trim();
 
-        var bios = Query("Get-CimInstance Win32_BIOS | Select-Object SMBIOSBIOSVersion,ReleaseDate");
+        var bios = bundle?["bios"]?.AsObject();
         if (bios != null) o["bios"] = bios["SMBIOSBIOSVersion"]?.ToString() ?? "";
 
         var mods = new JsonArray();
-        var mem = Query("Get-CimInstance Win32_PhysicalMemory | Select-Object BankLabel,DeviceLocator,Capacity,Speed,ConfiguredClockSpeed,Manufacturer,PartNumber");
+        var mem = bundle?["mem"]?.AsArray();
         if (mem is JsonArray arr)
         {
             foreach (var item in arr)

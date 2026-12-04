@@ -69,29 +69,38 @@ done
 
 # 第 64 格：Intermittent 的另一半——「间歇」的定义是时有时无，上面只验了「有」。
 # _faultSerial 从 0 起，每次 ApplyFault ++；DoIntermittent 在 serial % 3 == 0 时跳过注入。
-# --passes 3 跑三轮：serial 1,2 注入，第 3 轮 serial=3 → 不注入 → 该轮 0 检出。
-# 用 --passes 而非 --seconds：按轮数才能精确停在第 3 轮末尾。不加 --stop-on-first-error，
-# 否则第 1 轮就停、到不了第 3 轮。判据：错误 CSV 里不存在 pass=3 的行。
+# 压测已改为纯时长模式（无 --passes），所以跑一段足够长的时间（默认 6s，实测 2% 内存
+# 下 6s 能跑满 5 个 pass），验证错误 CSV 里「有的 pass 有错、有的 pass 完全没错」——
+# 这正是间歇故障「时有时无」的证据。不加 --stop-on-first-error，否则第 1 条就停。
+# 判据：至少有一个 pass 有错误，且至少有一个 pass 错误数为 0。
 if [ -z "$PATTERN_FILTER" ] || [ "$PATTERN_FILTER" = "MovingInversion" ]; then
   total=$((total + 1))
   ts=$(date +%s)
-  out=$("$EXE" --selftest --passes 3 --percent "$PCT" --chunk 64 \
+  out=$("$EXE" --selftest --seconds "${MATRIX_INTERMITTENT_SECONDS:-6}" --percent "$PCT" --chunk 64 \
           --pattern MovingInversion --inject-error --inject-fault Intermittent --skip-sysinfo 2>&1)
   rc=$?
   cell=$(( $(date +%s) - ts ))
   n=$(echo "$out" | grep -oE "内存中 [0-9]+" | grep -oE "[0-9]+" | head -1)
   n=${n:-0}
   csvdir=$(echo "$out" | grep -oE '日志: .*' | sed 's/日志: //')
-  p3=0
+  with_err=0; without_err=0
   if [ -n "$csvdir" ] && [ -f "$csvdir/errors.csv" ]; then
-    p3=$(awk -F, 'NR>1 && $3==3' "$csvdir/errors.csv" | wc -l | tr -d ' ')
+    # 统计「出现过的 pass」里有多少有错误、有多少完全没有错误行。
+    with_err=$(awk -F, 'NR>1 {print $3}' "$csvdir/errors.csv" | sort -u | wc -l | tr -d ' ')
+    # 从第 1 轮到最大轮次，找完全缺行的 pass。
+    maxpass=$(awk -F, 'NR>1 {if ($3>m) m=$3} END {print m+0}' "$csvdir/errors.csv")
+    for ((k=1; k<=maxpass; k++)); do
+      if ! awk -F, -v k="$k" 'NR>1 && $3==k {found=1} END {exit !found}' "$csvdir/errors.csv"; then
+        without_err=$((without_err + 1))
+      fi
+    done
   fi
-  if [ "$rc" -ne 0 ] || [ "$n" -eq 0 ] || [ "$p3" -ne 0 ]; then
-    echo "FAIL Intermittent/pass3-clean exit=$rc errors=$n pass3rows=$p3（期望 errors>0 且 pass3rows=0）"
+  if [ "$rc" -ne 0 ] || [ "$n" -eq 0 ] || [ "$with_err" -eq 0 ] || [ "$without_err" -eq 0 ]; then
+    echo "FAIL Intermittent/gap exit=$rc errors=$n passesWithErr=$with_err passesWithoutErr=$without_err（期望两者都>0）"
     echo "$out" | tail -5
     fail=$((fail + 1))
   else
-    printf 'ok   %-16s %-12s %4ss  errors=%s pass3rows=%s\n' "Intermittent" "pass3-clean" "$cell" "$n" "$p3"
+    printf 'ok   %-16s %-12s %4ss  errors=%s passesWithErr=%s passesWithoutErr=%s\n' "Intermittent" "gap" "$cell" "$n" "$with_err" "$without_err"
   fi
 fi
 

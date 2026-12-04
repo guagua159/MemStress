@@ -38,10 +38,7 @@ public sealed class TestOptions
 
     public bool UseLargePages { get; set; } = true;
 
-    /// <summary>完整轮数；0 表示按时间跑。</summary>
-    public int Passes { get; set; } = 1;
-
-    /// <summary>按时间跑的秒数（Passes==0 时生效）。</summary>
+    /// <summary>按时间跑的秒数。压测总是按时长运行，跑满即自然结束。</summary>
     public int DurationSeconds { get; set; } = 600;
 
     public StressProfile Profile { get; set; } = StressProfile.Quick;
@@ -93,7 +90,9 @@ public sealed class TestOptions
         ? new[] { one }
         : Profile switch
         {
-            StressProfile.Quick => new[] { "MovingInversion", "AddressAsData", "RandomFill" },
+            // Quick 用共享列表但要拷贝一份：调用方（如 Metrics.ActivePatterns）会长期持有
+            // 返回的数组，不能把静态可变数组直接交出去——此前每次访问都分配新数组，语义保持不变。
+            StressProfile.Quick => (string[])QuickPatterns.Clone(),
             StressProfile.Custom => CustomPatterns.Length > 0
                 ? CustomPatterns
                 // 自定义一个都没勾：跑全部，而不是什么都不跑。
@@ -101,6 +100,12 @@ public sealed class TestOptions
                 : AllPatterns,
             _ => AllPatterns
         };
+
+    /// <summary>快速档的固定模式组合。界面预置与引擎解析共用这一份，避免两处列表漂移。</summary>
+    internal static readonly string[] QuickPatterns =
+    {
+        "MovingInversion", "AddressAsData", "RandomFill"
+    };
 
     /// <summary>全部 8 种模式。彻底档与自定义档的默认内容。</summary>
     public static readonly string[] AllPatterns =
@@ -118,8 +123,8 @@ public sealed class TestOptions
     public string Describe()
     {
         string size = FixedMiB > 0 ? $"{FixedMiB} MiB" : $"{MemoryPercent:P0} 可用内存";
-        // 给人看的描述用小时（与界面输入单位一致）；引擎与命令行仍用秒。
-        string dur = Passes > 0 ? $"{Passes} 轮" : $"{DurationSeconds / 3600.0:F1} 小时";
+        // 给人看的描述用分钟（与界面输入单位一致）；引擎与命令行仍用秒。
+        string dur = $"{DurationSeconds / 60} 分钟";
         // 阈值停止为 0（默认）时不追加，保证既有日志与报告文本逐字不变。
         string stop = StopOnErrors > 0 ? $" | 错误达 {StopOnErrors} 自动停" : "";
         // Retention 的静置时长只在跑该模式时有意义，其余模式下不显示，避免噪音。
@@ -139,9 +144,7 @@ public sealed class TestOptions
         string size = FixedMiB > 0
             ? $"{FixedMiB} MiB"
             : UiLanguage.L("Opt.SizePercent", $"{MemoryPercent:P0}");
-        string dur = Passes > 0
-            ? UiLanguage.L("Opt.Passes", Passes)
-            : UiLanguage.L("Opt.Hours", $"{DurationSeconds / 3600.0:F1}");
+        string dur = UiLanguage.L("Opt.Minutes", DurationSeconds / 60);
         string stop = StopOnErrors > 0 ? UiLanguage.L("Opt.StopOnErrors", StopOnErrors) : "";
         string settle = OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
             ? UiLanguage.L("Opt.Settle", RetentionSeconds) : "";

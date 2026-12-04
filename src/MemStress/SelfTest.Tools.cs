@@ -138,12 +138,16 @@ public static partial class SelfTest
                 Elapsed = TimeSpan.FromSeconds(1),
                 TotalBytes = 1, BytesDone = 1, ErrorCount = 0,
                 AllocationKind = "Test", AllocationNote = "",
-                Passes = 1, Errors = new List<MemoryError>(),
+                Errors = new List<MemoryError>(),
                 Whea = events.ToList(), WheaQueryable = whea.Queryable,
                 Completed = true, StopReason = "wheaselftest"
             };
             string md = ReportWriter.BuildMarkdown(report);
-            bool verdictOk = md.Contains("不通过") && md.Contains("WHEA");
+            // 断言必须与界面语言无关：期望值取当前语言下的 Verdict.Whea 文案，
+            // 而不是写死中文「不通过」——English 界面下报告是 "FAIL (WHEA...)"，
+            // 硬编码中文会误报 FAIL。两者相等才证明「有 WHEA 事件 → 不通过分支」生效。
+            string expectedVerdict = UiLanguage.L("Verdict.Whea");
+            bool verdictOk = report.Verdict == expectedVerdict && md.Contains(expectedVerdict);
             Console.WriteLine($"[wheaselftest] 判定（0 错误 + 2 条 WHEA）: {(verdictOk ? "不通过 ✓" : "错误 ✗")}");
             if (!verdictOk) ok = false;
 

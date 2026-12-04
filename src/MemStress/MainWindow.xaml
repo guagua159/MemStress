@@ -90,9 +90,7 @@
                     <ComboBoxItem Content="{DynamicResource Profile.Custom}" />
                   </ComboBox>
 
-                  <TextBlock x:Name="MemPercentLabel" Text="{DynamicResource Label.MemPercent}" Style="{StaticResource MetricLabel}" />
-                  <Slider x:Name="MemPercentSlider" Minimum="20" Maximum="95" Value="85" TickFrequency="5"
-                          IsSnapToTickEnabled="True" ValueChanged="MemPercentSlider_ValueChanged" Margin="0,2,0,8" />
+                  <!-- 内存占用固定为物理总量的 75%（实测不触发换页的较高值），不再暴露滑块。 -->
 
                   <!-- 静置时长：Retention 模式（保留时间测试）的静置秒数。
                        放在「内存占用」下面——两者都是跟内存直接相关的参数，
@@ -145,8 +143,11 @@
                     <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,6,0"
                                Text="{DynamicResource Label.Threads}" Style="{StaticResource MetricLabel}"
                                ToolTip="{DynamicResource Tip.Threads}" />
-                    <TextBlock Grid.Row="0" Grid.Column="1"
-                               Text="{DynamicResource Label.Chunk}" Style="{StaticResource MetricLabel}" />
+                    <!-- 块大小标签与来源标注合并成一行：`块大小(MiB) · 自动计算/手动填写`。
+                         ShowChunkSource 用 Run 分段写入并给来源着色，语言切换时重刷。
+                         单个 TextBlock 限定在 Column=1 内，长文本可换行，不会挤到右边时长列。 -->
+                    <TextBlock x:Name="ChunkSourceText" Grid.Row="0" Grid.Column="1"
+                               Style="{StaticResource MetricLabel}" TextWrapping="Wrap" />
                     <TextBox Grid.Row="1" Grid.Column="0" x:Name="ThreadsBox" Text="0" Margin="0,2,6,0"
                              TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown"
                              InputMethod.IsInputMethodEnabled="False"
@@ -156,49 +157,26 @@
                              InputMethod.IsInputMethodEnabled="False" />
                   </Grid>
 
-                  <!-- 块大小的来源标注 + 恢复入口。
-                       自动/手填必须一眼看出：只靠灰字后缀「· 手填」太轻，用户会以为那个数字
-                       是程序算的。手填时右侧出现「恢复自动」按钮，把「怎么交还给自动」
-                       从隐藏规则（填 0）变成可点的动作。 -->
+                  <!-- 「恢复自动」入口：手填时右侧出现按钮，把「怎么交还给自动」
+                       从隐藏规则（填 0）变成可点的动作。来源标注已移到块大小标签行。 -->
                   <DockPanel Margin="0,4,0,0">
                     <Button x:Name="ResetChunkButton" DockPanel.Dock="Right" Content="{DynamicResource Btn.ChunkAuto}"
-                            Click="ResetChunkButton_Click" Padding="6,1" Margin="6,0,0,0"
+                            Click="ResetChunkButton_Click" Padding="6,1" Margin="0,0,0,0"
+                            HorizontalContentAlignment="Center"
                             VerticalAlignment="Top" Visibility="Collapsed"
                             ToolTip="{DynamicResource Tip.ChunkAuto}" />
-                    <TextBlock x:Name="ChunkSourceText" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
-                               VerticalAlignment="Center" />
                   </DockPanel>
                   <TextBlock x:Name="ChunkHint" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
                              Margin="0,2,0,0" Text="{DynamicResource Chunk.Computing}" />
 
-                  <Grid Margin="0,8,0,0">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                      <RowDefinition Height="Auto" />
-                      <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,6,0"
-                               Text="{DynamicResource Label.Passes}" Style="{StaticResource MetricLabel}"
-                               ToolTip="{DynamicResource Tip.Passes}" />
-                    <TextBlock Grid.Row="0" Grid.Column="1"
-                               Text="{DynamicResource Label.Duration}" Style="{StaticResource MetricLabel}"
-                               ToolTip="{DynamicResource Tip.Duration}" />
-                    <TextBox Grid.Row="1" Grid.Column="0" x:Name="PassesBox" Text="1" Margin="0,2,6,0"
-                             KeyDown="DurationBox_KeyDown" LostFocus="DurationBox_LostFocus"
-                             ToolTip="{DynamicResource Tip.Passes}"
-                             InputMethod.IsInputMethodEnabled="False" />
-                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="DurationBox" Text="0" Margin="0,2,0,0" IsEnabled="False"
-                             KeyDown="DurationBox_KeyDown" LostFocus="DurationBox_LostFocus"
-                             ToolTip="{DynamicResource Tip.Duration}"
-                             InputMethod.IsInputMethodEnabled="False" />
-                  </Grid>
-                  <!-- 互斥说明：任一时刻只有一栏可填。编辑期间不干预，按回车或点别处才生效，
-                       避免「刚删空就被自动补回」这种抢输入的行为。 -->
-                  <TextBlock x:Name="DurationModeHint" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
-                             Margin="0,4,0,0" Text="{DynamicResource Hint.ByPasses}" />
+                  <!-- 运行时长（整数分钟）：压测总是按时长运行。编辑期不干预，回车/失焦规范化。 -->
+                  <TextBlock Text="{DynamicResource Label.Duration}" Style="{StaticResource MetricLabel}"
+                             Margin="0,8,0,0" ToolTip="{DynamicResource Tip.Duration}" />
+                  <TextBox x:Name="DurationBox" Text="30" Margin="0,2,0,0"
+                           KeyDown="DurationBox_KeyDown" LostFocus="DurationBox_LostFocus"
+                           TextChanged="DurationBox_TextChanged"
+                           ToolTip="{DynamicResource Tip.Duration}"
+                           InputMethod.IsInputMethodEnabled="False" />
 
                   <TextBlock Text="{DynamicResource Label.StopOnErrors}" Style="{StaticResource MetricLabel}"
                              TextWrapping="Wrap" Margin="0,8,0,0" />
@@ -259,30 +237,26 @@
             <Border Grid.Row="0" Style="{StaticResource Card}">
               <StackPanel>
                 <Grid>
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
-                  </Grid.ColumnDefinitions>
-                  <StackPanel Grid.Column="0">
-                    <TextBlock Text="{DynamicResource Metric.Elapsed}" Style="{StaticResource MetricLabel}" />
-                    <TextBlock x:Name="ElapsedValue" Text="00:00:00" Style="{StaticResource MetricValue}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="1">
-                    <TextBlock Text="{DynamicResource Metric.Throughput}" Style="{StaticResource MetricLabel}" />
-                    <TextBlock x:Name="ThroughputValue" Text="0.00 GiB/s" Style="{StaticResource MetricValue}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="2">
-                    <TextBlock Text="{DynamicResource Metric.Bytes}" Style="{StaticResource MetricLabel}" />
-                    <TextBlock x:Name="BytesValue" Text="0 GiB" Style="{StaticResource MetricValue}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="3">
-                    <TextBlock Text="{DynamicResource Metric.Passes}" Style="{StaticResource MetricLabel}" />
-                    <TextBlock x:Name="PassValue" Text="0" Style="{StaticResource MetricValue}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="4">
-                    <TextBlock Text="{DynamicResource Metric.Errors}" Style="{StaticResource MetricLabel}" />
-                    <TextBlock x:Name="ErrorValue" Text="0" Style="{StaticResource MetricValue}" Foreground="#2E7D32" />
-                  </StackPanel>
+                   <Grid.ColumnDefinitions>
+                     <ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                     <ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                   </Grid.ColumnDefinitions>
+                   <StackPanel Grid.Column="0">
+                     <TextBlock Text="{DynamicResource Metric.Elapsed}" Style="{StaticResource MetricLabel}" />
+                     <TextBlock x:Name="ElapsedValue" Text="00:00:00" Style="{StaticResource MetricValue}" />
+                   </StackPanel>
+                   <StackPanel Grid.Column="1">
+                     <TextBlock Text="{DynamicResource Metric.Throughput}" Style="{StaticResource MetricLabel}" />
+                     <TextBlock x:Name="ThroughputValue" Text="0.00 GiB/s" Style="{StaticResource MetricValue}" />
+                   </StackPanel>
+                   <StackPanel Grid.Column="2">
+                     <TextBlock Text="{DynamicResource Metric.Bytes}" Style="{StaticResource MetricLabel}" />
+                     <TextBlock x:Name="BytesValue" Text="0 GiB" Style="{StaticResource MetricValue}" />
+                   </StackPanel>
+                   <StackPanel Grid.Column="3">
+                     <TextBlock Text="{DynamicResource Metric.Errors}" Style="{StaticResource MetricLabel}" />
+                     <TextBlock x:Name="ErrorValue" Text="0" Style="{StaticResource MetricValue}" Foreground="#2E7D32" />
+                   </StackPanel>
                 </Grid>
                 <ProgressBar x:Name="Progress" Height="10" Margin="0,12,0,4" />
                 <TextBlock x:Name="ProgressText" Style="{StaticResource MetricLabel}" Text="{DynamicResource Progress.Waiting}" />

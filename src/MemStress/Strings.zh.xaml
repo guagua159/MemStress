@@ -38,18 +38,14 @@
   
   
 
-  <s:String x:Key="Label.MemPercent">内存占用：{0}% 可用内存</s:String>
   <s:String x:Key="Label.Threads">线程数</s:String>
   <s:String x:Key="Tip.Threads">0 = 按物理核数自动（不启用超线程）</s:String>
   <s:String x:Key="Label.Chunk">块大小 MiB</s:String>
+  <s:String x:Key="Label.ChunkShort">块大小(MiB)</s:String>
   <s:String x:Key="Chunk.Computing">按硬件计算中…</s:String>
 
-  <s:String x:Key="Label.Passes">轮数</s:String>
-  <s:String x:Key="Tip.Passes">回车确认。填 0 改为按时长运行。</s:String>
-  <s:String x:Key="Label.Duration">时长（小时）</s:String>
-  <s:String x:Key="Tip.Duration">回车确认。填 0 改为按轮数运行。</s:String>
-  <s:String x:Key="Hint.ByPasses">按轮数运行（回车确认；轮数填 0 可改为按时长）。</s:String>
-  <s:String x:Key="Hint.ByDuration">按时长运行（回车确认；时长填 0 可改为按轮数）。</s:String>
+  <s:String x:Key="Label.Duration">时长（分钟）</s:String>
+  <s:String x:Key="Tip.Duration">回车确认。填正整数分钟。</s:String>
 
   <s:String x:Key="Label.StopOnErrors">错误数达到 N 时自动停止（0=不停）</s:String>
 
@@ -68,7 +64,6 @@
   <s:String x:Key="Metric.Elapsed">已运行</s:String>
   <s:String x:Key="Metric.Throughput">吞吐</s:String>
   <s:String x:Key="Metric.Bytes">累计读写</s:String>
-  <s:String x:Key="Metric.Passes">轮次</s:String>
   <s:String x:Key="Metric.Errors">错误</s:String>
   <s:String x:Key="Progress.Waiting">等待开始</s:String>
 
@@ -151,7 +146,6 @@
   <s:String x:Key="Status.CrossCheckRunning">交叉验证中：{0}</s:String>
   <s:String x:Key="Status.YcFound">已找到</s:String>
   <s:String x:Key="Status.YcNotFound">未找到</s:String>
-  <s:String x:Key="Status.DurationInvalid">时长「{0}」无效，已改为按轮数运行</s:String>
   <s:String x:Key="Dialog.Ok">确定</s:String>
   <s:String x:Key="Dialog.OpenFailed">打开失败</s:String>
  <s:String x:Key="Dialog.QuitTitle">测试正在进行</s:String>
@@ -174,14 +168,10 @@
   <s:String x:Key="Chunk.L3Multi">L3 {0} MB×{1}</s:String>
   <s:String x:Key="Chunk.ParallelOk">并行充足</s:String>
   <s:String x:Key="Chunk.ParallelShort">部分 worker 空闲</s:String>
-  <s:String x:Key="Chunk.Explain">推荐 {0} MiB · {4} 块 · {5}</s:String>
+  <s:String x:Key="Chunk.Explain">推荐 {0} MiB · {5}</s:String>
   <s:String x:Key="Chunk.ExplainFull">推荐 {0} MiB
 内存 {1} · {2} 核 · {3}
 可分 {4} 块，{5}</s:String>
-
-  <s:String x:Key="Chunk.Manual">· 手填</s:String>
-  <s:String x:Key="Chunk.Reused">· 沿用上次</s:String>
-  <s:String x:Key="Chunk.Recomputed">· 已重算</s:String>
 
   <!-- 提权状态与对话框 -->
   <s:String x:Key="Status.Elevated">管理员（大页可用）</s:String>
@@ -214,7 +204,6 @@
   <s:String x:Key="Rpt.Errors">- 错误数：{0}</s:String>
   <s:String x:Key="Rpt.WheaCount">- WHEA 事件：{0}</s:String>
   <s:String x:Key="Rpt.LogDir">- 日志目录：`{0}`</s:String>
-  <s:String x:Key="Rpt.RoundsDone">完成 {0} 轮</s:String>
   <s:String x:Key="Rpt.RoundsPercent">完成 {0}% 的单轮（未满 1 轮）</s:String>
   <s:String x:Key="Rpt.NoIO">未产生读写</s:String>
 
@@ -271,8 +260,7 @@
 
   <!-- 参数描述（TestOptions.DescribeLocalized，仅报告用） -->
   <s:String x:Key="Opt.SizePercent">{0} 可用内存</s:String>
-  <s:String x:Key="Opt.Passes">{0} 轮</s:String>
-  <s:String x:Key="Opt.Hours">{0} 小时</s:String>
+  <s:String x:Key="Opt.Minutes">{0} 分钟</s:String>
   <s:String x:Key="Opt.LargePageOn">开</s:String>
   <s:String x:Key="Opt.LargePageOff">关</s:String>
   <s:String x:Key="Opt.StopOnErrors"> | 错误达 {0} 自动停</s:String>

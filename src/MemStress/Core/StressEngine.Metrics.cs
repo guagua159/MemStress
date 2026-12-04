@@ -28,20 +28,7 @@ public sealed unsafe partial class StressEngine
             BytesDone = done,
             BytesTotal = passTotal,
             Errors = Interlocked.Read(ref _errors),
-            // 轮次取所有 worker 的最小值：按块分片时快的 worker 会先跑完，
-            // 用 done/passTotal 估算会把「第 1 轮跑了 60%」显示成 0 轮，进度条与轮次互相矛盾。
-            Pass = CompletedPasses(),
             ActivePatterns = _opt.Patterns
         };
-    }
-
-    /// <summary>已完成轮数 = 所有 worker 都跑完的轮数（取最小值）。</summary>
-    private int CompletedPasses()
-    {
-        var arr = _workerDone;
-        if (arr.Length == 0) return 0;
-        int min = int.MaxValue;
-        for (int i = 0; i < arr.Length; i++) { int v = Volatile.Read(ref arr[i]); if (v < min) min = v; }
-        return min == int.MaxValue ? 0 : min;
     }
 }

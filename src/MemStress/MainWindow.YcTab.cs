@@ -22,7 +22,7 @@ public partial class MainWindow
         RefreshYcPresence();
     }
 
-    private ExternalTool? YcTool => ExternalTool.Catalog.FirstOrDefault(t => t.Id == "ycruncher");
+    private ExternalTool? YcTool => ExternalTool.Find("ycruncher");
 
     /// <summary>刷新「找到没找到」的状态与路径显示。</summary>
     private void RefreshYcPresence()
@@ -86,11 +86,9 @@ public partial class MainWindow
         _ycStartedAt = DateTime.Now;
         _ycCts = new CancellationTokenSource();
 
-        var runner = new ExternalTool
-        {
-            Id = "ycruncher", DisplayName = "y-cruncher",
-            DownloadUrl = tool!.DownloadUrl, Role = tool.Role
-        };
+        // 直接用目录实例（含 Presets/ArtifactGlobs），与交叉验证阶段同一来源，不再复制字段。
+        // exe 非空即说明 tool 非空（exe 来自 tool?.ResolvePath()）；! 在这里明确表态。
+        var runner = tool!;
 
         try
         {

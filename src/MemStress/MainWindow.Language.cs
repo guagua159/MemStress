@@ -52,14 +52,10 @@ public partial class MainWindow
     /// </summary>
     private void RefreshRuntimeStrings()
     {
-        MemPercentSlider_ValueChanged(MemPercentSlider, new RoutedPropertyChangedEventArgs<double>(
-            MemPercentSlider.Value, MemPercentSlider.Value));
-
-        // 时长/轮数的提示句随模式变化，:由 ApplyDurationMode 统一写。
-        ApplyDurationMode();
-
         // 块大小提示含硬件数据（核数、L3、块数），重新生成。
-        if (_systemInfo != null) ApplyChunkRecommendation();
+        // 不依赖 _systemInfo：ApplyChunkRecommendation 只读偏好文件 + Native 快探针。
+        // 若等 WMI 采集完才刷，采集前切语言会让标注留在旧语言（滑块删除后引入的回归）。
+        ApplyChunkRecommendation();
 
         // 模式说明随档位变化。
         UpdatePatternText();

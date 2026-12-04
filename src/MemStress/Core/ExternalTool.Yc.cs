@@ -39,27 +39,7 @@ public sealed partial class ExternalTool
         var before = YcRunner.SnapshotWorkers();
         if (before.Count > 0) onLine($"[y-cruncher] 启动前已有 {before.Count} 个负载进程，本次不会动它们");
 
-        var psi = new ProcessStartInfo
-        {
-            FileName = exePath,
-            WorkingDirectory = workDir,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
-        foreach (var a in args) psi.ArgumentList.Add(a);
-
-        using var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        proc.OutputDataReceived += (_, e) => { if (e.Data != null) onLine(e.Data); };
-        proc.ErrorDataReceived += (_, e) => { if (e.Data != null) onLine("[stderr] " + e.Data); };
-
-        if (!proc.Start()) throw new InvalidOperationException($"无法启动 {exePath}");
-        TrackProcess(Id, proc, isYc: true, before);
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
+        using var proc = StartRedirected(exePath, args, workDir, Id, isYc: true, beforeYc: before, onLine);
 
         var tail = new YcLogTail(logFile);
         bool userStopped = false;

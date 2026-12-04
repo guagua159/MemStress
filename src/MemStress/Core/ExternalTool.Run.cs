@@ -140,19 +140,26 @@ public sealed partial class ExternalTool
         }
     }
 
-    public async Task<RunResult> RunAsync(string exePath, IEnumerable<string> args, string sessionDir,
-        Action<string> onLine, int timeoutSeconds, CancellationToken ct)
+    /// <summary>
+    /// 共用的子进程启动原语：构造 ProcessStartInfo（UTF-8 重定向、不弹窗）、
+    /// 启动、登记到进程表、开始泵送 stdout/stderr。
+    ///
+    /// 通用路径与 y-cruncher 路径此前各抄一遍这五步；字段完全相同，只有后续
+    /// 等待/清理策略不同（通用 = 超时杀 + 落盘；yc = 日志轮询 + 快照差集清理），
+    /// 所以只合并「启动到泵送」这一段，策略留在各自分片。
+    /// </summary>
+    /// <param name="workDir">工作目录。调用方传自己原本的回退值，保证语义逐字不变。</param>
+    /// <param name="onOutLine">stdout 行处理。传 null 用默认（直接回调 onLine）；
+    /// 通用路径要额外落盘，所以传合并后的处理器。</param>
+    /// <exception cref="InvalidOperationException">进程未能启动。</exception>
+    private static Process StartRedirected(string exePath, IReadOnlyList<string> args, string workDir, string id,
+        bool isYc, HashSet<int>? beforeYc,
+        Action<string> onLine, Action<string>? onOutLine = null, DataReceivedEventHandler? onErrorLine = null)
     {
-        Directory.CreateDirectory(sessionDir);
-        string tag = Path.GetFileNameWithoutExtension(exePath);
-        string outPath = Path.Combine(sessionDir, $"{tag}.stdout.log");
-        string errPath = Path.Combine(sessionDir, $"{tag}.stderr.log");
-        var result = new RunResult { StdOutPath = outPath, StdErrPath = errPath };
-
         var psi = new ProcessStartInfo
         {
             FileName = exePath,
-            WorkingDirectory = Path.GetDirectoryName(exePath) ?? sessionDir,
+            WorkingDirectory = workDir,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -162,29 +169,46 @@ public sealed partial class ExternalTool
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
 
+        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        proc.OutputDataReceived += (_, e) => { if (e.Data != null) (onOutLine ?? onLine)(e.Data); };
+        if (onErrorLine != null) proc.ErrorDataReceived += onErrorLine;
+        else proc.ErrorDataReceived += (_, e) => { if (e.Data != null) onLine("[stderr] " + e.Data); };
+
+        if (!proc.Start()) throw new InvalidOperationException($"无法启动 {exePath}");
+        TrackProcess(id, proc, isYc: isYc, beforeYc);
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
+        return proc;
+    }
+
+    public async Task<RunResult> RunAsync(string exePath, IEnumerable<string> args, string sessionDir,
+        Action<string> onLine, int timeoutSeconds, CancellationToken ct)
+    {
+        Directory.CreateDirectory(sessionDir);
+        string tag = Path.GetFileNameWithoutExtension(exePath);
+        string outPath = Path.Combine(sessionDir, $"{tag}.stdout.log");
+        string errPath = Path.Combine(sessionDir, $"{tag}.stderr.log");
+        var result = new RunResult { StdOutPath = outPath, StdErrPath = errPath };
+
         using var outWriter = new StreamWriter(outPath, false, new UTF8Encoding(false)) { AutoFlush = true };
         using var errWriter = new StreamWriter(errPath, false, new UTF8Encoding(false)) { AutoFlush = true };
 
-        using var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
         var errLines = new List<string>();
-        proc.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data == null) return;
-            lock (outWriter) outWriter.WriteLine(e.Data);
-            onLine(e.Data);
-        };
-        proc.ErrorDataReceived += (_, e) =>
-        {
-            if (e.Data == null) return;
-            lock (errWriter) errWriter.WriteLine(e.Data);
-            lock (errLines) errLines.Add(e.Data);
-            onLine("[stderr] " + e.Data);
-        };
-
-        if (!proc.Start()) throw new InvalidOperationException($"无法启动 {exePath}");
-        TrackProcess(Id, proc, isYc: false);
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
+        string workDir = Path.GetDirectoryName(exePath) ?? sessionDir;
+        using var proc = StartRedirected(exePath, args.ToList(), workDir, Id, isYc: false, beforeYc: null,
+            onLine,
+            onOutLine: data =>
+            {
+                lock (outWriter) outWriter.WriteLine(data);
+                onLine(data);
+            },
+            onErrorLine: (_, e) =>
+            {
+                if (e.Data == null) return;
+                lock (errWriter) errWriter.WriteLine(e.Data);
+                lock (errLines) errLines.Add(e.Data);
+                onLine("[stderr] " + e.Data);
+            });
 
         await WaitOrKillAsync(proc, timeoutSeconds, ct, result, flushPendingOutput: true).ConfigureAwait(false);
 
@@ -195,7 +219,6 @@ public sealed partial class ExternalTool
         UntrackProcess(Id);
 
         // 归档工具自己写的日志（y-cruncher 的 stress 模式只认 logfile: 启动选项，标准输出重定向拿不到内容）
-        string workDir = Path.GetDirectoryName(exePath) ?? sessionDir;
         foreach (var glob in ArtifactGlobs)
         {
             try

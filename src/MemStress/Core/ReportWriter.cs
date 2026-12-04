@@ -26,7 +26,6 @@ public static class ReportWriter
         public required long ErrorCount { get; init; }
         public required string AllocationNote { get; init; }
         public required string AllocationKind { get; init; }
-        public required int Passes { get; init; }
         public required List<MemoryError> Errors { get; init; }
         public required List<WheaMonitor.WheaEvent> Whea { get; init; }
 
@@ -94,10 +93,10 @@ public static class ReportWriter
         string allocText = Metrics.FormatBytes(d.AllocationBytes);
         string roundText2 = Metrics.FormatBytes(d.TotalBytes);
         sb.AppendLine(L("Rpt.MemoryUsed", allocText));
-        // 不足一整轮时写「0 轮」会让人误以为没跑，改为按轮次的百分比表述
-        string roundText = d.Passes > 0
-            ? L("Rpt.RoundsDone", d.Passes)
-            : d.TotalBytes > 0 ? L("Rpt.RoundsPercent", $"{d.BytesDone * 100.0 / d.TotalBytes:F0}") : L("Rpt.NoIO");
+        // 压测按时长跑，覆盖率按「累计读写 / 单轮总量」的百分比表述。
+        string roundText = d.TotalBytes > 0
+            ? L("Rpt.RoundsPercent", $"{d.BytesDone * 100.0 / d.TotalBytes:F0}")
+            : L("Rpt.NoIO");
         sb.AppendLine(L("Rpt.Coverage", Metrics.FormatBytes(d.BytesDone), roundText2, roundText));
         sb.AppendLine(L("Rpt.Errors", d.ErrorCount));
         sb.AppendLine(L("Rpt.WheaCount", d.Whea.Count));

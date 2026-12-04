@@ -34,7 +34,7 @@
       AssemblyVersion，所以 session.json 与报告里的版本会自动跟随，无需改代码。
       注意：1.9 之前 session.json 的 version 恒为 1.0.0.0，不代表真实版本。
     -->
-    <Version>1.13.0</Version>
+    <Version>1.14.0</Version>
 
     <!--
       可执行文件直接落到仓库根（E:\MemStress\MemStress.exe），而不是默认的

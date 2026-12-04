@@ -27,9 +27,7 @@ public static partial class SelfTest
         var opt = new TestOptions
         {
             MemoryPercent = GetDouble(args, "--percent", 0.2),
-            // 默认 0=按时长跑，便于自检固定时长；--passes N 可改为按轮次跑，
-            // 用来验证「轮数是否真的被线程数抵消」这类缺陷（见 CHANGELOG 2026-11-25）。
-            Passes = (int)GetDouble(args, "--passes", 0),
+            // 压测总是按时长跑，固定时长便于自检；不再有 --passes。
             DurationSeconds = (int)GetDouble(args, "--seconds", 8),
             InjectError = args.Contains("--inject-error"),
             Threads = (int)GetDouble(args, "--threads", 0),
@@ -145,7 +143,6 @@ public static partial class SelfTest
             ErrorCount = errors.Count,
             AllocationKind = engine.Arena?.Kind.ToString() ?? "?",
             AllocationNote = engine.Arena?.Note ?? "",
-            Passes = snap.Pass,
             Errors = errors,
             Whea = whea.Events.ToList(),
             WheaQueryable = whea.Queryable,
