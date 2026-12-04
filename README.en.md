@@ -79,8 +79,7 @@ The build output lands in the repository root.
 1. Pick a profile (default "Quick"), set the duration (whole minutes)
 2. Click "Start Test"
 
-Memory usage is fixed at **75% of physical RAM**, computed automatically — there is no
-slider. This ratio was measured not to trigger system paging while keeping good coverage.
+Memory usage is fixed at **75% of physical RAM**,This ratio was measured not to trigger system paging while keeping good coverage.
 The UI no longer shows a pass counter: tests run by duration and finish naturally when
 the set time elapses.
 
