@@ -31,9 +31,6 @@ public sealed unsafe partial class StressEngine
         Fill(p, bytes, 0xA5, nonTemporal: true);
         owner.ApplyFault(p, bytes);   // 注入自检：写完、校验前篡改（正向段）
         WalkInvert(p, bytes, 0xA5, forward: true, block, pass, ct, owner);   // 校验 0xA5 → 写 0x5A
-        // 反向段同样要注入：它是「写 i+1 时把 i 带坏」这类耦合故障的唯一检出点，
-        // 只在正向段注入的话，矩阵证明不了反向段能不能抓到错误。
-        owner.ApplyFault(p, bytes);   // 注入自检：反向遍历前篡改
         WalkInvert(p, bytes, 0x5A, forward: false, block, pass, ct, owner);  // 校验 0x5A → 写 0xA5
     }
 

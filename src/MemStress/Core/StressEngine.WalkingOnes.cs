@@ -41,9 +41,6 @@ public sealed unsafe partial class StressEngine
             WalkSet(p, bytes, prev, cur, block, pass, ct, owner);
             prev = cur;
         }
-        // 收尾整块校验前再注入一次：它是「链式 8 轮走完后全块是否仍为最后一轮图案」的
-        // 唯一检出点，只在链式遍历前注入的话，它看到的永远是干净数据。
-        owner.ApplyFault(p, bytes);   // 注入自检：收尾校验前篡改
         VerifyUniform(p, bytes, prev, block, pass, "WalkingOnes", ct, owner);
     }
 

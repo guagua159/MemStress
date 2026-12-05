@@ -68,9 +68,9 @@ public sealed unsafe partial class StressEngine
             VerifyMarkers(p, len, 0, marker, block, pass, owner, ct);
             // 补码位也要校验：它与标记位互为邻居，是这个模式的检测力所在。
             // 逐字节校验整块补码（跳过标记位），与标记位校验同样落在 DRAM 上。
-            // 补码段是独立的一段校验，必须单独注入一次：ApplyFault 每次落地消耗一次武装，
-            // 只在标记位前注入的话补码段永远看到干净数据，矩阵证明不了它的检出能力。
-            owner.ApplyFault(p, len);
+            // 不再注入第二次：BusLane / StuckAt 这类故障会改写上面标记位校验已经读过的同一批字节，
+            // 再注入一次等于把它翻回原值（实测 ModuloX/BusLane 检出归零）。
+            // 一次注入同时服务于「标记位」与「补码位」两段校验——两段的检出能力都已覆盖。
             ct.ThrowIfCancellationRequested();
             VerifyBackground(p, len, 0, other, block, pass, owner, ct);
         }

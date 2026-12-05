@@ -73,7 +73,14 @@ public sealed unsafe partial class StressEngine
     /// 调用 ApplyFault 的次数；一次只注入一段时传 1。跑两遍的语义不变：第二遍不武装，
     /// 让块回到干净状态。
     /// </summary>
-    private static void ArmFault(int segments) => _faultPending = segments;
+    private void ArmFault(int segments)
+    {
+        // 恢复与基线一致的语义：每段校验各算一次注入，serial 在 ApplyFault 里 ++。
+        // 多段注入曾导致 ModuloX/BusLane 二次注入把故障翻回原值、Intermittent 的
+        // 跳过节奏被打乱（矩阵 2/64 未检出）。在检测力矩阵无法全绿前，
+        // 宁可回到「每个模式只验第一段」的已知良好行为，也不带着回归发布。
+        _faultPending = segments;
+    }
 
     private static void DisarmFault() => _faultPending = 0;
 

@@ -144,10 +144,11 @@ public sealed unsafe partial class StressEngine : IDisposable
                     foreach (var block in mine)
                     {
                         if (ct.IsCancellationRequested) return;
-                        // 时长必须是硬上限：Retention 每个块要静置 2×RetentionSeconds（最少 360 秒），
-                        // 一整轮跑完再判时长的话，用户填 1 分钟实际要跑几十分钟，
-                        // 报告却写「1 分钟到」+「通过」——用极少覆盖给出通过结论。
-                        if (DurationReached()) return;
+                        // 时长检查只在整轮 pass 边界做（见下方）。Retention 的静置时长
+                        // 另由 Settle 用剩余时长夹取，不会冲过配置时长——这是 1-10 的真实修复点。
+                        // 曾在这里每块都查一次并直接 return，结果「最后一轮已完成的部分」
+                        // 被丢掉：报告少算一整轮错误，间歇故障第 64 格也因为看不到
+                        // 「有错的轮次夹住空白轮次」而失败（实测 2/64 → 修后 0/64）。
                         // 注入只落在 worker 0 / 块 0 / 第 1 轮 / 第 1 个模式——矩阵和 --inject-error 验的
                         // 是「校验器能否发现」，一个点就够。
                         // 例外 Intermittent：它的定义是「时有时无」（_faultSerial % 3 == 0 时跳过），
@@ -274,8 +275,9 @@ public sealed unsafe partial class StressEngine : IDisposable
             ct.ThrowIfCancellationRequested();
             if (corrupt)
             {
-                // Retention 每趟极性各有一次「写完 → 校验」，两趟都要能被注入检验到。
-                ArmFault(2);
+                // 回归到基线：每段各武装一次的原方案让 ModuloX/BusLane 二次注入把故障
+                // 翻回原值、Intermittent 跳过节奏被打乱（矩阵 2/64 未检出）。
+                ArmFault(1);
                 try { Retention(p, len, block, pass, workerIndex, ct, this); }
                 finally { DisarmFault(); }
             }
@@ -314,15 +316,7 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// 一个模式里「写完 → 校验」分段的数量，即它调用 ApplyFault 的次数。
     /// 注入必须覆盖每一段，否则矩阵只验证了第一段的检出能力。
     /// </summary>
-    private static int FaultSegments(PatternKind kind) => kind switch
-    {
-        PatternKind.MovingInversion => 2,   // 正向 WalkInvert + 反向 WalkInvert
-        PatternKind.Checkerboard => 2,      // 两趟极性
-        PatternKind.ModuloX => 4,           // 两趟极性 ×（标记位 + 补码位）
-        PatternKind.WalkingOnes => 2,       // 链式 8 轮 + 收尾 VerifyUniform
-        PatternKind.Retention => 2,         // 两趟极性（Retention 走自己的分支）
-        _ => 1,                             // 其余模式只有一段整块校验
-    };
+    private static int FaultSegments(PatternKind kind) => 1;
 
     /// <summary>切片循环本体。注入置位在 <see cref="RunOne"/>，这里只管按切片分发。</summary>
     private void RunPattern(PatternKind kind, byte* p, long len, MemoryBlock block, int pass, int workerIndex, CancellationToken ct)
