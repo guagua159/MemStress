@@ -81,10 +81,15 @@ public sealed unsafe partial class StressEngine
 
         ulong* q = (ulong*)p;
         long count = len / 8;
+        // 每次迭代写两个 32 字节向量（共 8 个 ulong）但只前进 4 个 ulong，
+        // 所以第二次写入的守卫必须按「本次要写的全部 8 个 ulong 都在界内」判：
+        // 写成 i + 4 <= count 时，末次迭代 i = count - 4 会写出 q + count 起的 32 字节，
+        // 越过块尾（块由 VirtualAlloc 精确预留，没有尾部余量）——那是越界写，
+        // 会改写相邻测试块（被报成假内存错误）或直接访问违例崩溃。
         for (long i = 0; i < count; i += 4)
         {
             Vector256.StoreAlignedNonTemporal(Vector256.Create(pattern), q + i);
-            if (i + 4 <= count) Vector256.StoreAlignedNonTemporal(Vector256.Create(pattern), q + i + 4);
+            if (i + 8 <= count) Vector256.StoreAlignedNonTemporal(Vector256.Create(pattern), q + i + 4);
         }
         // 尾部不足 8 字节：逐字节补齐。块来自 VirtualAlloc，len 是 8 的倍数，
         // 但这里仍然处理，避免将来有人改块大小时静默漏写。
@@ -129,6 +134,14 @@ public sealed unsafe partial class StressEngine
     private void Settle(StressEngine owner, int workerIndex, int pass, int blockIndex, CancellationToken ct)
     {
         int seconds = Math.Clamp(_opt.RetentionSeconds, RetentionMinSeconds, RetentionMaxSeconds);
+        // 静置不得超出本次配置时长：时长是硬上限（见 StressEngine.DurationReached）。
+        // Retention 的静置被 Clamp 到最少 180 秒 × 2 趟极性，用户填 1 分钟时
+        // 若不夹取，这一块就要睡 360 秒——「时长到」的报告里实际跑了几十分钟。
+        // 用剩余时长夹取而不是直接跳过静置：静置是本模式的检测力所在，
+        // 跳过就等于把 Retention 退化成一次即时校验。
+        double left = _opt.DurationSeconds - owner.ElapsedSeconds;
+        if (left <= 0) return;
+        if (left < seconds) seconds = (int)Math.Max(1, left);
 
         owner.SetBeatState(Heartbeat.State.Settling);
         // 先写一次心跳，让「正在静置」这个状态落到文件里。

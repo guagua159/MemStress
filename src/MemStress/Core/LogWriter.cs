@@ -54,23 +54,37 @@ public sealed class LogWriter : IDisposable
         MetaPath = Path.Combine(SessionDir, "session.json");
         RunLogPath = Path.Combine(SessionDir, "run.log");
 
+        // 先用局部变量按序打开，catch 里对已打开的那几个先 Dispose 再置 Null。
+        // 早先直接往 readonly 字段里赋值，中途失败（run.log 被别的进程以写方式打开、
+        // errors.csv 被 Excel 独占）时，已经打开的 csv/jsonl 既没关闭也没 Dispose，
+        // 句柄泄漏到进程结束；而且它们从此不再被写入，WriteFailed 却仍被置位——
+        // 报告会写「结构化日志写入失败」，而 CSV/JSONL 其实是好的（只是没人写了）。
+        TextWriter? csv = null, jsonl = null, runLog = null;
         try
         {
             Directory.CreateDirectory(SessionDir);
-            _csv = new StreamWriter(new FileStream(CsvPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(true)) { AutoFlush = true };
-            _jsonl = new StreamWriter(new FileStream(JsonlPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
+            csv = new StreamWriter(new FileStream(CsvPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(true)) { AutoFlush = true };
+            jsonl = new StreamWriter(new FileStream(JsonlPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
             // run.log 用 FileShare.Read：用户可以在测试进行中用记事本/VS Code 打开跟读，
             // 不共享会因句柄被占导致打不开。AutoFlush 与另两个文件一致——
             // 压测会把机器压到蓝屏，缓冲区里的过程记录等于没记。
-            _runLog = new StreamWriter(new FileStream(RunLogPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
+            runLog = new StreamWriter(new FileStream(RunLogPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
             // BOM 让 Excel 正确识别 UTF-8 中文
-            _csv.Write("timestamp,thread,pass,pattern,block,offset,address,expected,actual,width_bytes\n");
-            _csv.Flush();
+            csv.Write("timestamp,thread,pass,pattern,block,offset,address,expected,actual,width_bytes\n");
+            csv.Flush();
+            _csv = csv;
+            _jsonl = jsonl;
+            _runLog = runLog;
         }
         catch (Exception ex)
         {
             // 目录被删/盘写满/被占用：不能让「点开始」直接崩（P0-3）。
             // 降级为「无日志继续跑」，WriteFailed 让界面去显示提示。
+            // 先把已经打开的句柄还掉，再全部置 Null：不能让半初始化的 FileStream 悬着。
+            foreach (var w in new[] { csv, jsonl, runLog })
+            {
+                try { w?.Dispose(); } catch { /* 句柄已失效 */ }
+            }
             _csv = StreamWriter.Null;
             _jsonl = StreamWriter.Null;
             _runLog = StreamWriter.Null;

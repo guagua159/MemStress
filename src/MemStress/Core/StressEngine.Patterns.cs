@@ -29,8 +29,11 @@ public sealed unsafe partial class StressEngine
         long bytes = len & ~7L;
         // 整块写一次就回读，用非临时写：写阶段不污染缓存，回读只能从 DRAM 取。
         Fill(p, bytes, 0xA5, nonTemporal: true);
-        owner.ApplyFault(p, bytes);   // 注入自检：写完、校验前篡改
+        owner.ApplyFault(p, bytes);   // 注入自检：写完、校验前篡改（正向段）
         WalkInvert(p, bytes, 0xA5, forward: true, block, pass, ct, owner);   // 校验 0xA5 → 写 0x5A
+        // 反向段同样要注入：它是「写 i+1 时把 i 带坏」这类耦合故障的唯一检出点，
+        // 只在正向段注入的话，矩阵证明不了反向段能不能抓到错误。
+        owner.ApplyFault(p, bytes);   // 注入自检：反向遍历前篡改
         WalkInvert(p, bytes, 0x5A, forward: false, block, pass, ct, owner);  // 校验 0x5A → 写 0xA5
     }
 
@@ -217,7 +220,7 @@ public sealed unsafe partial class StressEngine
             ulong a = polarity == 0 ? Even : Odd;
             ulong b = polarity == 0 ? Odd : Even;
             for (long i = 0; i < count; i++) q[i] = (i & 1) == 0 ? a : b;
-        owner.ApplyFault(p, len);   // 注入自检：写完、校验前篡改
+            owner.ApplyFault(p, len);   // 注入自检：写完、校验前篡改（每一趟极性各一次）
             for (long i = 0; i < count; i++)
             {
                 ulong expect = (i & 1) == 0 ? a : b;

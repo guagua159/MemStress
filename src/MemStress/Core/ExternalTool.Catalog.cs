@@ -14,7 +14,6 @@ public sealed partial class ExternalTool
     public string[] SearchDirs { get; init; } = Array.Empty<string>();
     public string DownloadUrl { get; init; } = "";
     public string Role { get; init; } = "";
-    public string[] DefaultArgs { get; init; } = Array.Empty<string>();
 
     /// <summary>
     /// 可执行文件名候选（按优先级）。同一工具在不同发行版里文件名并不一致，
@@ -215,8 +214,9 @@ public sealed partial class ExternalTool
             // stress 模式的官方语法：stress [-M:{内存}] [-D:{每项秒数}] [-TL:{总时限}] [算法]
             // 三个坑（调研记录见本机 docs/research.md §3，不随仓库分发）：stress 不认 -mt；-o 在 stress 模式无效；
             // 输出走 WriteConsoleW，直接重定向只能拿到空文件，官方途径是启动选项 logfile:"..."
-            // 实际运行时由 YcPreset 生成带时间戳的 logfile 与 -M/-D/-TL，这里只是兜底默认值。
-            DefaultArgs = YcPreset.Standard.BuildArgs("ycruncher-stress.log"),
+            // 实际运行时由 YcPreset 生成带时间戳的 logfile 与 -M/-D/-TL。
+            // 早先这里还有一份 DefaultArgs 兜底默认值，但运行路径从不读它
+            //（BuildArgs 由 YcPreset 现算），删除后不留死代码。
             // 时间戳文件名必须用通配，否则本次日志不会被归档
             ArtifactGlobs = new[] { "ycruncher-stress-*.log" },
             Presets = YcPreset.All

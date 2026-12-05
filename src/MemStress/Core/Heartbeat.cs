@@ -51,7 +51,17 @@ public static class Heartbeat
             // 单行、字段用 | 分隔。不写成 JSON：这是给人眼看的最后遗言，
             // 而且越简单的格式在文件被截断时越可能还剩下可读内容。
             string line = $"{beat.Time:O}|{beat.Pass}|{beat.Pattern}|{beat.BlockIndex}|{beat.OffsetInBlock}|{StateText(beat.State)}";
-            File.WriteAllText(PathIn(sessionDir), line);
+
+            // **原子替换，不能直接 File.WriteAllText 覆盖目标**：
+            // WriteAllText 是 FileMode.Create——先截断再写。蓝屏正好落在截断与写入之间时，
+            // heartbeat.txt 变成 0 字节，FindUnfinished 的 TryParse 失败走 beat = default，
+            // 报告里「上次异常结束」内容全空——恰好是最需要取证的那一次失效。
+            // 写成临时文件再 Move 覆盖：目标要么是旧的完整内容，要么是新的完整内容，
+            // 不存在「存在但为空」的中间态。
+            string path = PathIn(sessionDir);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, line);
+            File.Move(tmp, path, overwrite: true);
         }
         catch { /* 心跳写不进去不影响压测 */ }
     }
@@ -63,6 +73,12 @@ public static class Heartbeat
         {
             string p = PathIn(sessionDir);
             if (File.Exists(p)) File.Delete(p);
+            // Write() 走「临时文件 + Move」，正常结束时临时文件不该留着；
+            // 蓝屏/强杀可能刚好停在两者之间，留一个 .tmp 下次启动会被误读成什么？
+            // 不会——FindUnfinished 只认 heartbeat.txt（见 FileName 常量），.tmp 不会被扫到。
+            // 这里顺手清掉只是不让它堆积。
+            string tmp = p + ".tmp";
+            if (File.Exists(tmp)) File.Delete(tmp);
         }
         catch { /* 删不掉：下次启动会显示一条「上次异常结束」，属于可接受的误报 */ }
     }

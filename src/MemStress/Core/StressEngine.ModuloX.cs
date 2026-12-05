@@ -39,33 +39,58 @@ public sealed unsafe partial class StressEngine
             byte marker = polarity == 0 ? (byte)0x00 : (byte)0xFF;
             byte other = (byte)~marker;
 
-            // 底图只铺一次：所有偏移共用同一个补码底图
+            // 底图：整块铺补码（19/20 的位置）。
+            //
+            // **标记位只写一个 offset（0），不能写满 20 个**：
+            // 20 个 offset 的并集覆盖块内每一个字节，全部写成 marker 之后底图已被 100% 覆盖，
+            // 校验时全块同值——补码邻居消失，Modulo-X 退化成「Fill(marker)+VerifyUniform(marker)」，
+            // 也就是下面 VerifyMarkers 注释里说的「又做了一遍普通填充校验」。
+            // 官方 Modulo-X 的检测力来自「1/20 标记 + 19/20 补码」互为邻居，
+            // 补码必须真实参与校验。
             Fill(p, len, other, nonTemporal: true);
 
-            // 关键：**先写完所有偏移，再统一校验**。
+            // 关键：**写与校验之间隔着跨越整个地址空间的遍历**，缓存与写缓冲必然已被刷干净。
             //
-            // 第一版写成「写 offset i、校验 offset i-1」，两次之间只隔 1/20 块
+            // 早期版本写成「写 offset i、校验 offset i-1」，两次之间只隔 1/20 块
             //（128 MiB 切片下约 6.7 MB），小于本机 L3（32 MB）——数据仍在缓存里，
             // 绕开写缓冲与缓存的目的根本没达到，等于白做。
-            //
-            // 官方要求「写与读之间隔着整块遍历」。写成两段式后，第一个偏移的写与它的读之间
-            // 隔着其余 19 个偏移的写 + 它之前的校验，总量已是一整个块，缓存必然被挤出。
-            for (int offset = 0; offset < ModuloStride; offset++)
-            {
-                ct.ThrowIfCancellationRequested();
-                WriteMarkers(p, len, offset, marker, ct);
-            }
-            // 注入点必须落在**标记位**上：ModuloX 只校验第 offset、offset+20… 这些位置，
+            // 现在只写一个 offset：标记位遍历要写 len/20 字节（128 MiB 切片下约 6.7 MB，
+            // 十万量级缓存行），远超 store buffer 的几十条容量；
+            // 写与读之间隔着一次整块底图填充 + 一次标记位遍历，缓存必然被挤出。
+            ct.ThrowIfCancellationRequested();
+            WriteMarkers(p, len, 0, marker, ct);
+            // 注入点必须落在**标记位**上：ModuloX 只校验第 0、20、40… 这些位置，
             // 注入到非标记位不会被任何一轮校验覆盖到，会得到「注入了却检出 0 条」的假象，
-            // 误判成模式漏检。
-            // 注入后要立刻把该位改回 marker：否则接下来 offset=0 的写标记位会把它覆盖掉。
-            // 正确顺序是：所有标记位写完 → 注入 → 校验，中间不能再有写。
+            // 误判成模式漏检。MultiPointCount 个注入点按 stride 抖动，64 个点里必然命中标记位。
+            // 注入后不能再有写：下面直接进校验。
             owner.ApplyFault(p, len);
-            for (int offset = 0; offset < ModuloStride; offset++)
-            {
-                ct.ThrowIfCancellationRequested();
-                VerifyMarkers(p, len, offset, marker, block, pass, owner, ct);
-            }
+            ct.ThrowIfCancellationRequested();
+            VerifyMarkers(p, len, 0, marker, block, pass, owner, ct);
+            // 补码位也要校验：它与标记位互为邻居，是这个模式的检测力所在。
+            // 逐字节校验整块补码（跳过标记位），与标记位校验同样落在 DRAM 上。
+            // 补码段是独立的一段校验，必须单独注入一次：ApplyFault 每次落地消耗一次武装，
+            // 只在标记位前注入的话补码段永远看到干净数据，矩阵证明不了它的检出能力。
+            owner.ApplyFault(p, len);
+            ct.ThrowIfCancellationRequested();
+            VerifyBackground(p, len, 0, other, block, pass, owner, ct);
+        }
+    }
+
+    /// <summary>
+    /// 校验补码底图（跳过第 offset、offset+20… 这些标记位）。
+    ///
+    /// 标记位与补码位互为邻居，只校验标记位就等于把 Modulo-X 退化成一次普通整块填充校验。
+    /// </summary>
+    private static void VerifyBackground(byte* p, long len, int offset, byte value,
+        MemoryBlock block, int pass, StressEngine owner, CancellationToken ct)
+    {
+        int k = 0;
+        for (long i = 0; i < len; i++)
+        {
+            if (((i - offset) % ModuloStride) == 0) continue;   // 标记位由 VerifyMarkers 负责
+            if (p[i] != value)
+                owner.Report(Mk("ModuloX", block, p + i, pass, value, p[i]));
+            if ((++k & 0x3FFFF) == 0) ct.ThrowIfCancellationRequested();
         }
     }
 
@@ -93,8 +118,9 @@ public sealed unsafe partial class StressEngine
     }
 
     /// <summary>
-    /// 校验标记位。只读标记位，非标记位不检查——它们本就是补码，
-    /// 检查它们等于又做了一遍普通填充校验，反而稀释了 Modulo-X 的针对性。
+    /// 校验标记位（只读第 offset、offset+20… 这些位置）。补码底图由
+    /// <see cref="VerifyBackground"/> 负责——两者必须成对调用，
+    /// 只校验其中一边会让 Modulo-X 退化成一次普通整块填充校验。
     /// </summary>
     private static void VerifyMarkers(byte* p, long len, int offset, byte value,
         MemoryBlock block, int pass, StressEngine owner, CancellationToken ct)

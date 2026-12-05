@@ -41,6 +41,9 @@ public partial class MainWindow : Window
     private string _lastAllocationKind = "";
     private string _lastAllocationNote = "";
     private Metrics? _lastSnapshot;
+    /// <summary>停止时固化的引擎错误总数。报告用它而不是界面窗口的条数——
+    /// _errors 被裁剪到 5000 条，长跑后用它写报告会低报。</summary>
+    private long _lastErrorCount;
     private readonly List<WheaMonitor.WheaEvent> _wheaEvents = new();
     private bool _running;
     /// <summary>本次是否跑满预定轮次/时长。只有它为 true 时报告才敢给「通过」结论。</summary>
@@ -49,6 +52,10 @@ public partial class MainWindow : Window
     /// <summary>本轮启动时生效的错误阈值。收尾文案要用它而不是重新 BuildOptions()——
     /// 用户可能在跑测试期间改了输入框，那样写出的「达到上限 N」会与引擎实际用的 N 不一致。</summary>
     private int _startedStopOnErrors;
+    /// <summary>本轮启动时生效的完整选项。收尾（Timer_Tick）必须用它而不是重新 BuildOptions()：
+    /// 交叉验证、时长、模式组合都可能在跑测试期间被用户改动，重读会让「跑不跑第二工具」
+    /// 与启动时的意图不一致——用户没决定过要跑 4 小时 y-cruncher。</summary>
+    private TestOptions? _startedOptions;
 
     /// <summary>
     /// 软件侧失败记录（启动失败、交叉验证异常等）。只用于报告里的「异常诊断」段，
@@ -208,29 +215,6 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 只按当前内存占比重刷块大小提示行（短版 + 悬停完整版）。
-    ///
-    /// 与 <see cref="ApplyChunkRecommendation"/> 的差别：这里**不动块大小框、不写偏好**——
-    /// 拖动内存滑块只改变「打算分配多少内存」，进而改变推荐值与可分块数这些**说明数字**，
-    /// 不该顺手改掉用户手填的块大小（尤其手填态下框里是用户自己的数）。
-    /// 提示只显示「推荐值 / 并行是否充足」——块数与硬件依据在 ToolTip 里。
-    /// </summary>
-    private void RefreshChunkHintText()
-    {
-        try
-        {
-            long target = AutoMemoryTargetBytes();
-            int cores = Native.PhysicalCoreCount();
-
-            try { ChunkHint.ToolTip = ChunkSizing.ExplainFull(target, cores); }
-            catch { /* 探针异常时不影响主提示 */ }
-
-            ChunkHint.Text = ChunkSizing.Explain(target, cores);
-        }
-        catch { /* 探针全失败：保留当前提示，不阻断滑块 */ }
-    }
-
-    /// <summary>
     /// 标注当前块大小的来源，并在手填时显示「恢复自动」按钮。
     ///
     /// 为什么要单独标注：此前的提示行尾巴上只有一个「· 手填」，用户扫一眼会以为
@@ -357,12 +341,19 @@ public partial class MainWindow : Window
         // 先开日志再解析参数：BuildOptions() 里解析时长/阈值时会写 AppendLog，
         // 而 AppendLog 现在写的是 _log。若仍按原顺序（先 BuildOptions 后 new LogWriter），
         // 那些「输入无效，回退到 X」的提示会落进**上一轮**的 run.log，
-        // 本轮日志里看不到导致结果不同的真正原因。上一轮的 LogWriter 此时已经
-        // 在 StopInternal 的释放任务里 Dispose，但 _log 字段还指着它，故这里直接覆盖。
+        // 本轮日志里看不到导致结果不同的真正原因。
+        //
+        // 覆盖前必须先 Dispose 上一轮：LogWriter 持有 3 个 FileStream，
+        // 直接覆盖会每轮泄漏 3 个句柄；被泄漏的实例仍以 FileShare.Read 占着旧会话的
+        // errors.csv/errors.jsonl/run.log，AppPaths.PruneOldSessions 的 Directory.Delete
+        // 对这些目录静默失败，logs 目录于是无界增长。全工程只有 Shutdown 释放 _log，
+        // 而它只释放最后一个。
+        try { _log?.Dispose(); } catch { }
         _log = new LogWriter(AppPaths.LogsRoot, "gui");
         var opt = BuildOptions();
         _errors.Clear();
         _pendingErrors.Clear();  // 上一轮可能还有没来得及上屏的错误，不清会串到这一轮的界面
+        _lastErrorCount = 0;     // 同理：上一轮固化的错误数不能串到这一轮的报告里
         _wheaEvents.Clear();
         WheaBanner.Visibility = Visibility.Collapsed;
         ReportBanner.Visibility = Visibility.Collapsed;   // 上一轮的报告提示不能串到这一轮
@@ -370,6 +361,7 @@ public partial class MainWindow : Window
         _stopReason = $"{SecondsToMinutesText(opt.DurationSeconds)} 分钟到";
         _completedNaturally = false;
         _startedStopOnErrors = opt.StopOnErrors;
+        _startedOptions = opt;   // 收尾时用它而不是重新读界面，见 Timer_Tick 的说明
         _softwareFailures.Clear();   // 上一轮的失败不能串到这一轮的报告里
 
         // 会话头不再同步等 4 次 WMI（本机约 1.25s，用户刚开窗口就点开始时会卡住「分配」）。
@@ -389,10 +381,20 @@ public partial class MainWindow : Window
             _headerPendingOptions = header["options"]!.ToString();
         }
 
+        // 同样必须先 Dispose 上一轮：WheaMonitor 在构造函数里订阅**静态**事件
+        // SystemEvents.PowerModeChanged（只在 Dispose 退订），静态事件是 GC root，
+        // 旧实例永不回收；而且每次系统从睡眠唤醒，每个泄漏实例的 OnPowerModeChanged
+        // 都会各起一次 Poll()，各拉一个 powershell.exe。
+        try { _whea?.Dispose(); } catch { }
         _whea = new WheaMonitor();
         _whea.WheaFound += w =>
         {
-            Dispatcher.Invoke(() =>
+            // 必须 BeginInvoke，不能 Invoke：StopInternal 在 **UI 线程**上同步调 _engine.Stop()，
+            // 而 Stop() 是逐个 t.Join(5s)。若 worker 或 Poll 线程此刻正卡在同步 Dispatcher.Invoke
+            // 里等 UI 线程，UI 线程又在 Join 里等它 —— 两边互等，界面冻结到 Join 超时为止
+            //（16 线程机器上最坏 16×5 = 80 秒无响应，期间 AppendLog 也停摆）。
+            // WHEA 事件是低频事件（15 秒一拍），异步封送不影响它上屏的及时性。
+            Dispatcher.BeginInvoke(() =>
             {
                 _wheaEvents.Add(w);
                 _log?.WriteNote("whea", $"事件 {w.EventId} {w.Message}");
@@ -414,7 +416,12 @@ public partial class MainWindow : Window
             _log?.WriteError(err);
             _pendingErrors.Enqueue(err);
         };
-        _engine.StatusChanged += s => Dispatcher.Invoke(() =>
+        // StatusChanged 同样必须 BeginInvoke：worker 抛异常（StressEngine.cs 的 worker catch）
+        // 或某 (块,模式) 错误数越过 MaxReportsPerScope 时会在 worker 线程上触发它，
+        // 若用同步 Invoke，就与 StopInternal 的 UI 线程 Join 形成互等（见上面 WheaFound 的说明）。
+        // 分配阶段的进度也是它——MemoryArena 每分配一块就 Invoke 一次，同步封送会让
+        // 75% 物理内存的分配吞吐被 UI 线程节奏决定。
+        _engine.StatusChanged += s => Dispatcher.BeginInvoke(() =>
         {
             StatusText.Text = s;
             // 内存分配进度只在状态栏显示，不落 run.log：它是每 64 MiB 一条的瞬时反馈，
@@ -444,8 +451,13 @@ public partial class MainWindow : Window
 
         try
         {
-            await Task.Run(() => _engine.Start());
+            // WHEA 监控必须在**分配之前**就开始：分配 75% 物理内存（尤其大页申请）
+            // 本身就是极重的内存/IMC 压力，那段时间的 WHEA 17/47 事件是本次测试的证据。
+            // 早先写在 _engine.Start() 之后，Start() 又把窗口起点设为「现在 −2 秒」，
+            // 分配期间的 WHEA 事件因 ev.Time < _since 全部被丢弃，而报告照常写
+            // 「测试期间未捕获到 WHEA 事件」——压力最重的那一段零覆盖。
             _whea.Start();
+            await Task.Run(() => _engine.Start());
             _timer.Start();
             AllocText.Text = UiLanguage.L("Alloc.Done", _engine.TotalBytes / 1048576, _engine.Arena?.Note);
             AppendLog($"[分配] {_engine.TotalBytes / 1048576} MiB，{_engine.Arena?.Note}");
@@ -488,6 +500,10 @@ public partial class MainWindow : Window
             return;
         }
         _stopReason = "手动停止";
+        // 生成报告前先排空积压：错误只在 500ms 定时器里上屏，手动停止直接进 StopInternal，
+        // 不排空的话 _pendingErrors 里还没上屏的错误不会进报告——错误风暴中点停止，
+        // 报告可能写「错误数 0」而 CSV 里几百行。
+        DrainPendingErrors();
         StopInternal();
     }
 
@@ -505,7 +521,12 @@ public partial class MainWindow : Window
         // 引擎随后会在后台线程被释放，Snapshot() 就取不到了。这里先把最终统计固化下来，
         // 否则停止后再「导出报告」会写出 0 读写量（界面上明明跑了几百 GiB）。
         _lastSnapshot = _engine?.Snapshot();
-        StartButton.IsEnabled = true;
+        // 报告的「错误数」必须用引擎真值固化下来：_errors 是被裁剪到 5000 条的界面滚动窗口，
+        // 直接拿它写报告会在长跑后低报错误数，与 CSV/JSONL 的真实行数不一致。
+        _lastErrorCount = _engine?.Errors ?? 0;
+        // 空模式组合时不能重新启用「开始」：见 UpdatePatternText——空选择会让引擎
+        // 回退到全部 8 种模式，与界面显示的「未选择任何模式」相反。
+        StartButton.IsEnabled = CheckedPatterns().Length > 0;
         StopButton.IsEnabled = false;
         RestartElevatedButton.IsEnabled = true;
         StatusText.Text = UiLanguage.L("Status.Stopped");
@@ -543,7 +564,13 @@ public partial class MainWindow : Window
 
         if (!_engine.IsRunning && _running)
         {
-            var opt = BuildOptions();
+            // 收尾时刻不再重新 BuildOptions()：用户在跑测试期间可能改了输入框，
+            // 阈值已为此固化（_startedStopOnErrors），交叉验证与时长也必须同样处理。
+            // 重读会让「启动时明确要了交叉验证、跑的过程中取消勾选」变成不跑，
+            // 或「启动时没勾、跑的过程中才勾上」变成自动开始最长 4 小时的 y-cruncher。
+            // 另外 BuildOptions() 会顺带执行 MinutesToSeconds / StopOnErrorsFromUi 里的
+            // AppendLog，收尾那一拍还会往 run.log 追加一条与本次收尾无关的「已按 N 分钟计」。
+            var opt = _startedOptions;
             // 阈值停止先判：引擎被取消后 IsRunning 同样是 false，若直接落到下面那行，
             // 「错误数达到上限」会被记成「全部轮次完成 / 时长到」，报告里就是把中止说成跑完。
             if (_engine.StoppedByErrorLimit)
@@ -552,6 +579,13 @@ public partial class MainWindow : Window
                 _completedNaturally = false;
                 // 不在这里 AppendLog：紧接着的 StopInternal 会统一写一行
                 // 「[停止] 原因，累计 N GiB，错误 M」——那里已含原因，再写一次会重复。
+            }
+            else if (_engine.StoppedByWorkerFault)
+            {
+                // worker 抛异常中止同样不是「跑完」。它与阈值停止是两条独立的路：
+                // 只判阈值会把异常中止写成「时长到 / 通过」。
+                _stopReason = "worker 异常中止（未跑完）";
+                _completedNaturally = false;
             }
             else
             {
@@ -562,7 +596,9 @@ public partial class MainWindow : Window
 
             // 自研压测自然跑完后，若用户勾了交叉验证，接着跑第二工具。
             // 只在「自然收尾」时触发：用户手动停止说明他不想要更多测试了。
-            if (opt.CrossCheck)
+            // _startedOptions 为 null 只可能是构造函数路径走到这里（StartButton_Click 之前），
+            // 那时 _running 必为 false，这个分支进不来；仍用 ?. 保守处理。
+            if (opt?.CrossCheck == true)
                 _ = RunCrossCheckAfterReleaseAsync(opt, released, _crossCheckCts.Token);
         }
     }
@@ -591,10 +627,22 @@ public partial class MainWindow : Window
         var selected = CheckedPatterns();
         if (selected.Length == 0)
         {
+            // 界面不能只写「未选择任何模式」：TestOptions 对空 CustomPatterns 会回退到
+            // AllPatterns（8 种，含 Retention 每块 2×RetentionSeconds 静置），
+            // 用户看到的「未选择」与实际会跑的东西相反——界面说一套，日志的 [模式] 行说另一套。
+            // 空选择时直接禁用「开始」，让「未选择」真的等于不跑。
             PatternText.Text = UiLanguage.L("Pattern.NoneSelected");
             PatternSummary.Text = UiLanguage.L("Pattern.NoneSelected");
+            // StartButton 在 XAML 里声明于 PatternList 之后，InitializeComponent 期间的
+            // SelectionChanged 可能先触发；控件还没建好时不能碰它。
+            if (StartButton != null)
+            {
+                StartButton.IsEnabled = !_running;
+                StartButton.ToolTip = UiLanguage.L("Pattern.NoneSelected");
+            }
             return;
         }
+        if (StartButton != null) StartButton.ToolTip = null;
 
         // 完整说明（含每个模式压什么）——自定义档下勾选框旁边就有，
         // 下面是「测试模式说明」卡片，按勾选状态列出。

@@ -31,8 +31,10 @@ public static class ReportWriter
 
         /// <summary>交叉验证结果。默认未启用，保证旧调用方不受影响。</summary>
         public CrossCheckResult CrossCheck { get; init; } = new();
-        /// <summary>事件日志能否读取。false 时报告必须写「未监控」，不能写成「无事件」。</summary>
-        public bool WheaQueryable { get; init; } = true;
+        /// <summary>事件日志能否读取。false 时报告必须写「未监控」，不能写成「无事件」。
+        /// 默认 **false**：任何新增调用方忘了传值时得到的是「未监控」而不是「通过」，
+        /// 方向上安全（宁可少给通过，不可把没看过说成没问题）。</summary>
+        public bool WheaQueryable { get; init; } = false;
         public required bool Completed { get; init; }
         public required string StopReason { get; init; }
 
@@ -64,6 +66,14 @@ public static class ReportWriter
                 if (Whea.Count > 0) return UiLanguage.L("Verdict.Whea");
                 if (ErrorCount > 0) return UiLanguage.L("Verdict.Errors");
                 if (!Completed) return UiLanguage.L("Verdict.Incomplete");
+                // 交叉验证判不通过时，顶部不能写「通过」：自研算法零错误只说明这一半没抓到，
+                // 第二工具明说了不通过，结论必须反映它。早先 Verdict 完全不看 CrossCheck，
+                // 只有正文小节写「不通过」——顶部一行「通过」就是用户带走的结论。
+                if (CrossCheck.State == CrossCheckState.Completed && !CrossCheck.Passed)
+                    return UiLanguage.L("Verdict.CrossCheckFailed");
+                // 交叉验证仍在跑：此刻导出报告，结论待定，不能先给「通过」。
+                if (CrossCheck.State == CrossCheckState.Running)
+                    return UiLanguage.L("Verdict.CrossCheckRunning");
                 // WHEA 读不到时不能给「通过」：内存校验零错误只证明压测没抓到，
                 // 而 WHEA 那一半（硬件是否报过错）根本没看。给「通过」等于把「没看」说成「没问题」。
                 if (!WheaQueryable) return UiLanguage.L("Verdict.NoWhea");

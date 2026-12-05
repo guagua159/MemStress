@@ -33,7 +33,11 @@ public partial class MainWindow
             return;
         }
 
-        // 档位下拉：把「选之前就知道要跑多久」写进条目文字，而不是让用户点开才知道
+        // 档位下拉：把「选之前就知道要跑多久」写进条目文字，而不是让用户点开才知道。
+        // 必须先清空：BrowseTool_Click 每次选完路径都会再调一次本方法，无条件 Add 会让下拉
+        // 每点一次多 3 项（3 → 6 → 9），RestoreUi 用 Math.Min(索引, Items.Count-1) 夹索引，
+        // 档位含义随项数漂移。同类初始化 InitYcTab 一直有 Items.Clear()。
+        CrossCheckPresetBox.Items.Clear();
         foreach (var p in YcPreset.All)
             CrossCheckPresetBox.Items.Add(UiLanguage.L("YcPreset.ItemText", p.Label, p.TotalSeconds / 60));
         CrossCheckPresetBox.SelectedIndex = 0;   // 默认最快的档，避免误选 4 小时

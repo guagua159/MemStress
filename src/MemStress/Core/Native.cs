@@ -243,23 +243,40 @@ internal static class Native
     /// 「可以睡眠」的条件。一旦进入睡眠，计时基准在唤醒后与真实经过时间不符，
     /// 静置时长就失真了——测出来的「静置 300 秒」可能实际跨了几小时。
     ///
-    /// 只影响**本线程**的电源请求：调用后该线程存活期间系统保持唤醒；
-    /// <see cref="AllowSleep"/> 恢复默认。不改变任何系统设置，进程退出即失效。
+    /// **作用域是整个进程，不是调用它的线程**：SetThreadExecutionState 设置的是进程级
+    /// 电源请求（早先这里的注释写「只影响本线程」，与 Win32 语义不符）。
+    /// 因此必须计数：多个 worker 同时静置时，先结束的那个调 AllowSleep 会把进程状态
+    /// 无条件复位成 ES_CONTINUOUS，其余 worker 的静置就失去保护——静置时长失真，
+    /// 正是这里要防的那件事。只有最后一个静置者退出才真正恢复。
+    ///
+    /// 不改变任何系统设置，进程退出即失效。
     ///
     /// 返回 false 表示调用失败（极少见）。这时不阻断测试，但调用方应记一笔日志——
     /// 静置期间系统可能睡过去，静置时长不可信。
     /// </summary>
     public static bool PreventSleep()
     {
+        // 计数归零 → 1 的那一刻才真正下发请求，避免重复调用覆盖状态。
+        if (Interlocked.Increment(ref _sleepRequests) != 1) return true;
         try { return SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) != 0; }
-        catch { return false; }
+        catch { Interlocked.Decrement(ref _sleepRequests); return false; }
     }
 
-    /// <summary>恢复系统默认睡眠策略。失败无碍——进程退出时自动恢复。</summary>
+    /// <summary>
+    /// 恢复系统默认睡眠策略。失败无碍——进程退出时自动恢复。
+    /// 只有最后一个静置者退出（计数回到 0）才真正恢复。
+    /// </summary>
     public static bool AllowSleep()
     {
+        // 先减后判：减到 0 的那个线程负责恢复。减不到 0 说明还有别的 worker 在静置。
+        if (Interlocked.Decrement(ref _sleepRequests) > 0) return true;
+        if (Volatile.Read(ref _sleepRequests) < 0) Interlocked.Exchange(ref _sleepRequests, 0);
         try { return SetThreadExecutionState(ES_CONTINUOUS) != 0; }
         catch { return false; }
     }
+
+    /// <summary>当前持有防睡眠请求的静置者数量（诊断用）。</summary>
+    public static int SleepRequestCount => Volatile.Read(ref _sleepRequests);
+    private static int _sleepRequests;
 }
 

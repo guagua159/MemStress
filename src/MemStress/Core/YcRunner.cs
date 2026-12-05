@@ -59,6 +59,11 @@ public static class YcRunner
     public static List<int> StopAll(Process? parent, HashSet<int> before)
     {
         var killed = new List<int>();
+        // 第 1 步全量枚举时把识别出的负载子进程 PID 记下来：第 3 步的等待循环
+        // 原本每 300ms 重新 GetProcesses() 全量枚举并对每个进程读 MainModule
+        //（打开进程 + 读 PEB 的重量级操作），在压测机器上把停止流程拖慢一个数量级。
+        // 之后只需按 PID 查 HasExited。
+        var tracked = new List<int>();
         // 1) 先杀新增的负载子进程。父进程还活着时杀子进程，父进程不会重新拉起它们。
         foreach (var p in Process.GetProcesses())
         {
@@ -68,6 +73,7 @@ public static class YcRunner
                 if (!IsYcWorker(p)) continue;
                 p.Kill(entireProcessTree: true);
                 killed.Add(p.Id);
+                tracked.Add(p.Id);
             }
             catch { }
             finally { p.Dispose(); }
@@ -80,26 +86,25 @@ public static class YcRunner
             {
                 parent.Kill(entireProcessTree: true);
                 killed.Add(parent.Id);
+                tracked.Add(parent.Id);
             }
         }
         catch { }
 
-        // 3) 等它们真正消失，再把残留查出来
+        // 3) 等它们真正消失，再把残留查出来。只按已知 PID 查，不再全量枚举。
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (DateTime.UtcNow < deadline)
         {
             var left = new List<int>();
-            foreach (var p in Process.GetProcesses())
+            foreach (int pid in tracked)
             {
                 try
                 {
-                    if (before.Contains(p.Id)) continue;
-                    if (!IsYcWorker(p)) continue;
-                    if (parent != null && p.Id == parent.Id) left.Add(p.Id);
-                    else left.Add(p.Id);
+                    using var p = Process.GetProcessById(pid);
+                    if (!p.HasExited) left.Add(pid);
                 }
+                catch (ArgumentException) { /* 进程已消失 */ }
                 catch { }
-                finally { p.Dispose(); }
             }
             if (left.Count == 0) return new List<int>();
             Thread.Sleep(300);
@@ -120,18 +125,5 @@ public static class YcRunner
             finally { p.Dispose(); }
         }
         return residue;
-    }
-
-    /// <summary>当前仍在运行的、本次新增的 y-cruncher 负载进程数。</summary>
-    public static int CountWorkers(HashSet<int> before)
-    {
-        int n = 0;
-        foreach (var p in Process.GetProcesses())
-        {
-            try { if (!before.Contains(p.Id) && IsYcWorker(p)) n++; }
-            catch { }
-            finally { p.Dispose(); }
-        }
-        return n;
     }
 }

@@ -39,19 +39,13 @@ public sealed partial class ExternalTool
         lock (_handles) _handles.Remove(id);
     }
 
-    /// <summary>该工具当前是否在跑（供界面决定按钮显示「运行」还是「停止」）。</summary>
-    public static bool IsToolRunning(string id)
-    {
-        lock (_handles)
-        {
-            if (!_handles.TryGetValue(id, out var h) || h.Proc == null) return false;
-            try { return !h.Proc.HasExited; } catch { return false; }
-        }
-    }
-
     /// <summary>
     /// 停掉指定工具。y-cruncher 走差集清理（父启动器死了子进程还占着内存），
     /// 其它工具直接杀进程树。返回是否确实找到并处理了进程。
+    ///
+    /// 「工具在不在跑」原先由 <c>IsToolRunning(id)</c> 从这张表回答，但界面实际用的是
+    /// <c>_ycCts != null</c>（MainWindow.Shutdown.cs），那个查询从未被调用，已删除；
+    /// 本表现在只承担「退出时把子进程带走」这一件事。
     /// </summary>
     public static bool StopTool(string id)
     {
@@ -71,7 +65,12 @@ public sealed partial class ExternalTool
         return false;
     }
 
-    /// <summary>终止所有仍在运行的外部工具（含其子进程树）。主程序退出时调用。</summary>
+    /// <summary>
+    /// 终止所有仍在运行的外部工具（含其子进程树）。主程序退出时调用。
+    ///
+    /// 注释顺序说明：下面那段「尽力终止整棵进程树」是 KillQuietly 的文档，
+    /// 早先被误放在 KillRunning 的 summary 之后，成了「一个方法挂两条 summary」。
+    /// </summary>
     /// <summary>
     /// 尽力终止整棵进程树。失败一律忽略——调用点都在清理路径上，
     /// 此时进程可能已自行退出、句柄可能已失效，抛出来只会掩盖真正的错误。
@@ -81,16 +80,31 @@ public sealed partial class ExternalTool
         try { if (p is { HasExited: false }) p.Kill(entireProcessTree: true); } catch { }
     }
 
+    /// <summary>终止所有仍在运行的外部工具（含其子进程树）。主程序退出时调用。</summary>
     public static void KillRunning()
     {
+        // 先把快照拷出来再处理：StopAll 要跑几十秒（等进程真正消失），不能握着 _handles 的锁做。
+        List<ToolHandle> handles;
         lock (_handles)
         {
-            foreach (var h in _handles.Values)
-            {
-                KillQuietly(h.Proc);
-                try { h.Proc?.Dispose(); } catch { }
-            }
+            handles = _handles.Values.ToList();
             _handles.Clear();
+        }
+        foreach (var h in handles)
+        {
+            // y-cruncher 必须走差集清理：它的工作负载在 Binaries\*.exe 子进程里，
+            // 父启动器被杀后子进程还占着 70~90% 物理内存。KillQuietly 只杀启动器
+            // 这一个进程（entireProcessTree 能否覆盖 Binaries 下的负载进程取决于 y-cruncher
+            // 的启动方式，代码作者自己的注释判定不能），于是关窗后留孤儿进程继续吃内存，
+            // 且本次 yc 日志不归档。StopTool 一直知道要走这条路，只有 KillRunning 漏了。
+            if (h.IsYc)
+            {
+                try { YcRunner.StopAll(h.Proc, h.Before); } catch { }
+                try { h.Proc?.Dispose(); } catch { }
+                continue;
+            }
+            KillQuietly(h.Proc);
+            try { h.Proc?.Dispose(); } catch { }
         }
     }
 

@@ -49,13 +49,15 @@ public static class ChunkSizing
     /// <summary>块大小下限（MiB）。与 MemTest86 的 MINMEMRANGEMB 同值。防块数爆炸，不防缓存——见类注释。</summary>
     private const int MinChunkMiB = 16;
 
-    /// <summary>L3 取不到时的占位值（32 MiB）。覆盖绝大多数桌面 CPU，且不至于让下限过高。</summary>
-    private const long UnknownL3Bytes = 32L * 1024 * 1024;
+    /// <summary>L3 取不到时的占位值（32 MiB）。覆盖绝大多数桌面 CPU，且不至于让下限过高。
+    /// 必须与 <c>StressEngine.ComputeSlice</c> 的回退分支同源（那边直接引用本常量）。</summary>
+    internal const long UnknownL3Bytes = 32L * 1024 * 1024;
 
-    /// <summary>SliceBytes 的系数与夹取范围，必须与 StressEngine.ComputeSlice 保持一致。</summary>
-    private const long SliceFactor = 4;
-    private const int SliceMinMiB = 4;
-    private const int SliceMaxMiB = 256;
+    /// <summary>SliceBytes 的系数与夹取范围，必须与 StressEngine.ComputeSlice 保持一致。
+    /// StressEngine 直接引用这三个常量，不再各写一份。</summary>
+    internal const long SliceFactor = 4;
+    internal const int SliceMinMiB = 4;
+    internal const int SliceMaxMiB = 256;
 
     /// <summary>
     /// 推荐块大小（MiB）。<paramref name="targetBytes"/> 是压测打算分配的总内存，

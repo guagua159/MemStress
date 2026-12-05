@@ -213,6 +213,8 @@
   <s:String x:Key="Verdict.Incomplete">未完成（测试被中止，结果不作为稳定性结论）</s:String>
   <s:String x:Key="Verdict.NoWhea">内存校验通过，但 WHEA 未监控（无法读取事件日志，硬件错误这一半没有结论）</s:String>
   <s:String x:Key="Verdict.Pass">通过（本次配置下未发现错误，仍需结合其他工具交叉验证）</s:String>
+  <s:String x:Key="Verdict.CrossCheckFailed">不通过（交叉验证工具 y-cruncher 判定不通过，自研算法零错误不足以推翻它）</s:String>
+  <s:String x:Key="Verdict.CrossCheckRunning">结论待定（交叉验证仍在运行，导出时它尚未跑完）</s:String>
 
   <!-- 分节标题与表头 -->
   <s:String x:Key="Rpt.SecMachine">## 机器信息</s:String>

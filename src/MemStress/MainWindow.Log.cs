@@ -121,7 +121,9 @@ public partial class MainWindow
             TotalBytes = snap?.BytesTotal ?? 0,
             AllocationBytes = _engine?.TotalBytes ?? _lastAllocatedBytes,
             BytesDone = snap?.BytesDone ?? 0,
-            ErrorCount = _errors.Count,
+            // 报告的错误数用引擎真值（停止时固化）：_errors 是被裁剪到 5000 条的界面滚动窗口，
+            // 用它写报告会在长跑后低报，与 CSV/JSONL 的真实行数不一致。
+            ErrorCount = _engine?.Errors ?? _lastErrorCount,
             // 引擎停止后 Arena 会被释放并置空，这里退回停止时固化的值。
             // 早先回退到 AllocText.Text，而那段文字本身已含「已释放（测试结束）」，
             // 报告里于是出现「已释放（已释放（测试结束））」这种嵌套废话。

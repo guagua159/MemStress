@@ -53,21 +53,37 @@ public sealed unsafe partial class StressEngine
     /// 「本线程下一次 ApplyFault 要落地」的标志。[ThreadStatic]：注入只对 worker 0 的块 0 置位，
     /// 但 ApplyFault 被所有 worker 调用；若字段是全引擎共享的，其他 worker 在
     /// 置位到清位的几微秒窗口内撞进来就会「偷走」注入（审计 B 项，实测错误落在块 11）。
+    ///
+    /// 语义是**每段校验前各注入一次**，不是一个模式只注入一次：一个模式有多段互不相干的
+    /// 校验（Checkerboard/ModuloX 的第二极性、MovingInversion 的反向遍历、WalkingOnes 的
+    /// bit 1..7 与收尾 VerifyUniform）。早先 ApplyFault 第一次调用就把标志清掉，
+    /// 于是除第一段之外的所有校验段看到的都是干净数据——注入矩阵证明不了这些段的检出能力。
+    /// 因此这里改成计数：RunOne 为本 (模式,块) 置的次数由 <see cref="ArmFault"/> 决定，
+    /// ApplyFault 每次落地消耗一次。
     /// </summary>
     [ThreadStatic]
-    private static bool _faultPending;
+    private static int _faultPending;
     private int _faultSerial;   // 每轮递增，让间歇故障的出现时机不同
 
     /// <summary>块内均匀注入的错点数量。足够覆盖任何子采样模式（如 ModuloX 的 1/20 跨步）。</summary>
     private const int MultiPointCount = 64;
 
     /// <summary>
+    /// 为本 (模式, 块) 的每一段校验各武装一次注入。<paramref name="segments"/> 是该模式
+    /// 调用 ApplyFault 的次数；一次只注入一段时传 1。跑两遍的语义不变：第二遍不武装，
+    /// 让块回到干净状态。
+    /// </summary>
+    private static void ArmFault(int segments) => _faultPending = segments;
+
+    private static void DisarmFault() => _faultPending = 0;
+
+    /// <summary>
     /// 写入阶段末尾调用。必须在**校验之前**，否则篡改会被后续写入覆盖。
     /// </summary>
     private void ApplyFault(byte* p, long len)
     {
-        if (!_faultPending) return;
-        _faultPending = false;
+        if (_faultPending <= 0) return;
+        _faultPending--;
         _faultSerial++;
 
         switch (_faultKind)

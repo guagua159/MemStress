@@ -122,6 +122,13 @@ public sealed partial class ExternalTool
         try { pollCts.Cancel(); } catch { }
         try { await poller.ConfigureAwait(false); } catch { }
 
+        // 判定前必须再读一次日志：poller 每 1000ms 轮询一次，且在看到 Test Finished
+        // 或 proc.HasExited 时就 break，进程退出与最后一次轮询之间必然有窗口——
+        // 最后那 1 秒写出的失败行（以及 Test Finished 之后的收尾汇总）全落在未读区间。
+        // 不补这一口，SawFailure 可能仍为 false 而 SawPassed 已由早期迭代置真，
+        // 下游就会把「最后时刻才失败」判成通过。
+        try { tail.Poll(); } catch { }
+
         // 正常退出路径也要做一次清理确认：y-cruncher 自己退出时子进程一般会跟着退，
         // 但 -TL 到点与异常退出行为不同，查一遍才算数。
         if (!userStopped)

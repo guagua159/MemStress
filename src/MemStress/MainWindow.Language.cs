@@ -72,13 +72,6 @@ public partial class MainWindow
         LogDirText.Text = UiLanguage.L("Label.LogRoot") + $": {AppPaths.LogsRoot}";
     }
 
-    /// <summary>取字符串的短别名，带默认值兜底（键漏配时至少显示 fallback 而非 !key!）。</summary>
-    private static string T(string key, string fallback)
-    {
-        string v = UiLanguage.L(key);
-        return v.StartsWith('!') ? fallback : v;
-    }
-
     /// <summary>启动时检测到的「上次异常结束」的会话。存下来供报告引用——
     /// 报告生成时不应重新扫目录，否则长会话结束后会报出本次自己。</summary>
     private Heartbeat.Beat? _previousSession;

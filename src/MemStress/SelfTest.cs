@@ -128,8 +128,13 @@ public static partial class SelfTest
         // 阈值停止 ≠ 自然跑完。报告里 Completed 直接喂给 Verdict 的「未完成（测试被中止）」
         // 分支，写成 true 会把中止说成完整测试。
         bool stoppedByLimit = engine.StoppedByErrorLimit;
+        // worker 抛异常中止同样不是「跑完」。只判阈值会把异常中止写成 Completed=true，
+        // 报告顶部给「通过」、自检打 PASS——把中止说成通过。
+        bool workerFaulted = engine.StoppedByWorkerFault;
         string stopReason = stoppedByLimit
             ? $"错误数达到上限 {opt.StopOnErrors}，自动停止"
+            : workerFaulted
+            ? "worker 异常中止（未跑完）"
             : "selftest 时长到";
         var report = new ReportWriter.ReportData
         {
@@ -146,7 +151,7 @@ public static partial class SelfTest
             Errors = errors,
             Whea = whea.Events.ToList(),
             WheaQueryable = whea.Queryable,
-            Completed = !stoppedByLimit,
+            Completed = !stoppedByLimit && !workerFaulted,
             StopReason = stopReason,
             // 自检不写心跳（短时自动化，不需要崩溃取证），但报告里仍反映这台机器的
             // 上一次异常结束——它对判读有参考价值，且由 ReportWriter 明确标注
@@ -167,7 +172,7 @@ public static partial class SelfTest
         }
 
         Console.WriteLine($"[selftest] 完成: {Metrics.FormatBytes(snap.BytesDone)} 读写, {snap.GigaBytesPerSecond:F2} GiB/s, 错误 {errors.Count}, WHEA {wheaCount}");
-        if (stoppedByLimit) Console.WriteLine($"[selftest] {stopReason}");
+        if (stoppedByLimit || workerFaulted) Console.WriteLine($"[selftest] {stopReason}");
         Console.WriteLine($"[selftest] 日志: {log.SessionDir}");
         Console.WriteLine($"[selftest] 报告: {reportPath}");
         log.Flush();
@@ -193,6 +198,8 @@ public static partial class SelfTest
         if (snap.BytesDone <= 0 && !opt.InjectError) { Console.WriteLine("[selftest] 失败：没有产生任何读写量"); ok = false; }
         // 报告写不出来也算失败：报告是给用户看的唯一交付物，缺了它测试数据拿不到人手里。
         if (!reportWritten) { Console.WriteLine("[selftest] 失败：报告没有写入"); ok = false; }
+        // worker 异常中止必须判 FAIL：它是自检自己的执行路径崩了，不是「跑完了」。
+        if (workerFaulted) { Console.WriteLine("[selftest] 失败：worker 异常中止，未跑满时长"); ok = false; }
         Console.WriteLine(ok ? "[selftest] PASS" : "[selftest] FAIL");
         return ok ? 0 : 2;
     }

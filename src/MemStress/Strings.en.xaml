@@ -218,6 +218,8 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Verdict.Incomplete">INCOMPLETE (test was aborted; this result is not a stability verdict)</s:String>
   <s:String x:Key="Verdict.NoWhea">Memory verification passed, but WHEA was NOT monitored (the event log was unreadable, so the hardware-error half has no verdict)</s:String>
   <s:String x:Key="Verdict.Pass">PASS (no errors found in this configuration; still worth cross-checking with another tool)</s:String>
+  <s:String x:Key="Verdict.CrossCheckFailed">FAIL (the y-cruncher cross-check did not pass; zero errors from the built-in patterns do not override it)</s:String>
+  <s:String x:Key="Verdict.CrossCheckRunning">PENDING (the cross-check is still running and had not finished when this report was written)</s:String>
 
   <!-- Section titles and table headers -->
   <s:String x:Key="Rpt.SecMachine">## 机器信息</s:String>

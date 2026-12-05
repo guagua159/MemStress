@@ -18,7 +18,12 @@ public sealed class WheaMonitor : IDisposable
     private readonly object _lock = new();
     private DateTime _since;
     private bool _disposed;
-    private bool _queryable = true;
+    /// <summary>
+    /// 事件日志是否读到了。初值是 **false（未监控）**：在第一次轮询真正成功之前，
+    /// 「没看过」与「看过且无事件」不可区分，报告必须写「未监控」。
+    /// 初值曾为 true，于是分配期间（轮询尚未开始）导出报告会得到「无事件」+「通过」。
+    /// </summary>
+    private volatile bool _queryable;
     private string? _scriptPath;
     /// <summary>
     /// 重入门闩（审计 K 项）：Timer 周期 15s，但一次 Poll 要起一个 powershell.exe 再跑
@@ -178,13 +183,29 @@ ConvertTo-Json -InputObject @{ ok = $true; events = $out } -Compress -Depth 4
         };
         using var p = Process.Start(psi);
         if (p == null) return null;
-        string json = p.StandardOutput.ReadToEnd().Trim();
-        string err = p.StandardError.ReadToEnd().Trim();
-        p.WaitForExit(15000);
+        // 两个管道必须并发读：先读完 stdout 再读 stderr，子进程把 stderr 写满管道缓冲就互锁。
+        // 限时也必须真的生效：早先的写法是先同步 ReadToEnd() 再 WaitForExit(15000)，
+        // ReadToEnd 没有超时——powershell.exe 卡住（事件日志服务/WMI 无响应）时这里永久阻塞，
+        // 而 Poll() 跑在 Timer 的线程池线程上，阻塞后 finally 里的 _polling 永不归零，
+        // 重入门闩被永久占用，此后每一次轮询都静默跳过，WHEA 监控彻底停摆，
+        // 报告却仍按「可读、零事件」写「通过」。所以超时后必须杀掉子进程并返回 null（未监控）。
+        var outTask = p.StandardOutput.ReadToEndAsync();
+        var errTask = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(15000))
+        {
+            try { p.Kill(entireProcessTree: true); } catch { /* 已退出或无权限 */ }
+            try { p.WaitForExit(3000); } catch { }
+            return null;   // 超时 = 没查成 = 未监控，绝不能当成零事件
+        }
+        string json = outTask.GetAwaiter().GetResult().Trim();
+        string err = errTask.GetAwaiter().GetResult().Trim();
         if (json.Length == 0)
         {
-            if (err.Length > 0) return null;
-            return new List<WheaEvent>();
+            // 空输出既可能是「被杀软拦截/进程被外部 kill/启动即失败」，也可能是脚本没跑到输出那行。
+            // 它与「真的没有 WHEA 事件」在代码里不可区分，因此一律按未监控处理——
+            // 脚本自己在 NoMatchingEventsFound 分支会输出 {"ok":true,"events":[]}，
+            // 真正「零事件」不会走到这里。
+            return null;
         }
 
         var node = JsonNode.Parse(json);
