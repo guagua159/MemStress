@@ -610,7 +610,9 @@ public partial class MainWindow : Window
     private void UpdateProgress(Metrics m)
     {
         Progress.Value = m.Percent;
-        ProgressText.Text = UiLanguage.L("Progress.Current", m.Percent, m.BytesTotal / Metrics.BytesPerGiB, _lastElapsed);
+        // 时长只到秒：TimeSpan 默认 ToString 会带出 7 位小数秒（00:02:25.8915916），
+        // 进度行上没有任何读它的人，只留 时:分:秒，与顶部「已运行」一栏一致。
+        ProgressText.Text = UiLanguage.L("Progress.Current", m.Percent, m.BytesTotal / Metrics.BytesPerGiB, _lastElapsed.ToString(@"hh\:mm\:ss"));
     }
 
     /// <summary>
