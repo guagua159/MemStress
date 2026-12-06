@@ -32,10 +32,14 @@ public static partial class SelfTest
             InjectError = args.Contains("--inject-error"),
             Threads = (int)GetDouble(args, "--threads", 0),
             ChunkMiB = (int)GetDouble(args, "--chunk", 64),
-            UseLargePages = !args.Contains("--no-large-pages"),
             Profile = ParseProfile(args),
             // 维护用：--pattern MovingInversion 只跑这一个模式，用于单独量化它的吞吐与检测力。
             OnlyPattern = GetString(args, "--pattern", "") is { Length: > 0 } op ? op : null,
+            // 维护用：--patterns MovingInversion,Checkerboard 给自定义档指定要跑哪些模式。
+            // 配合 --profile Custom 使用。早先 --profile Custom 没有配套参数，
+            // CustomPatterns 恒为空 → 引擎按「空 = 全跑」静默跑全部 8 种（含 Retention）。
+            // 2026-12-06 起「空 = 报错」，所以这里必须把参数接上，否则该档位无法使用。
+            CustomPatterns = ParseCustomPatterns(args),
             // 维护用：--inject-fault <类型> 指定注入的故障类型（默认 ByteFlip，保持 --inject-error 原语义）。
             FaultKind = ParseFaultKind(GetString(args, "--inject-fault", "")),
             // 保留时间测试的静置秒数。只在 --pattern Retention 时有意义。
@@ -78,7 +82,21 @@ public static partial class SelfTest
 
         whea.Start();
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        engine.Start();
+        // Start() 会校验模式列表（自定义档一个都没勾时抛 ArgumentException）。
+        // 这里必须捕获并正常退出：异常若逃出去，进程会以非零码崩掉，
+        // 而 CI 的 grep 断言看不到「为什么失败」。
+        try
+        {
+            engine.Start();
+        }
+        catch (ArgumentException ex)
+        {
+            Console.WriteLine($"[selftest] 参数错误：{ex.Message}");
+            log.WriteNote("startup", $"参数错误：{ex.Message}");
+            log.Flush();
+            whea.Stop();
+            return 2;
+        }
         Console.WriteLine($"[selftest] 分配 {engine.TotalBytes / 1048576} MiB，运行 {opt.DurationSeconds}s…");
         // 与 GUI 路径保持一致：分配方式必须落进日志，事后才能解释「两次结果为何不同」。
         log.WriteNote("allocation", $"{engine.Arena?.Kind} | {engine.TotalBytes / 1048576} MiB | {engine.Arena?.Note}");

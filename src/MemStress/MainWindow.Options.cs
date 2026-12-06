@@ -39,7 +39,6 @@ public partial class MainWindow
             // 那会把「自动」静默变成「16 MiB」，比缓存还小。此时退回推荐值。
             ChunkMiB = ChunkFromUi(),
             DurationSeconds = MinutesToSeconds(DurationBox.Text),
-            UseLargePages = LargePageCheck.IsChecked == true,
             // 故障注入只在命令行可用（--inject-error），界面上没有入口——
             // 那是维护自检用的开关，露给用户只会招来误操作（勾上之后满屏报错，
             // 用户会以为内存坏了）。CLI 路径见 SelfTest.cs。
@@ -54,6 +53,35 @@ public partial class MainWindow
             // 自定义模式下用户勾选的模式。非自定义时这个字段被引擎忽略。
             CustomPatterns = CheckedPatterns()
         };
+    }
+
+    /// <summary>
+    /// 开始前的参数校验。返回 false 表示**已经弹窗告知用户**，调用方应当直接返回、
+    /// 不要开始测试。
+    ///
+    /// 目前只挡一件事：自定义模式下**一个模式都没勾**（2026-12-06）。
+    /// 引擎侧对这种情况是抛异常（<see cref="TestOptions.Patterns"/>），
+    /// 但引擎抛出的异常会落到「启动失败」分支里，那个文案说的是「分配失败」——
+    /// 原因完全不同，混在一起会让人以为是内存不够。所以在这里提前拦、给准确的提示。
+    ///
+    /// 为什么不能让「全不勾 = 全都跑」：用户取消所有勾选，心里预期的是「那就别跑那几个」，
+    /// 实际跑的是全部 8 种，其中 Retention 要静置 5 分钟起步——比最慢的档还慢，
+    /// 而且完全违背用户的明确操作。宁可报错让人再点一次。
+    ///
+    /// **弹窗文案只写「请至少勾选一种测试模式再开始」**，不解释过去的行为。
+    /// 「过去会按全部模式跑」是变更说明，给维护者看，放在用户弹窗里只会让人困惑
+    /// （用户从没经历过旧行为，这段话对他没有意义）。理由留在本注释里。
+    /// </summary>
+    private bool ValidateBeforeStart()
+    {
+        if ((StressProfile)ProfileBox.SelectedIndex != StressProfile.Custom) return true;
+        if (CheckedPatterns().Length > 0) return true;
+
+        MessageBox.Show(this, UiLanguage.L("Dialog.NoPatternSelectedBody"),
+            UiLanguage.L("Dialog.NoPatternSelectedTitle"),
+            MessageBoxButton.OK, MessageBoxImage.Information);
+        AppendLog("[错误] 未勾选任何测试模式，已阻止开始");
+        return false;
     }
 
     /// <summary>

@@ -206,7 +206,7 @@ public sealed partial class ExternalTool
         {
             Id = "ycruncher",
             DisplayName = "y-cruncher",
-            Role = "非缓存型压力负载（大数运算 + 大页内存），补足纯内存校验测不到的 IMC/缓存层次",
+            Role = "非缓存型压力负载（大数运算 + 大量内存），补足纯内存校验测不到的 IMC/缓存层次",
             DownloadUrl = "https://www.numberworld.org/y-cruncher/",
             ExeNames = new[] { "y-cruncher.exe" },
             // 仅「机器上其他位置」的便利搜索；投放点 tools\ycruncher\ 由 DropInDir 单独负责

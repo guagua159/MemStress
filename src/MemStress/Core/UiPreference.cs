@@ -12,7 +12,7 @@ namespace MemStress.Core;
 /// - 本类：档位、内存占比、线程数、错误上限、四个开关，也是纯用户意图，
 ///   但数量多、且与「测试怎么跑」强相关，混在一起会让任何一个的改动都波及另外两个的读写。
 ///
-/// **默认值必须与 XAML 里的初值一致**（SelectedIndex=1、Value=85、Text="0"、勾选大页）。
+/// **默认值必须与 XAML 里的初值一致**（SelectedIndex=1、Value=85、Text="0"）。
 /// 不一致的后果不是崩溃，而是「首次启动看到的界面和以前不一样」——
 /// 用户会以为程序改版了。改 XAML 初值时记得同步这里，反之亦然。
 ///
@@ -55,8 +55,6 @@ public sealed class UiPreference
     /// 才发现跑的不是常规压测。静置秒数可以留，那只是个数字。
     /// </summary>
     public int RetentionSeconds { get; set; } = 300;
-    /// <summary>优先使用大页。XAML 默认勾选。</summary>
-    public bool LargePages { get; set; } = true;
     /// <summary>压测后追加 y-cruncher 交叉验证。默认不勾。</summary>
     public bool CrossCheck { get; set; }
     /// <summary>交叉验证档位索引。默认 0（快速筛查）。</summary>
@@ -92,7 +90,7 @@ public sealed class UiPreference
             d.RetentionSeconds = Clamp(
                 PreferenceFile.ReadInt(o, "retentionSeconds", d.RetentionSeconds),
                 StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds);
-            d.LargePages = PreferenceFile.ReadBool(o, "largePages", d.LargePages);
+            // largePages 已随大页功能移除（2026-12-06），旧文件里的该键忽略即可。
             d.CrossCheck = PreferenceFile.ReadBool(o, "crossCheck", d.CrossCheck);
             d.CrossCheckPreset = Math.Max(0, PreferenceFile.ReadInt(o, "crossCheckPreset", d.CrossCheckPreset));
             return d;
@@ -109,7 +107,6 @@ public sealed class UiPreference
             ["threads"] = Threads,
             ["stopOnErrors"] = StopOnErrors,
             ["retentionSeconds"] = RetentionSeconds,
-            ["largePages"] = LargePages,
             ["crossCheck"] = CrossCheck,
             ["crossCheckPreset"] = CrossCheckPreset
         });

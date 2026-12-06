@@ -82,7 +82,7 @@ dotnet build src/MemStress/MemStress.csproj
 
 测试期间界面实时显示时长、吞吐、累计读写量与错误数。
 
-**建议以管理员身份运行**，这样才能用上大页（2 MB），覆盖率更高。
+**不需要管理员权限**，普通用户双击即可运行。
 
 详细操作、各档位覆盖哪些模式、内存超时时怎么用：[Wiki](https://github.com/guagua159/MemStress/wiki)。
 
@@ -102,19 +102,31 @@ dotnet build src/MemStress/MemStress.csproj
 
 ## 判读结果
 
-- **出现任一内存错误** → 不通过。
-- **内存零错误但出现 WHEA 事件** → 仍判不通过。
-- **测试被中止** → 不给结论，只给证据。
-- **全部通过** → 表示「本次配置下未发现错误」，不等于内存绝对可靠。
+1. **出现任何一条内存错误** → 不通过。错误集中在同一块、同一偏移时，优先怀疑该地址对应的颗粒或时序参数。
+2. **内存零错误，但出现 WHEA-Logger 事件** → 仍判不通过。
+   - `17`：已纠正的硬件错误，常见于 PCIe Root Port。
+   - `47`：已纠正的内存/机器检查（Component: Memory）。
+   - `18` / `46`：不可纠正版本，更严重。
+
+   纠正不是免费的：本底速率正常、速率爬升，说明余量在流失。
+3. **测试被中止** → 不给结论，只给证据。
+4. **全部通过** → 表示「本次配置下未发现错误」，不等于内存绝对可靠，需要交叉验证。
 
 ## 已知局限
 
-- 大页不可用时回退 4 KB 页，覆盖率下降，界面与报告都会标注。
-- 只能测用户态可分配的物理内存，内核占用与保留区测不到。
+- 所有模式都覆盖整块内存，不做采样截断（早期版本的「走 1」只测每块前 32 MiB，现已改为链式遍历整块）。
+- 只能测到用户态可分配的物理内存；内核占用、保留区测不到。
 - DDR5 的 on-die ECC 会在内存颗粒内部纠正单比特错误且不向系统报告，部分弱化的单元可能被隐藏——DDR5 上「零错误」的证据强度弱于 DDR4。
 - 定位不到具体是哪根内存条：地址到插槽的映射不暴露给用户态，只能靠换条复测二分定位。
 - 温度相关的不稳定需要配合 GPU 负载或长时间运行才能复现。
 - 不改系统设置、不装驱动、不需要重启。
+
+## 参考资料
+
+- [MemTest86 官方算法说明](https://www.memtest86.com/tech_memtest-algoritm.html)——本工具的模式与参数依据。
+- [RunMemtestStartup](https://github.com/rictirse/RunMemtestStartup)——启动器与 SMBIOS 采集思路。
+- [y-cruncher](https://www.numberworld.org/y-cruncher/)（Mysticial）——作为非缓存型负载的交叉验证工具。
+- 社区公开的 `extreme@anta777` / `absolutnew` 内存参数配置。
 
 ## Wiki
 
@@ -125,7 +137,6 @@ dotnet build src/MemStress/MemStress.csproj
 - [测试模式](https://github.com/guagua159/MemStress/wiki/测试模式) — 8 种故障模型各压什么
 - [常见疑问](https://github.com/guagua159/MemStress/wiki/常见疑问) — 内存占用显示、CPU 占用、报告三态、日志清理
 - [命令行](https://github.com/guagua159/MemStress/wiki/命令行) — 全部自检项与参数、CI 集成
-- [大页](https://github.com/guagua159/MemStress/wiki/大页) — 大页是什么、怎么开、开了有什么用
 
 ## 参与维护
 

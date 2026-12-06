@@ -2,31 +2,13 @@ using System.Runtime.InteropServices;
 
 namespace MemStress.Core;
 
-/// <summary>Win32 互操作：大页分配、NUMA、内存状态、物理核数。</summary>
+/// <summary>Win32 互操作：NUMA 分配、内存状态、物理核数。</summary>
 internal static class Native
 {
     public const uint MEM_COMMIT = 0x1000;
     public const uint MEM_RESERVE = 0x2000;
     public const uint MEM_RELEASE = 0x8000;
-    public const uint MEM_LARGE_PAGES = 0x20000000;
     public const uint PAGE_READWRITE = 0x04;
-
-    public const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
-    public const uint TOKEN_QUERY = 0x0008;
-    public const uint SE_PRIVILEGE_ENABLED = 0x0002;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct LUID { public uint LowPart; public int HighPart; }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct LUID_AND_ATTRIBUTES { public LUID Luid; public uint Attributes; }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct TOKEN_PRIVILEGES
-    {
-        public uint PrivilegeCount;
-        public LUID_AND_ATTRIBUTES Privileges;
-    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MEMORYSTATUSEX
@@ -48,16 +30,6 @@ internal static class Native
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool CloseHandle(IntPtr hObject);
 
-    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    public static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
-
-    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    public static extern bool LookupPrivilegeValue(string? lpSystemName, string lpName, out LUID lpLuid);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    public static extern bool AdjustTokenPrivileges(IntPtr TokenHandle, bool DisableAllPrivileges,
-        ref TOKEN_PRIVILEGES NewState, uint BufferLength, IntPtr PreviousState, IntPtr ReturnLength);
-
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern IntPtr VirtualAllocExNuma(IntPtr hProcess, IntPtr lpAddress, UIntPtr dwSize,
         uint flAllocationType, uint flProtect, uint nndPreferred);
@@ -67,9 +39,6 @@ internal static class Native
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool VirtualFree(IntPtr lpAddress, UIntPtr dwSize, uint dwFreeType);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern UIntPtr GetLargePageMinimum();
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool GetNumaHighestNodeNumber(out uint HighestNodeNumber);
@@ -108,30 +77,6 @@ internal static class Native
         var ms = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
         return GlobalMemoryStatusEx(ref ms) ? ms.ullTotalPhys : 0;
     }
-
-    /// <summary>开启「锁定页面」特权，大页分配的前提。</summary>
-    public static bool TryEnableLockPagesPrivilege()
-    {
-        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out IntPtr token))
-            return false;
-        try
-        {
-            if (!LookupPrivilegeValue(null, "SeLockMemoryPrivilege", out LUID luid))
-                return false;
-            var tp = new TOKEN_PRIVILEGES
-            {
-                PrivilegeCount = 1,
-                Privileges = new LUID_AND_ATTRIBUTES { Luid = luid, Attributes = SE_PRIVILEGE_ENABLED }
-            };
-            if (!AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero))
-                return false;
-            // AdjustTokenPrivileges 在权限未授予时返回 true 但 GetLastError == ERROR_NOT_ALL_ASSIGNED(1300)
-            return Marshal.GetLastWin32Error() == 0;
-        }
-        finally { CloseHandle(token); }
-    }
-
-    public static uint LargePageMinimum => (uint)GetLargePageMinimum().ToUInt64();
 
     public static int NumaNodeCount()
     {

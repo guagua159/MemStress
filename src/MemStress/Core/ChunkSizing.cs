@@ -29,6 +29,9 @@ namespace MemStress.Core;
 ///    此前下限是 clamp(L3, 16, 512)，注释写的理由是「块必须大于缓存」——结论碰巧对
 ///    （常规机器上 hi 总是更小，下限不起作用），理由是错的；改成固定值后 8 组自检输出不变。
 /// 4. **大页对齐**：大页要求分配大小是 lpMin 的整数倍。
+///    （2026-12-06 随大页功能一起移除，见 <see cref="MemoryArena"/> 的说明：
+///    大页无可测量的检出或性能收益，却要管理员特权、会在碎片化后失败并拖慢分配、
+///    还与 y-cruncher 抢大页。）
 ///
 /// L3 取**最小实例**而非总量：多 CCD（5950X = 2×32 MB）与不对称 X3D（96+32 MB）的缓存
 /// 不共享，最小实例才是任何一次读写都可能遇到的缓存上界。
@@ -40,7 +43,7 @@ namespace MemStress.Core;
 /// </summary>
 public static class ChunkSizing
 {
-    /// <summary>向下对齐粒度。16 MiB 是好读的数字，且为多数页大小与大页尺寸的公倍数。</summary>
+    /// <summary>向下对齐粒度。16 MiB 是好读的数字，且为多数页大小的公倍数。</summary>
     private const int AlignMiB = 16;
 
     /// <summary>块大小的硬上限，任何情况下不超过它。防极端输入。</summary>
@@ -65,13 +68,13 @@ public static class ChunkSizing
     /// MemTest86 的 ENABLEHT 默认 0 且官方说明开启超线程会让测试变慢）。
     /// </summary>
     public static int RecommendChunkMiB(long targetBytes, int physicalCores)
-        => RecommendChunkMiB(targetBytes, physicalCores, Native.LastLevelCacheInstances(), Native.LargePageMinimum);
+        => RecommendChunkMiB(targetBytes, physicalCores, Native.LastLevelCacheInstances());
 
     /// <summary>
     /// 可测试的重载：显式传入 L3 实例数组，不碰 Native 探针。
     /// 这样 <c>--chunksizingtest</c> 能在任意机器上验证同一组输入得到同一组输出。
     /// </summary>
-    public static int RecommendChunkMiB(long targetBytes, int physicalCores, long[] l3Instances, uint largePageMin)
+    public static int RecommendChunkMiB(long targetBytes, int physicalCores, long[] l3Instances)
     {
         if (physicalCores < 1) physicalCores = 1;
         if (targetBytes < 1) targetBytes = 1;
@@ -101,13 +104,6 @@ public static class ChunkSizing
         // 还够，但 1 GB / 8 核 = 128 MiB 对齐后可能低于 lo）时落到 lo：此时块数会少于 worker，
         // 有些 worker 分不到活——接受这个劣化，因为 16 MiB 的块再小就是「块数爆炸」。
         long chunk = Math.Clamp(hi / AlignMiB * AlignMiB, lo, MaxChunkMiB);
-
-        // 第 6 步：大页开启时向上对齐到 lpMin。lpMin 为 0 表示不支持大页，跳过。
-        if (largePageMin > 1)
-        {
-            long alignMiB = (largePageMin + 1024 * 1024 - 1) / (1024 * 1024);
-            if (alignMiB > 1) chunk = (chunk + alignMiB - 1) / alignMiB * alignMiB;
-        }
         return (int)chunk;
     }
 
@@ -129,8 +125,7 @@ public static class ChunkSizing
     private static string Build(long targetBytes, int physicalCores, bool full)
     {
         var instances = Native.LastLevelCacheInstances();
-        uint lpMin = Native.LargePageMinimum;
-        int chunk = RecommendChunkMiB(targetBytes, physicalCores, instances, lpMin);
+        int chunk = RecommendChunkMiB(targetBytes, physicalCores, instances);
 
         long chunkBytes = (long)chunk * 1024 * 1024;
         long blocks = Math.Max(1, targetBytes / chunkBytes);

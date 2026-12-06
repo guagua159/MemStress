@@ -16,7 +16,6 @@ namespace MemStress;
 /// <item>MainWindow.Preference.cs —— 参数区设置的跨进程持久化（RestoreUi / SaveUi / TimingPreference）</item>
 /// <item>MainWindow.Input.cs —— 参数区输入框的回车确认与越界纠正（NumericBox_KeyDown 等）</item>
 /// <item>MainWindow.Language.cs —— 语言切换与「上次异常结束」横幅</item>
-/// <item>MainWindow.Elevation.cs —— 提权状态与「以管理员重启」</item>
 /// <item>MainWindow.Shutdown.cs —— 关窗确认（测试进行中问是/否）与关窗清理</item>
 /// <item>MainWindow.Rows.cs —— ErrorRow 界面数据行</item>
 /// </list>
@@ -37,7 +36,7 @@ public partial class MainWindow : Window
     private TimeSpan _lastElapsed;
     private long _lastAllocatedBytes;
     /// <summary>停止后引擎会被释放，Arena 随之清空；分配方式与说明必须提前固化，
-    /// 否则报告里只能写出「已释放」，事后无法判断那次用的是大页还是 4 KB 页。</summary>
+    /// 否则报告里只能写出「已释放」。</summary>
     private string _lastAllocationKind = "";
     private string _lastAllocationNote = "";
     private Metrics? _lastSnapshot;
@@ -106,7 +105,7 @@ public partial class MainWindow : Window
         InitPatternList();
         // 恢复档位、内存占比、线程数、错误上限与四个开关。
         RestoreUi();
-        // 块大小立即填好：它只依赖偏好文件 + Native 快探针（可用内存/核数/L3/大页/注册表 CPU 型号），
+        // 块大小立即填好：它只依赖偏好文件 + Native 快探针（可用内存/核数/L3/注册表 CPU 型号），
         // 与下面那 4 次慢 WMI 查询无关。此前放在 SystemInfo.Collect 的回调里，
         // 导致块大小框要等约 2 秒机器信息采集完才显示数字——像「卡顿一下才加载」。
         // 放在 RestoreUi 之后是因为要用恢复好的界面状态；内存目标现按物理总量 75% 自动算。
@@ -114,7 +113,6 @@ public partial class MainWindow : Window
         // 语言下拉框指向当前语言。语言包在 App.OnStartup 里已装好，
         // 这里只是把控件状态与之一致——不能反过来（由控件触发切换）。
         SyncLanguageBox();
-        InitElevationUi();
         UpdatePatternText();
         UpdateLogDir();
         LoadTools();
@@ -139,7 +137,7 @@ public partial class MainWindow : Window
                     UiLanguage.L("Label.MachineDetail", info["cpu"], info["physicalCores"], info["cpuThreads"]) + "\n" +
                     UiLanguage.L("Label.MainboardDetail", info["mainboard"], info["bios"]) + "\n" +
                     UiLanguage.L("Label.MemoryDetail", info["totalPhysicalMiB"], info["availablePhysicalMiB"]) + "\n" +
-                    UiLanguage.L("Label.PageDetail", info["largePageMinimumKB"], info["numaNodes"]);
+                    UiLanguage.L("Label.PageDetail", info["numaNodes"]);
                 AppendLog($"[信息] {info["cpu"]} / {info["mainboard"]} / 可用 {info["availablePhysicalMiB"]} MiB");
                 // 块大小已在上面同步填好，这里不再重复调用（此前它要等这一刻才显示）。
             });
@@ -338,6 +336,9 @@ public partial class MainWindow : Window
     private async void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (_running) return;
+        // 参数校验放在最前面：自定义模式一个模式都没勾时弹窗说明并直接返回，
+        // 不开日志、不分配内存。详见 ValidateBeforeStart 的说明。
+        if (!ValidateBeforeStart()) return;
         // 先开日志再解析参数：BuildOptions() 里解析时长/阈值时会写 AppendLog，
         // 而 AppendLog 现在写的是 _log。若仍按原顺序（先 BuildOptions 后 new LogWriter），
         // 那些「输入无效，回退到 X」的提示会落进**上一轮**的 run.log，
@@ -431,7 +432,6 @@ public partial class MainWindow : Window
 
         StartButton.IsEnabled = false;
         StopButton.IsEnabled = true;
-        RestartElevatedButton.IsEnabled = false;  // 运行中重启 = 新旧实例抢同一批内存，几乎必炸
         _running = true;
         _startedAt = DateTime.Now;
         // 新一轮开始：清掉上一轮的交叉验证结论，否则报告会混进上一次的结果。
@@ -449,8 +449,8 @@ public partial class MainWindow : Window
 
         try
         {
-            // WHEA 监控必须在**分配之前**就开始：分配 75% 物理内存（尤其大页申请）
-            // 本身就是极重的内存/IMC 压力，那段时间的 WHEA 17/47 事件是本次测试的证据。
+            // WHEA 监控必须在**分配之前**就开始：分配 75% 物理内存本身就是极重的内存/IMC 压力，
+            // 那段时间的 WHEA 17/47 事件是本次测试的证据。
             // 早先写在 _engine.Start() 之后，Start() 又把窗口起点设为「现在 −2 秒」，
             // 分配期间的 WHEA 事件因 ev.Time < _since 全部被丢弃，而报告照常写
             // 「测试期间未捕获到 WHEA 事件」——压力最重的那一段零覆盖。
@@ -459,8 +459,7 @@ public partial class MainWindow : Window
             _timer.Start();
             AllocText.Text = UiLanguage.L("Alloc.Done", _engine.TotalBytes / 1048576, _engine.Arena?.Note);
             AppendLog($"[分配] {_engine.TotalBytes / 1048576} MiB，{_engine.Arena?.Note}");
-            // 分配方式必须落进日志：大页与 4 KB 页的检测意义不同（大页绕开 TLB 压力，
-            // 部分内存缺陷只有走 4 KB 页才暴露）。事后翻日志时必须能看出那次到底用的哪种，
+            // 分配方式必须落进日志：事后翻日志时必须能看出那次用的哪种分配方式与说明，
             // 否则同一台机器两次结果不一致时无从解释。此前只打在界面上，关掉就没了。
             _log?.WriteNote("allocation", $"{_engine.Arena?.Kind} | {_engine.TotalBytes / 1048576} MiB | {_engine.Arena?.Note}");
             // 实际跑哪些模式必须落进日志：档位名只是快捷设置，用户可能自己勾过组合。
@@ -473,7 +472,6 @@ public partial class MainWindow : Window
             _running = false;
             StartButton.IsEnabled = true;
             StopButton.IsEnabled = false;
-            RestartElevatedButton.IsEnabled = true;
             StatusText.Text = UiLanguage.L("Status.StartFailed", ex.Message);
             AppendLog($"[错误] 启动失败：{ex.Message}");
             _softwareFailures.Add($"启动失败：{ex.Message}");
@@ -531,7 +529,6 @@ public partial class MainWindow : Window
         // 回退到全部 8 种模式，与界面显示的「未选择任何模式」相反。
         StartButton.IsEnabled = CheckedPatterns().Length > 0;
         StopButton.IsEnabled = false;
-        RestartElevatedButton.IsEnabled = true;
         StatusText.Text = UiLanguage.L("Status.Stopped");
         // 复用上面刚取到的 _lastSnapshot：再调一次 Snapshot() 拿到的是同一时刻的同一组数，
         // 而引擎马上要在后台线程被释放，多取一次既浪费也可能取到 null。
@@ -539,13 +536,13 @@ public partial class MainWindow : Window
         if (_lastSnapshot is { } snap) UpdateProgress(snap);
         // 自动生成报告（方案 B/C）：用户不必再点「查看报告」。
         // 位置必须在释放内存之前——BuildReportData 读 _engine.Arena 拿分配方式与说明，
-        // 释放后 Arena 为 null，只能退回「已释放」这类固化文案，报告里就看不到
-        // 那次到底用的是大页还是 4 KB 页。这一步只在收尾路径跑，不进热路径。
+        // 释放后 Arena 为 null，只能退回「已释放」这类固化文案。
+        // 这一步只在收尾路径跑，不进热路径。
         AutoGenerateReport();
         // 释放内存，任务管理器里应能看到回落
         // 返回释放任务：交叉验证要等它完成才能启动。
-        // 两者都抢大页，压测内存没放干净就去申请，y-cruncher 会直接拿到 Win32 1450
-        //（系统资源不足），报告里出现「分配失败」而不是「内存有问题」——误导性很强。
+        // 两者都抢内存：压测内存没放干净就去申请，y-cruncher 可能直接分配失败，
+        // 报告里出现「分配失败」而不是「内存有问题」——误导性很强。
         return Task.Run(() =>
         {
             try { _engine?.Dispose(); } catch { }

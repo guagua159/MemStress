@@ -13,7 +13,7 @@ namespace MemStress.Core;
 /// - <c>Manual</c>：始终用用户填的数字，硬件变了也不动。
 /// - 输入框填 0 等价于切回 <c>Auto</c> 并立即重算（见 <see cref="RequestsAuto"/>）。
 ///
-/// 硬件指纹取「CPU 型号 + 物理核 + 总内存 + 最小 L3 + 大页粒度」。
+/// 硬件指纹取「CPU 型号 + 物理核 + 总内存 + 最小 L3 + L3 实例数」。
 /// 不取可用内存：它随别的程序浮动，同一台机器上每次启动都不同，拿它当指纹会让
 /// 「每台机器每次启动都判定为硬件变化」，优化等于没做。
 /// </summary>
@@ -47,7 +47,7 @@ public sealed class ChunkPreference
         // CPU 型号走注册表（见 SafeCpuName），不是 WMI——指纹只用来判断「要不要重算」，
         // 启动时同步调用也只需微秒级，不必等机器信息的那 4 次慢 WMI 查询。
         string cpu = SafeCpuName();
-        return $"{cpu}|{Native.PhysicalCoreCount()}|{Native.TotalPhysicalBytes()}|{minL3}|{l3.Length}|{Native.LargePageMinimum}";
+        return $"{cpu}|{Native.PhysicalCoreCount()}|{Native.TotalPhysicalBytes()}|{minL3}|{l3.Length}";
     }
 
     private static string SafeCpuName()

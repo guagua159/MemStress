@@ -85,7 +85,7 @@ the set time elapses.
 
 The UI shows elapsed time, throughput, total I/O and error count as it runs.
 
-**Run as administrator** if you can: that enables large pages (2 MB), which improves coverage.
+**No administrator rights required** — just double-click and run.
 
 Details, per-profile pattern coverage, and using it while tuning timings: [Wiki](https://github.com/guagua159/MemStress/wiki).
 
@@ -105,19 +105,31 @@ The "Report" tab shows it in the app.
 
 ## Reading the result
 
-- **Any memory error** → fail.
-- **Zero memory errors but a WHEA event** → still fail.
-- **Test aborted** → no verdict, only evidence.
-- **Everything passed** → means "no errors found in this configuration", which is not the same as the memory being reliable.
+1. **Any memory error** → fail. If errors cluster on one block and offset, suspect that address's DRAM chip or timing parameters first.
+2. **Zero memory errors but a WHEA-Logger event** → still fail.
+   - `17`: a corrected hardware error, often on a PCIe root port.
+   - `47`: a corrected memory/machine check (Component: Memory).
+   - `18` / `46`: the uncorrected versions — more serious.
+
+   Correction is not free: a normal baseline rate is fine, but a climbing rate means margin is draining away.
+3. **Test aborted** → no verdict, only evidence.
+4. **Everything passed** → means "no errors found in this configuration", which is not the same as the memory being reliable; cross-check with another tool.
 
 ## Known limits
 
-- If large pages are unavailable it falls back to 4 KB pages; coverage drops and both the UI and the report say so.
+- Every pattern covers the whole block; no sampling truncation. (Early walking-ones only tested the first 32 MiB of each block; it now walks the entire block.)
 - Only memory the user-mode allocator can reach is testable; kernel and reserved regions are not.
 - On DDR5, on-die ECC corrects single-bit errors inside the memory chip without reporting them to the system. Some weak cells can therefore stay hidden, so "zero errors" is weaker evidence on DDR5 than on DDR4.
 - It cannot tell you which DIMM is at fault. The address-to-slot mapping is not exposed to user-mode code, so locating a bad stick means swapping sticks and retesting.
 - Temperature-related instability needs a GPU load or a long run to reproduce.
 - It changes no system settings, installs no drivers and requires no reboot.
+
+## References
+
+- [MemTest86's official algorithm notes](https://www.memtest86.com/tech_memtest-algoritm.html) — the basis for this tool's patterns and parameters.
+- [RunMemtestStartup](https://github.com/rictirse/RunMemtestStartup) (rictirse) — launcher and SMBIOS collection approach.
+- [y-cruncher](https://www.numberworld.org/y-cruncher/) (Mysticial) — the non-cached workload used for cross-checking.
+- Public community memory-parameter configs from `extreme@anta777` and `absolutnew`.
 
 ## Wiki
 
@@ -128,7 +140,6 @@ The "Report" tab shows it in the app.
 - [Test patterns](https://github.com/guagua159/MemStress/wiki/Patterns-en) — what each of the 8 fault models stresses
 - [FAQ](https://github.com/guagua159/MemStress/wiki/FAQ-en) — memory usage display, CPU utilisation, report states, log cleanup
 - [Command line](https://github.com/guagua159/MemStress/wiki/CLI-en) — all self-test flags, CI integration
-- [Large pages](https://github.com/guagua159/MemStress/wiki/LargePages-en) — what they are, how to enable them, what they buy you
 
 ## Contributing
 

@@ -53,7 +53,8 @@ public partial class MainWindow
         foreach (PatternKind k in Enum.GetValues<PatternKind>())
         {
             // 勾选框只显示短名，完整说明留给下方的「测试模式说明」区。
-            items.Add(new PatternItem(Patterns.Name(k), Patterns.ShortName(k), Patterns.Description(k)));
+            // 文案不固化在构造时——见 PatternItem.Title 的说明（切语言要跟着变）。
+            items.Add(new PatternItem(Patterns.Name(k)));
         }
         PatternList.ItemsSource = items;
 
@@ -95,7 +96,8 @@ public partial class MainWindow
                 // （早先 Clear 写在 switch 之前，导致「保持不变」从不生效：
                 //  从「快速筛查」切到「自定义」时勾选被清空，用户以为设置丢了。）
                 //
-                // 若一个都没勾，引擎会回退到全部模式（见 TestOptions.Patterns）。
+                // 若一个都没勾，引擎会报错而不是回退到全部模式（2026-12-06 改，
+                // 见 TestOptions.Patterns）。界面侧则由 ValidateBeforeStart 弹窗拦住。
                 break;
         }
         SyncPatternChecks();
@@ -236,14 +238,30 @@ public partial class MainWindow
     /// 判定依据是「勾选组合里有没有 Retention」，不是「档位是不是自定义」——
     /// 「彻底」档也含 Retention，那个档位下静置时长同样要能调。
     ///
-    /// 它放在模式勾选区**里面**（而不是独立一栏）：它是那个模式的参数，
-    /// 单独摆在下面会让人不知道它归谁管。
+    /// 位置（2026-12-06）：在「测试模式」勾选区的**下面**，但不在 <c>PatternPanel</c> 里面。
+    /// 之前它放在档位下方，与「测试强度」标题相邻，读起来像是强度档的一个参数——
+    /// 其实它是 Retention 这个具体模式的参数，放在模式列表正下方才对得上语境。
+    /// 放在 <c>PatternPanel</c> 之外是必须的：那个面板只在自定义档显示，而静置时长
+    /// 在「彻底」档也要能调（那里同样含 Retention）。
     /// </summary>
     private void UpdateRetentionVisibility()
     {
         if (RetentionPanel == null) return;
         bool uses = _checkedPatterns.Contains("Retention");
         RetentionPanel.Visibility = uses ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// 界面语言切换后刷新模式勾选区的文案。
+    ///
+    /// 勾选框的文字是代码生成的（不是 XAML 里的 DynamicResource），语言包替换不会自动刷新它们——
+    /// 不调这里就会出现「中文界面显示英文模式名、英文界面显示中文模式名」。
+    /// </summary>
+    private void RefreshPatternListLanguage()
+    {
+        if (PatternList?.ItemsSource is not System.Collections.IEnumerable list) return;
+        foreach (var item in list)
+            if (item is PatternItem pi) pi.RefreshLanguage();
     }
 
     /// <summary>当前勾选的模式名列表（给 TestOptions 用）。</summary>
@@ -263,7 +281,14 @@ public partial class MainWindow
         if (saved == null || saved.Length == 0)
         {
             // 没有勾选记录（首次运行、或偏好来自旧版本）：按档位兜底。
+            //
+            // **必须同时设 ProfileBox.SelectedIndex**：否则下拉框停在 XAML 默认的
+            // 「快速筛查」，而下面的勾选区按 profile（可能是「自定义」）显示——
+            // 用户会看到「档位写着快速筛查、下面却摆着一排自定义勾选框」的矛盾状态。
+            // （实测：偏好里 profileIndex=2 而 patterns=[] 时就是这个现象；
+            //   那份偏好是「取消全部勾选」时存下来的。）
             ApplyProfilePatterns(profile);
+            SetProfileIndex(profile);
             UpdatePatternVisibility(profile);
             return;
         }
@@ -273,6 +298,7 @@ public partial class MainWindow
         if (_checkedPatterns.Count == 0)
         {
             ApplyProfilePatterns(profile);
+            SetProfileIndex(profile);
             UpdatePatternVisibility(profile);
             return;
         }
@@ -283,10 +309,25 @@ public partial class MainWindow
         // 用户上次用的是「快速筛查」，重启后不该看到「自定义」这种让人以为
         // 自己的设置没被记住的标签。
         var matched = MatchProfile();
-        _suppressPatternEvent = true;
-        try { ProfileBox.SelectedIndex = (int)matched; }
-        finally { _suppressPatternEvent = false; }
+        SetProfileIndex(matched);
         UpdatePatternVisibility(matched);
+    }
+
+    /// <summary>
+    /// 设置档位下拉框，且不触发「档位切换」的副作用（不重写勾选组合）。
+    ///
+    /// 用 <c>_suppressPatternEvent</c> 挡掉 SelectionChanged 里的
+    /// <c>ApplyProfilePatterns</c>——那个方法会**覆盖**当前勾选组合，
+    /// 而这里只是想改下拉框显示的值（勾选已经由调用方设好了）。
+    ///
+    /// 不设下拉框会造成「下拉框显示的档位」与「下面勾选区是否可见」不一致：
+    /// 用户看到「快速筛查」却摊着一排自定义勾选框。
+    /// </summary>
+    private void SetProfileIndex(StressProfile profile)
+    {
+        _suppressPatternEvent = true;
+        try { ProfileBox.SelectedIndex = (int)profile; }
+        finally { _suppressPatternEvent = false; }
     }
 
     /// <summary>

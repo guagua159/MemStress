@@ -36,8 +36,6 @@ public sealed class TestOptions
     /// <summary>块大小（MiB）。每块独立分配，便于定位错误地址。</summary>
     public int ChunkMiB { get; set; } = 256;
 
-    public bool UseLargePages { get; set; } = true;
-
     /// <summary>按时间跑的秒数。压测总是按时长运行，跑满即自然结束。</summary>
     public int DurationSeconds { get; set; } = 600;
 
@@ -93,11 +91,19 @@ public sealed class TestOptions
             // Quick 用共享列表但要拷贝一份：调用方（如 Metrics.ActivePatterns）会长期持有
             // 返回的数组，不能把静态可变数组直接交出去——此前每次访问都分配新数组，语义保持不变。
             StressProfile.Quick => (string[])QuickPatterns.Clone(),
+            // 自定义一个都没勾：**抛异常**，不再静默回退到全部模式（2026-12-06 改）。
+            //
+            // 为什么改：静默回退意味着用户明明取消了所有勾选，跑的却是全部 8 种模式，
+            // 其中包含 Retention——那意味着**静置 5 分钟起步**。用户以为「什么都没勾 =
+            // 快速跑一下」，实际拿到的是最慢的那一档，而且界面上还写着「一个模式都没勾，
+            // 将按全部模式运行」，等于把一个反直觉的行为写成了「规则」。
+            //
+            // 「没跑却显示通过」的危险性由**弹窗报错**接住：用户点了开始就得到明确提示，
+            // 而不是跑完一��再告诉他「其实跑了全部」。
             StressProfile.Custom => CustomPatterns.Length > 0
                 ? CustomPatterns
-                // 自定义一个都没勾：跑全部，而不是什么都不跑。
-                // 「没跑却显示通过」比「跑了太久」危险得多。
-                : AllPatterns,
+                : throw new ArgumentException(
+                    "自定义模式下没有勾选任何测试模式。请至少勾选一种再开始测试。"),
             _ => AllPatterns
         };
 
@@ -130,7 +136,7 @@ public sealed class TestOptions
         // Retention 的静置时长只在跑该模式时有意义，其余模式下不显示，避免噪音。
         string settle = OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
             ? $" | 静置 {RetentionSeconds}s" : "";
-        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 大页 {(UseLargePages ? "开" : "关")}{stop}{settle}";
+        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 4 KB 页{stop}{settle}";
     }
 
     /// <summary>
@@ -149,6 +155,6 @@ public sealed class TestOptions
         string settle = OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
             ? UiLanguage.L("Opt.Settle", RetentionSeconds) : "";
         return UiLanguage.L("Opt.Line", Profile, size, Threads, ChunkMiB, dur,
-            UiLanguage.L(UseLargePages ? "Opt.LargePageOn" : "Opt.LargePageOff")) + stop + settle;
+            UiLanguage.L("Opt.Page4K")) + stop + settle;
     }
 }

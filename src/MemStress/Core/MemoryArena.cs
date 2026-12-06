@@ -3,7 +3,14 @@ using System.Runtime.InteropServices;
 
 namespace MemStress.Core;
 
-public enum AllocationKind { LargePages, Normal }
+/// <summary>
+/// 内存分配方式。**目前只有 <see cref="Normal"/>（4 KB 页）一种**——大页已于 2026-12-06 移除
+/// （见 <see cref="MemoryArena"/> 的说明）。
+///
+/// 枚举本身保留：它进报告的「分配方式」字段（<c>AllocationKind</c>），下游可能按该列名解析，
+/// 删掉会改报告结构。将来若要加回大页或别的方式，这里有现成的位置。
+/// </summary>
+public enum AllocationKind { Normal }
 
 /// <summary>一块已分配并可直接读写的测试内存。</summary>
 public sealed unsafe class MemoryBlock
@@ -34,9 +41,20 @@ public sealed unsafe class MemoryBlock
 }
 
 /// <summary>
-/// 内存分配器：优先大页（每块按大页尺寸对齐），失败或权限不足时整体回退到普通页。
-/// 全部大页失败的原因通常是「锁定页面」特权未授予——该权限在客户端 Windows 默认是「未定义」，
-/// 需在 secpol.msc 里授权且下次登录生效；AdjustTokenPrivileges 返回 ERROR_NOT_ALL_ASSIGNED 就是直接信号。
+/// 内存分配器：按块分配，每块用 <c>VirtualAllocExNuma</c> 落在指定 NUMA 节点上。
+///
+/// **不使用大页**（2026-12-06 移除）。移除前的实测结论：
+/// · 吞吐 16.52（大页）vs 16.14（4 KB）GiB/s——差异 2.3%，噪声级；
+/// · 故障注入检出（BusLane）两者都是 200 条，无差异；
+/// · 大页要求 <c>SeLockMemoryPrivilege</c>（管理员），让「普通用户可用」变成「管理员可用」；
+/// · 大页要物理连续的区间，碎片化后失败 err=1450，整批释放重来一遍（分配变慢）；
+/// · 还会与 y-cruncher 交叉验证抢大页（压测内存没放干净 → 对手直接分配失败）。
+///
+/// 而大页本来就不解决检测力问题：MemTest86 官方算法说明（memtest86.com/tech_memtest-algoritm.html）
+/// 列出的干扰源是 caching / buffering / out-of-order execution，对应解法是 Modulo-X 与
+/// 非临时写——本项目两者都已实现（<c>StressEngine.Patterns.cs</c> 的 nonTemporal、
+/// <c>StressEngine.ModuloX.cs</c> 的跨步访问）。大页解决的是 TLB 压力，那是性能问题，
+/// 不是「坏单元读不出来」的问题。
 /// </summary>
 public static unsafe class MemoryArena
 {
@@ -49,10 +67,9 @@ public static unsafe class MemoryArena
     }
 
     /// <summary>
-    /// 按块分配。largePageFirst=true 时先试大页；任何一块大页失败则全部释放改用普通页，
-    /// 避免「一半大页一半 4K」造成覆盖率不一致却不自知。
+    /// 按块分配。每块 4 KB 页，落在指定 NUMA 节点上。
     /// </summary>
-    public static Result Allocate(long totalBytes, int chunkBytes, int numaNodes, bool largePageFirst,
+    public static Result Allocate(long totalBytes, int chunkBytes, int numaNodes,
         Action<long>? progress = null, CancellationToken ct = default)
     {
         // 块大小契约（审计 F 项，2026-12-01）：≥ 1 MiB 且为 32 的倍数。
@@ -67,58 +84,26 @@ public static unsafe class MemoryArena
         chunkBytes = Math.Max(chunkBytes, 1 << 20);
         int chunkCount = (int)Math.Max(1, totalBytes / chunkBytes);
 
-        if (largePageFirst)
-        {
-            uint lpMin = Native.LargePageMinimum;
-            if (lpMin > 0 && Native.TryEnableLockPagesPrivilege())
-            {
-                // 大页要求单次分配大小是 lpMin 的整数倍。早先只把「单块大小」向上对齐，
-                // 块数却仍按未对齐的块大小算，于是块大小 < lpMin 时总量直接翻倍
-                // （实测：请求 1216 MiB / 1 MiB 块 → 实际分配 2432 MiB）。
-                // 这里先把块大小对齐，再用对齐后的大小算块数，总量才对得上。
-                int alignedChunk = (int)AlignUp(chunkBytes, lpMin);
-                int alignedCount = (int)Math.Max(1, totalBytes / alignedChunk);
-                var large = TryAllocateChunks(alignedChunk, alignedCount, numaNodes, lpMin, progress, ct, out string err);
-                if (large != null)
-                {
-                    large.Kind = AllocationKind.LargePages;
-                    large.Note = UiLanguage.L("Alloc.LargePages", lpMin / 1024, large.Blocks.Count);
-                    return large;
-                }
-                // 大页失败，回退
-                var normal = TryAllocateChunks(chunkBytes, chunkCount, numaNodes, 0, progress, ct, out string err2);
-                if (normal == null) throw new OutOfMemoryException($"普通页分配也失败：{err2}");
-                normal.Kind = AllocationKind.Normal;
-                normal.Note = UiLanguage.L("Alloc.LargeFailed", err);
-                return normal;
-            }
-            var fb = TryAllocateChunks(chunkBytes, chunkCount, numaNodes, 0, progress, ct, out string err3);
-            if (fb == null) throw new OutOfMemoryException($"分配失败：{err3}");
-            fb.Kind = AllocationKind.Normal;
-            fb.Note = UiLanguage.L("Alloc.NoPrivilege");
-            return fb;
-        }
-
-        var plain = TryAllocateChunks(chunkBytes, chunkCount, numaNodes, 0, progress, ct, out string e4);
+        var plain = TryAllocateChunks(chunkBytes, chunkCount, numaNodes, progress, ct, out string e4);
         if (plain == null) throw new OutOfMemoryException($"分配失败：{e4}");
         plain.Kind = AllocationKind.Normal;
         plain.Note = UiLanguage.L("Alloc.Plain4K");
         return plain;
     }
 
-    private static Result? TryAllocateChunks(int chunkBytes, int chunkCount, int numaNodes, uint align,
+    private static Result? TryAllocateChunks(int chunkBytes, int chunkCount, int numaNodes,
         Action<long>? progress, CancellationToken ct, out string error)
     {
         error = "";
         var result = new Result();
-        long size = align > 1 ? AlignUp(chunkBytes, align) : chunkBytes;
+        long size = chunkBytes;
         long done = 0;
         try
         {
             for (int i = 0; i < chunkCount; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                uint flags = Native.MEM_COMMIT | Native.MEM_RESERVE | (align > 1 ? Native.MEM_LARGE_PAGES : 0);
+                uint flags = Native.MEM_COMMIT | Native.MEM_RESERVE;
                 int node = numaNodes > 1 ? i % numaNodes : 0;
                 IntPtr p = Native.VirtualAllocExNuma(Native.GetCurrentProcess(), IntPtr.Zero, (UIntPtr)(ulong)size,
                     flags, Native.PAGE_READWRITE, (uint)node);
@@ -130,7 +115,7 @@ public static unsafe class MemoryArena
                     result.Blocks.Clear();
                     return null;
                 }
-                var block = new MemoryBlock { Index = i, Base = (byte*)p, Size = size, NumaNode = node, Kind = align > 1 ? AllocationKind.LargePages : AllocationKind.Normal };
+                var block = new MemoryBlock { Index = i, Base = (byte*)p, Size = size, NumaNode = node, Kind = AllocationKind.Normal };
                 result.Blocks.Add(block);
                 done += size;
                 progress?.Invoke(done);
@@ -139,24 +124,20 @@ public static unsafe class MemoryArena
         }
         catch (Exception)
         {
-            // 大页一旦提交就只能显式释放。这里原先只捕 OperationCanceledException，
-            // 中途抛出的其它异常（List 扩容失败等）会把已提交的大页永久漏掉——
-            // 大页是系统级稀缺资源，泄漏后连下次分配都会失败。一律先还再抛。
+            // 已提交的内存必须还回去，否则进程退出前这段时间里内存一直占着，
+            // 下一轮分配会失败。一律先还再抛。
             foreach (var b in result.Blocks) b.Release();
             result.Blocks.Clear();
             throw;
         }
     }
 
-    private static long AlignUp(long v, uint align) => (v + align - 1) / align * align;
-
     public static string DescribeWin32(int code) => code switch
     {
-        5 => "拒绝访问（大页需要「锁定页面」特权）",
+        5 => "拒绝访问",
         8 => "内存不足",
-        87 => "参数错误（大页要求分配大小与地址均为大页倍数）",
-        1314 => "权限不足（缺少 SeLockMemoryPrivilege）",
-        1450 => "系统资源不足：大页是系统级稀缺资源，已被其他进程占满；可关闭大页重试，或先退出占用大页的程序",
+        87 => "参数错误",
+        1450 => "系统资源不足：可用内存不足，或被其它进程占用",
         1455 => "页面文件太小",
         _ => "未知"
     };

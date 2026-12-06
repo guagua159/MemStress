@@ -40,7 +40,6 @@
         <TextBlock x:Name="HeaderSub" Text="{DynamicResource App.Subtitle}" Foreground="#9FB3C8"
                    Margin="12,0,0,0" VerticalAlignment="Center" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <TextBlock x:Name="ElevationText" Foreground="#FFC857" VerticalAlignment="Center" Margin="0,0,12,0" />
           <!-- 语言切换：ComboBox 里两项固定写「中文 / English」，不随语言变化——
                语言名总是用自己的语言写，这样界面变成英文后用户仍能找回中文。 -->
           <ComboBox x:Name="LanguageBox" Width="104" VerticalAlignment="Center" Margin="0,0,12,0"
@@ -49,8 +48,6 @@
             <ComboBoxItem Content="中文" Tag="zh" />
             <ComboBoxItem Content="English" Tag="en" />
           </ComboBox>
-          <Button x:Name="RestartElevatedButton" Content="{DynamicResource Btn.RestartElevated}" Click="RestartElevatedButton_Click"
-                  VerticalAlignment="Center" Margin="0,0,12,0" Padding="8,2" ToolTip="{DynamicResource Btn.RestartElevatedTip}" />
           <Button x:Name="StartButton" Content="{DynamicResource Btn.Start}" Click="StartButton_Click" Background="#2E7D32" Foreground="White"
                   BorderThickness="0" Padding="18,6" FontWeight="SemiBold" />
           <Button x:Name="StopButton" Content="{DynamicResource Btn.Stop}" Click="StopButton_Click" IsEnabled="False" Padding="18,6" />
@@ -92,20 +89,6 @@
 
                   <!-- 内存占用固定为物理总量的 75%（实测不触发换页的较高值），不再暴露滑块。 -->
 
-                  <!-- 静置时长：Retention 模式（保留时间测试）的静置秒数。
-                       放在「内存占用」下面——两者都是跟内存直接相关的参数，
-                       挤在参数栏下半部分反而不好找。
-                       只在**会跑保留时间测试**时显示（可见性由勾选组合决定，
-                       不是由档位决定——「彻底」档也含 Retention，那个档位下要能调）。 -->
-                  <StackPanel x:Name="RetentionPanel" Visibility="Collapsed" Margin="0,0,0,8">
-                    <TextBlock Text="{DynamicResource Label.RetentionSeconds}" Style="{StaticResource MetricLabel}"
-                               TextWrapping="Wrap" />
-                    <TextBox x:Name="RetentionBox" Text="300" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"
-                             InputMethod.IsInputMethodEnabled="False" />
-                    <TextBlock Text="{DynamicResource Hint.Retention}" Style="{StaticResource MetricLabel}"
-                               TextWrapping="Wrap" Margin="0,2,0,0" />
-                  </StackPanel>
-
                   <!-- 测试模式：只在「自定义」档时暴露勾选框。
                        其它档已经用档位名表达了「跑哪几种」，再摆一排勾选框是冗余。
                        非自定义档时下面的 PatternSummary 列出该档包含哪些模式，信息不丢。 -->
@@ -125,6 +108,22 @@
                   </StackPanel>
                   <TextBlock x:Name="PatternSummary" Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
                              Margin="0,4,0,0" />
+
+                  <!-- 静置时长：Retention 模式（保留时间测试）的静置秒数。
+                       放在「测试模式」下面——它只对 Retention 模式有意义，紧跟在模式列表
+                       后面，用户勾了「保留时间」就能在同一屏里看到并调整它，不必往回翻。
+                       它在 PatternPanel **之外**：可见性由「勾选组合里有没有 Retention」决定，
+                       而不是由档位决定（「彻底」档也含 Retention，那个档位下同样要能调）。
+                       之前放在档位下方，与「测试强度」标题相邻，读起来像是强度档的一部分——
+                       其实它是某个具体模式的参数。 -->
+                  <StackPanel x:Name="RetentionPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                    <TextBlock Text="{DynamicResource Label.RetentionSeconds}" Style="{StaticResource MetricLabel}"
+                               TextWrapping="Wrap" />
+                    <TextBox x:Name="RetentionBox" Text="300" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"
+                             InputMethod.IsInputMethodEnabled="False" />
+                    <TextBlock Text="{DynamicResource Hint.Retention}" Style="{StaticResource MetricLabel}"
+                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                  </StackPanel>
 
                   <!-- 两栏参数用 Grid 按行对齐，而不是两个各自独立的 StackPanel。
                        各自成栏时，右栏多出来的说明文字会把右侧撑高，导致左右两个输入框
@@ -183,13 +182,6 @@
                   <TextBox x:Name="StopOnErrorsBox" Text="0" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"
                              InputMethod.IsInputMethodEnabled="False" />
 
-                  <!-- CheckBox 的 Content 是 object，直接用 DynamicResource 得不到换行：
-                       英文标签比中文长 40%，在 330px 窄栏里会被裁成「needs lock-pac」。
-                       改用内嵌 TextBlock 并开 TextWrapping，让它按栏宽折行。 -->
-                  <CheckBox x:Name="LargePageCheck" IsChecked="True" Checked="UiChanged" Unchecked="UiChanged" Margin="0,10,0,0"
-                            ToolTip="{DynamicResource Tip.LargePage}">
-                    <TextBlock Text="{DynamicResource Check.LargePage}" TextWrapping="Wrap" />
-                  </CheckBox>
                   <!-- 交叉验证是可选项：默认关闭，因为它会额外花几十分钟到几小时 -->
                   <CheckBox x:Name="CrossCheckBox" Checked="UiChanged" Unchecked="UiChanged" Margin="0,10,0,0">
                     <TextBlock Text="{DynamicResource Check.CrossCheck}" TextWrapping="Wrap" />
@@ -465,34 +457,12 @@
         </ScrollViewer>
       </TabItem>
 
-      <!-- ========== 说明页 ========== -->
-      <TabItem Header="{DynamicResource Tab.Methods}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="4">
-          <StackPanel>
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <TextBlock Text="{DynamicResource Section.Rules}" Style="{StaticResource H2}" />
-                <TextBlock Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
-                           Text="{DynamicResource Rules.Body}" />
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <TextBlock Text="{DynamicResource Section.Limits}" Style="{StaticResource H2}" />
-                <TextBlock Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
-                           Text="{DynamicResource Limits.Body}" />
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <TextBlock Text="{DynamicResource Section.Refs}" Style="{StaticResource H2}" />
-                <TextBlock Style="{StaticResource MetricLabel}" TextWrapping="Wrap"
-                           Text="{DynamicResource Refs.Body}" />
-              </StackPanel>
-            </Border>
-          </StackPanel>
-        </ScrollViewer>
-      </TabItem>
+      <!-- ========== 说明页 ==========
+           已于 2026-12-06 删除：判读规则、已知局限、参考资料三块内容移到了
+           README（中文）/ README.en.md（英文）与 GitHub Wiki。
+           理由：这一页的内容是**静态说明**，看一遍就不会再看；而它占着标签栏
+           最后一个位置，还让界面显得比实际功能复杂。
+           静态文档属于文档，不属于界面。 -->
     </TabControl>
   </DockPanel>
 </Window>

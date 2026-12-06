@@ -59,8 +59,6 @@ public partial class MainWindow
         // 静置秒数要恢复（它是 Retention 模式的参数，用户可能特意调过）。
         RetentionBox.Text = p.RetentionSeconds.ToString();
 
-        LargePageCheck.IsChecked = p.LargePages;
-
         // 交叉验证档位：控件项由 InitCrossCheckUi 填充，可能还没填好，所以包一层。
         try
         {
@@ -90,7 +88,17 @@ public partial class MainWindow
 
         var p = new UiPreference
         {
-            ProfileIndex = Math.Max(0, ProfileBox.SelectedIndex),
+            // 存「实际匹配到的档位」而不是下拉框当前值。
+            //
+            // 两者在「自定义」档且一个都没勾时不同：下拉框会被切到「自定义」，
+            // 但勾选组合为空。下次启动时 RestorePatternChecks 走「patterns 为空」的兜底路径，
+            // 用 profileIndex 决定显示哪个档——若那里存的是「自定义」，就会出现
+            // 「下拉框写着快速筛查、下面却摊着一排自定义勾选框」的矛盾状态
+            // （实测：取消全部勾选后存盘，重启即复现）。
+            //
+            // 存 MatchProfile() 的结果：它按**实际勾选组合**判定档位，
+            // 组合为空时返回 Custom，而空组合的兜底路径会按 profileIndex 重新选档。
+            ProfileIndex = (int)MatchProfile(),
             // 存勾选的模式列表而不只是档位：档位只是快捷设置，
             // 用户手动改过勾选后，档位会变成「自定义」，只存档位就丢了具体组合。
             Patterns = CheckedPatterns(),
@@ -99,7 +107,6 @@ public partial class MainWindow
             RetentionSeconds = int.TryParse(RetentionBox.Text.Trim(), out int rs)
                 ? Math.Clamp(rs, StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds)
                 : 300,
-            LargePages = LargePageCheck.IsChecked == true,
             CrossCheck = CrossCheckBox.IsChecked == true,
             CrossCheckPreset = Math.Max(0, CrossCheckPresetBox.SelectedIndex)
         };

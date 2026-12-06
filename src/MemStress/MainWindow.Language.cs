@@ -57,6 +57,10 @@ public partial class MainWindow
         // 若等 WMI 采集完才刷，采集前切语言会让标注留在旧语言（滑块删除后引入的回归）。
         ApplyChunkRecommendation();
 
+        // 模式勾选框的文字是代码生成的（PatternItem.Title/Description 按当前语言现算），
+        // 语言包替换不会自动刷新它们——必须显式通知，否则会留下旧语言的模式名。
+        RefreshPatternListLanguage();
+
         // 模式说明随档位变化。
         UpdatePatternText();
 
@@ -67,7 +71,7 @@ public partial class MainWindow
                 UiLanguage.L("Label.MachineDetail", info["cpu"], info["physicalCores"], info["cpuThreads"]) + "\n" +
                 UiLanguage.L("Label.MainboardDetail", info["mainboard"], info["bios"]) + "\n" +
                 UiLanguage.L("Label.MemoryDetail", info["totalPhysicalMiB"], info["availablePhysicalMiB"]) + "\n" +
-                UiLanguage.L("Label.PageDetail", info["largePageMinimumKB"], info["numaNodes"]);
+                UiLanguage.L("Label.PageDetail", info["numaNodes"]);
         }
         LogDirText.Text = UiLanguage.L("Label.LogRoot") + $": {AppPaths.LogsRoot}";
     }

@@ -100,6 +100,16 @@ public sealed unsafe partial class StressEngine : IDisposable
         Interlocked.Exchange(ref _stoppedByWorkerFault, 0);
         lock (_reportLock) { _reportedPerScope.Clear(); _reportedAddrs.Clear(); }
 
+        // **在分配内存之前**校验模式列表。
+        //
+        // `_opt.Patterns` 是惰性属性，自定义档一个模式都没勾时它抛异常
+        // （2026-12-06 起不再静默按全部模式跑，见 TestOptions.Patterns）。
+        // 若不在这里先读一次，那个异常会在 worker 线程里抛（WorkerLoop 的 patterns 行），
+        // 被当成「worker 异常中止」——引擎进入中止态，而调用方还在等「正常跑完」，
+        // 于是永远等下去（实测：CLI --profile custom 挂住，进程 CPU 0.2 秒不动）。
+        // 在这里读一次，异常就同步抛给调用方，调用方能给出准确的提示并正常退出。
+        var plannedPatterns = _opt.Patterns.Select(Patterns.Parse).ToArray();
+
         long target = _opt.FixedMiB > 0
             ? (long)_opt.FixedMiB * 1024 * 1024
             : (long)(Native.AvailablePhysicalBytes() * _opt.MemoryPercent);
@@ -107,9 +117,9 @@ public sealed unsafe partial class StressEngine : IDisposable
 
         int threads = _opt.Threads > 0 ? _opt.Threads : Native.PhysicalCoreCount();
         int numa = Native.NumaNodeCount();
-        StatusChanged?.Invoke($"正在分配 {target / 1048576} MiB（{( _opt.UseLargePages ? "优先大页" : "普通页")}，{numa} 个 NUMA 节点）…");
+        StatusChanged?.Invoke($"正在分配 {target / 1048576} MiB（4 KB 页，{numa} 个 NUMA 节点）…");
 
-        _arena = MemoryArena.Allocate(target, _opt.ChunkMiB * 1024 * 1024, numa, _opt.UseLargePages,
+        _arena = MemoryArena.Allocate(target, _opt.ChunkMiB * 1024 * 1024, numa,
             done => StatusChanged?.Invoke($"已分配 {done / 1048576} MiB / {target / 1048576} MiB…"), _cts.Token);
 
         StatusChanged?.Invoke($"分配完成：{_arena.TotalBytes / 1048576} MiB，{_arena.Note}；启动 {threads} 个 worker");
@@ -120,12 +130,15 @@ public sealed unsafe partial class StressEngine : IDisposable
         for (int i = 0; i < threads; i++)
         {
             int idx = i;
-            _threads[i] = new Thread(() => WorkerLoop(idx)) { IsBackground = true, Name = $"memstress-worker-{idx}", Priority = ThreadPriority.AboveNormal };
+            // plannedPatterns 在 Start() 里已经校验过（见那里的说明），这里直接传下去，
+            // 不让 worker 再去读 _opt.Patterns —— 惰性属性在 worker 里抛异常会被误判成
+            // 「worker 异常中止」，让调用方永远等不到收尾。
+            _threads[i] = new Thread(() => WorkerLoop(idx, plannedPatterns)) { IsBackground = true, Name = $"memstress-worker-{idx}", Priority = ThreadPriority.AboveNormal };
             _threads[i].Start();
         }
     }
 
-    private void WorkerLoop(int workerIndex)
+    private void WorkerLoop(int workerIndex, PatternKind[] plannedPatterns)
     {
         try
         {
@@ -134,7 +147,7 @@ public sealed unsafe partial class StressEngine : IDisposable
             for (int i = workerIndex; i < _arena!.Blocks.Count; i += _threads.Length)
                 mine.Add(_arena.Blocks[i]);
 
-            var patterns = _opt.Patterns.Select(Patterns.Parse).ToArray();
+            var patterns = plannedPatterns;
             int pass = 0;
             while (!ct.IsCancellationRequested)
             {

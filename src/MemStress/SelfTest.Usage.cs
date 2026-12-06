@@ -35,10 +35,11 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --profile NAME        quick | thorough | custom
   --pattern NAME        只跑一个模式（MovingInversion / AddressAsData / RandomFill /
                         BlockCopy / WalkingOnes / Checkerboard / ModuloX / Retention）
+  --patterns A,B,C      自定义档（--profile custom）要跑哪些模式，逗号分隔。
+                        一个都不给会报错退出（不再静默按全部模式跑）。
   --retention-seconds N 保留时间测试的静置秒数（默认 300，范围 180–3600）
   --inject-fault NAME   注入的故障类型（ByteFlip / StuckAt / BitFlip / BusLane /
                         AddressAlias / Coupling / RowStripe / Burst / Intermittent）
-  --no-large-pages      强制用 4 KB 页，便于对比大页影响
   --stop-on-errors N    累计错误数达到 N 时自动停止；0=不自动停止（默认）
   --stop-on-first-error 配合 --inject-error：检出第一条错误就结束（矩阵用，--seconds 变上限）
   --skip-sysinfo        跳过 WMI 机器信息采集（矩阵用，省 2 秒/格；报告里机型字段留空）

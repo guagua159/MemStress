@@ -17,7 +17,7 @@ namespace MemStress;
 ///   1) 小于 1 MiB 的块被拒（抛 ArgumentOutOfRangeException）；
 ///   2) 非 32 倍数的块被拒；
 ///   3) 合法值照常放行（防止断言写过头，把正常请求也拒掉）。
-/// 第 3 项用最小合法值直接调 Win32 分配 1 MiB，立即释放，不触碰大页。
+/// 第 3 项用最小合法值直接调 Win32 分配 1 MiB，立即释放。
 /// </summary>
 public static partial class SelfTest
 {
@@ -33,7 +33,7 @@ public static partial class SelfTest
         Console.WriteLine("[arena-guard] 3) 合法值（最小 1 MiB）必须放行");
         try
         {
-            var r = MemoryArena.Allocate(1 << 20, 1 << 20, 1, largePageFirst: false);
+            var r = MemoryArena.Allocate(1 << 20, 1 << 20, 1);
             bool ok = r.Blocks.Count == 1 && r.Blocks[0].Size == (1 << 20);
             foreach (var b in r.Blocks) b.Release();
             Console.WriteLine($"[arena-guard]   {(ok ? "OK  " : "FAIL")} 分配到 {r.Blocks.Count} 块，首块 {r.Blocks[0].Size / 1024} KiB");
@@ -55,7 +55,7 @@ public static partial class SelfTest
         try
         {
             // totalBytes 给够，确保被拒的原因只能是 chunkBytes 而不是总量。
-            var r = MemoryArena.Allocate(4L << 20, chunkBytes, 1, largePageFirst: false);
+            var r = MemoryArena.Allocate(4L << 20, chunkBytes, 1);
             foreach (var b in r.Blocks) b.Release();
             Console.WriteLine($"[arena-guard]   FAIL {label} 未被拒绝（分到了 {r.Blocks.Count} 块）");
             return false;

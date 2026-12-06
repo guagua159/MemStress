@@ -3,7 +3,7 @@ using MemStress.Core;
 namespace MemStress;
 
 /// <summary>
-/// 块大小推荐的自检。显式传入 L3 实例数组与大页尺寸，不用本机探针——
+/// 块大小推荐的自检。显式传入 L3 实例数组，不用本机探针——
 /// 这样同一组输入在任意机器上得到同一组输出，CI 里也能跑。
 /// 机型与期望值见 docs/chunk-sizing-design.md 第 6.3 节。
 /// </summary>
@@ -13,7 +13,6 @@ public static partial class SelfTest
     {
         const long MiB = 1024L * 1024;
         const long GiB = 1024L * MiB;
-        const uint Lp2M = 2u * 1024 * 1024;
 
         // 每组：(机型, targetBytes 即可用内存×0.85, 物理核, L3 实例数组, 期望 MiB)
         // 期望值来自设计文档的推导，不是从实现里抄的——否则自检只会复述实现。
@@ -33,7 +32,7 @@ public static partial class SelfTest
         int fail = 0;
         foreach (var c in cases)
         {
-            int got = ChunkSizing.RecommendChunkMiB(c.Target, c.Cores, c.L3, Lp2M);
+            int got = ChunkSizing.RecommendChunkMiB(c.Target, c.Cores, c.L3);
 
             // 下限自 2026-12-02 起是固定 16 MiB（与 MemTest86 MINMEMRANGEMB 同值），
             // 不再随 L3 变——检测力由 Slice 保证，下限只防块数爆炸。见 ChunkSizing 类注释。

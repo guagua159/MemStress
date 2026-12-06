@@ -1,4 +1,4 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:s="clr-namespace:System;assembly=System.Runtime">
 
@@ -13,8 +13,6 @@
   <s:String x:Key="App.Subtitle">Memory stress test · Structured error log · WHEA monitor</s:String>
 
   <!-- Top bar -->
-  <s:String x:Key="Btn.RestartElevated">Restart as Admin</s:String>
-  <s:String x:Key="Btn.RestartElevatedTip">Large pages need SeLockMemoryPrivilege. Click to accept the UAC prompt and restart.</s:String>
   <s:String x:Key="Btn.Start">Start Test</s:String>
   <s:String x:Key="Btn.Stop">Stop</s:String>
   <s:String x:Key="Btn.Language">Language</s:String>
@@ -26,7 +24,6 @@
   <s:String x:Key="Tab.Stress">Stress</s:String>
   <s:String x:Key="Tab.Report">Report</s:String>
   <s:String x:Key="Tab.Yc">y-cruncher</s:String>
-  <s:String x:Key="Tab.Methods">Method &amp; Limits</s:String>
 
   <!-- Stress page: parameters -->
   <s:String x:Key="Section.Intensity">Test Intensity</s:String>
@@ -35,9 +32,9 @@
 <s:String x:Key="Profile.Thorough">Thorough — all 8 patterns (slow, but the best coverage)</s:String>
   <s:String x:Key="Profile.Custom">Custom — pick the patterns yourself</s:String>
   <s:String x:Key="Label.Patterns">Test patterns (tick to choose)</s:String>
-  <s:String x:Key="Hint.Patterns">Tick the patterns you want. Ticking none runs all of them.</s:String>
+  <s:String x:Key="Hint.Patterns">Tick the patterns you want. At least one must be ticked to start a test.</s:String>
   <s:String x:Key="Pattern.Summary">Includes: {0}</s:String>
-  <s:String x:Key="Pattern.NoneSelected">(No pattern ticked — all patterns will run)</s:String>
+  <s:String x:Key="Pattern.NoneSelected">(No pattern ticked — please tick at least one)</s:String>
   
   
 
@@ -52,8 +49,6 @@
 
   <s:String x:Key="Label.StopOnErrors">Stop after N errors (0 = off)</s:String>
 
-  <s:String x:Key="Check.LargePage">Prefer large pages (2 MB, better coverage)</s:String>
-  <s:String x:Key="Tip.LargePage">Requires SeLockMemoryPrivilege. Without it the tool falls back to 4 KB pages and says so in the UI and the report.</s:String>
   <s:String x:Key="Check.CrossCheck">Run y-cruncher cross-check after the test (optional)</s:String>
   <s:String x:Key="Label.CrossCheckPreset">Preset</s:String>
   <s:String x:Key="Hint.CrossCheck">Verifies with a different workload; takes a while, off by default.</s:String>
@@ -95,7 +90,7 @@
 
   <!-- y-cruncher page -->
   <s:String x:Key="Section.YcWhat">What this is</s:String>
-  <s:String x:Key="Yc.Intro">y-cruncher has no GUI: you type command-line options by hand and read the log yourself. This page is its front end — pick a preset, watch progress, read the verdict. It runs a non-cached workload (bignum math over large pages), covering IMC and cache-hierarchy stability that the built-in patterns cannot reach.</s:String>
+  <s:String x:Key="Yc.Intro">y-cruncher has no GUI: you type command-line options by hand and read the log yourself. This page is its front end — pick a preset, watch progress, read the verdict. It runs a non-cached workload (bignum math over lots of memory), covering IMC and cache-hierarchy stability that the built-in patterns cannot reach.</s:String>
   <s:String x:Key="Label.Status">Status</s:String>
   <s:String x:Key="Yc.Detecting">Detecting…</s:String>
   <s:String x:Key="Btn.OpenSite">Website</s:String>
@@ -120,12 +115,6 @@
   <s:String x:Key="Yc.WhyBody">y-cruncher's license permits free mirroring but restricts it to non-commercial use and may change at any time — so this project ships nothing and you fetch it from the official site into tools\ycruncher\. The program downloads no binaries and never silently replaces your files.&#10;&#10;Note: y-cruncher's stress mode ignores -o — its stdout goes through WriteConsoleW, so plain redirection yields an empty file. The official route is the logfile:"..." launch option, which this tool passes automatically and then archives.</s:String>
 
   <!-- Method & limits -->
-  <s:String x:Key="Section.Rules">Verdict Rules</s:String>
-  <s:String x:Key="Rules.Body">1. Any memory error → fail. If errors cluster on one block and offset, suspect that address's DRAM chip or timing parameters first.&#10;2. Zero memory errors but WHEA-Logger events → still fail. Event 17 is a corrected hardware error (often PCIe root port); 47 is a corrected memory/machine check (Component: Memory); 18/46 are the uncorrected versions. Correction is not free: a normal baseline rate is fine, a climbing rate means margin is draining away.&#10;3. Test aborted → no verdict, only evidence.&#10;4. All pass → "no errors found in this configuration", which is not the same as the memory being reliable; cross-check with another tool.</s:String>
-  <s:String x:Key="Section.Limits">Known Limits</s:String>
-  <s:String x:Key="Limits.Body">· Every pattern covers the whole block; no sampling truncation. (Early walking-ones only tested the first 32 MiB of each block; it now walks the entire block.)&#10;· If large pages are unavailable it falls back to 4 KB pages; coverage drops and both the UI and the report say so.&#10;· Only memory the user-mode allocator can reach is testable; kernel and reserved regions are not.&#10;· Temperature-related instability needs a GPU load or a long run to reproduce.&#10;· This tool changes no system settings and needs no reboot.</s:String>
-  <s:String x:Key="Section.Refs">References</s:String>
-  <s:String x:Key="Refs.Body">RunMemtestStartup (rictirse) for the launcher and SMBIOS collection approach; y-cruncher (Mysticial) as the non-cached workload. Parameters follow MemTest86's official algorithm notes and the public extreme@anta777 / absolutnew configs.</s:String>
 
   <!-- System panel (assembled in code) -->
   <s:String x:Key="Label.Cpu">CPU</s:String>
@@ -136,7 +125,7 @@
   <s:String x:Key="Label.MachineDetail">CPU: {0} ({1} cores / {2} threads)</s:String>
   <s:String x:Key="Label.MainboardDetail">Board: {0}  BIOS {1}</s:String>
   <s:String x:Key="Label.MemoryDetail">Memory: {0} MiB, {1} MiB free</s:String>
-  <s:String x:Key="Label.PageDetail">Large page: {0} KB   NUMA nodes: {1}</s:String>
+  <s:String x:Key="Label.PageDetail">NUMA nodes: {0}</s:String>
 
   <!-- Status bar and dialogs (written from code) -->
   <s:String x:Key="Status.Stopped">Stopped</s:String>
@@ -179,9 +168,6 @@ Memory {1} · {2} cores · {3}
   <!-- 前导空格必须写成 &#32;：XAML 解析会裁掉 <s:String> 内容两端的空白字面量，
        写成 " (manual value)" 会丢掉那个空格，拼出来变成 "…parallelism)(manual value)"。 -->
   <!-- Elevation state and dialogs -->
-  <s:String x:Key="Status.Elevated">Administrator (large pages available)</s:String>
-  <s:String x:Key="Status.NotElevated">Not elevated (large pages unavailable)</s:String>
-  <s:String x:Key="Dialog.RestartFailed">Restart failed: {0}&#10;&#10;You can also right-click MemStress.exe and choose "Run as administrator".</s:String>
 
   <!-- y-cruncher preset names -->
   <s:String x:Key="YcPreset.Quick">Quick Check</s:String>
@@ -284,15 +270,11 @@ Memory {1} · {2} cores · {3}
   <!-- Parameter description (TestOptions.DescribeLocalized, report only) -->
   <s:String x:Key="Opt.SizePercent">{0} of available RAM</s:String>
   <s:String x:Key="Opt.Minutes">{0} min</s:String>
-  <s:String x:Key="Opt.LargePageOn">on</s:String>
-  <s:String x:Key="Opt.LargePageOff">off</s:String>
+  <s:String x:Key="Opt.Page4K">4 KB pages</s:String>
   <s:String x:Key="Opt.StopOnErrors"> | stop after {0} errors</s:String>
-  <s:String x:Key="Opt.Line">{0} | {1} | {2} threads | chunk {3} MiB | {4} | large pages {5}</s:String>
+  <s:String x:Key="Opt.Line">{0} | {1} | {2} threads | chunk {3} MiB | {4} | {5}</s:String>
 
   <!-- Allocation notes (MemoryArena; appear in the report and run.log) -->
-  <s:String x:Key="Alloc.LargePages">large pages {0} KB, {1} blocks</s:String>
-  <s:String x:Key="Alloc.LargeFailed">large pages unavailable: {0}; fell back to 4 KB pages</s:String>
-  <s:String x:Key="Alloc.NoPrivilege">large pages unavailable (SeLockMemoryPrivilege not granted; secpol.msc, Local Policies, User Rights Assignment, Lock pages in memory); fell back to 4 KB pages</s:String>
   <s:String x:Key="Alloc.Plain4K">using 4 KB pages as configured</s:String>
 
   <!-- Previous session ended abnormally (heartbeat) -->
@@ -353,7 +335,9 @@ Memory {1} · {2} cores · {3}
  <s:String x:Key="Report.Written">Report written to {0}</s:String>
  <s:String x:Key="Report.ShownNotWritten">Report shown but could not be written: {0}. Use "Copy all" to save it.</s:String>
  <s:String x:Key="Dialog.StartFailedTitle">Allocation failed</s:String>
- <s:String x:Key="Dialog.StartFailedBody">Allocation failed: {0}&#10;&#10;Common causes: memory usage too high, page file too small, or no contiguous memory left.&#10;Lower "Memory" or turn off large pages and retry.</s:String>
+ <s:String x:Key="Dialog.NoPatternSelectedTitle">No test pattern selected</s:String>
+ <s:String x:Key="Dialog.NoPatternSelectedBody">Tick at least one test pattern before starting.</s:String>
+ <s:String x:Key="Dialog.StartFailedBody">Allocation failed: {0}&#10;&#10;Common causes: memory usage too high, page file too small, or no contiguous memory left.&#10;Lower "Memory" and retry.</s:String>
  <s:String x:Key="Dialog.OpenFailedTitle">Open failed</s:String>
   <s:String x:Key="Status.ChunkBackToAuto">Back to auto: {0} MiB</s:String>
 

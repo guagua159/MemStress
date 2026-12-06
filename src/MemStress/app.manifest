@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity version="1.0.0.0" name="MemStress.app" type="win32"/>
   <!--
@@ -6,7 +6,9 @@
     highestAvailable broke the CLI path: non-elevated callers got
     ERROR_ELEVATION_REQUIRED(740) on CreateProcess, killing all selftest scripts,
     and UIPI silently dropped WM_CLOSE from non-elevated processes.
-    With asInvoker the GUI shows an explicit restart-as-admin button instead.
+    asInvoker is also the final form now: the GUI's restart-as-admin button existed
+    only to obtain SeLockMemoryPrivilege for large pages, and large pages were
+    removed on 2026-12-06. The tool needs no administrator rights at all.
   -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>

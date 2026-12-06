@@ -47,7 +47,9 @@ public static class SystemInfo
             ["numaNodes"] = Native.NumaNodeCount(),
             ["totalPhysicalMiB"] = (long)(Native.TotalPhysicalBytes() / 1048576),
             ["availablePhysicalMiB"] = (long)(Native.AvailablePhysicalBytes() / 1048576),
-            ["largePageMinimumKB"] = Native.LargePageMinimum / 1024,
+            // largePageMinimumKB 已随大页功能移除（2026-12-06）。
+            // isElevated 保留：它是报告机器信息里的既有字段（下游可能按列名解析，红线要求不改字段名），
+            // 即使界面已不再显示提权状态。
             // L3 拓扑：谁与谁共享最后一级缓存。这是厂商中立的概念（Intel 与 AMD
             // 返回相同结构），刻意不用「CCX」——那是 AMD 术语。
             // 报告里展示它是为了让「切片 > 4×L3」这个前提可被用户核对。

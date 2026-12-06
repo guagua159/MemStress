@@ -234,6 +234,31 @@ public static partial class SelfTest
     }
 
     /// <summary>
+    /// 解析 <c>--patterns A,B,C</c>（自定义档要跑哪些模式）。
+    ///
+    /// 只接受 <see cref="TestOptions.AllPatterns"/> 里有的名字——写错的模式名会被静默忽略，
+    /// 那等于「用户以为跑了这个模式、实际没跑」，是比报错更糟的失败方式。
+    /// </summary>
+    private static string[] ParseCustomPatterns(string[] args)
+    {
+        string raw = GetString(args, "--patterns", "");
+        if (string.IsNullOrWhiteSpace(raw)) return Array.Empty<string>();
+        var wanted = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var result = new List<string>();
+        foreach (var name in wanted)
+        {
+            if (!TestOptions.AllPatterns.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                Console.WriteLine($"[selftest] 忽略未知模式「{name}」（可用：{string.Join(", ", TestOptions.AllPatterns)}）");
+                continue;
+            }
+            string canonical = TestOptions.AllPatterns.First(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (!result.Contains(canonical)) result.Add(canonical);
+        }
+        return result.ToArray();
+    }
+
+    /// <summary>
     /// 解析 --inject-fault 的故障类型。空值返回 ByteFlip（保持 --inject-error 的历史语义）。
     /// 名字大小写不敏感，与 FaultKind 枚举成员同名。
     /// </summary>

@@ -11,9 +11,10 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!--
       app.manifest：requestedExecutionLevel=asInvoker。
-      曾试过 highestAvailable（动机：大页需要 SeLockMemoryPrivilege），实测否决：
-      非提权调用方 CreateProcess 直接 740 拒绝，CLI 自检全挂；UIPI 还会静默丢
-      WM_CLOSE。提权改由 GUI「以管理员重启」按钮显式做，详见 app.manifest 注释。
+      曾试过 highestAvailable，实测否决：非提权调用方 CreateProcess 直接 740 拒绝，
+      CLI 自检全挂；UIPI 还会静默丢 WM_CLOSE。
+      （当初的动机是「大页需要 SeLockMemoryPrivilege」，大页已于 2026-12-06 整体移除，
+        现在程序完全不需要管理员权限，asInvoker 是最终形态。）
     -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
