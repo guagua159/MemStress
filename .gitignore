@@ -4,12 +4,19 @@
 /MemStress.pdb
 /MemStress.deps.json
 /MemStress.runtimeconfig.json
+# Debug 构建额外产出的运行时配置（只含热重载相关的 configProperties），
+# 与上面五个同属构建产物，同样不入库。
+/MemStress.runtimeconfig.dev.json
 
 # 中间产物
 obj/
 bin/
 src/**/obj/
 src/**/bin/
+
+# 测试工程的覆盖率产物。coverlet 每次 dotnet test 都在 TestResults/<guid>/ 下生成
+# coverage.cobertura.xml（本机约 936 KB），不入库。
+tests/**/TestResults/
 
 # 运行期产物
 logs/

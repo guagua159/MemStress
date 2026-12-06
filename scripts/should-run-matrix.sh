@@ -26,7 +26,12 @@ set -u
 # 检测力无关但和参数解析是「改一边必须改另一边」的配对，一起列进来防漏。
 # SelfTest.P0/Tools/YcTail/ChunkSizing/ArenaGuard 都不影响矩阵结论，不列——
 # 列了只是每次改它们白跑一轮矩阵（曾经 SelfTest[^/]* 把它们全算进去）。
-SENSITIVE='^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|scripts/matrix-test\.sh|\.github/workflows/ci\.yml)$'
+#
+# tests/MemStress.Tests 整目录列入（2026-12-06）：新增的哨兵页越界守卫与覆盖范围测试
+# 是**检测力的断言**——它们守的正是「模式有没有写坏隔壁块」「校验范围是否与声称一致」，
+# 而矩阵验的是「注入能否检出」，两者互补。改测试可能让某个断言失效或漏掉新缺陷，
+# 必须连带跑矩阵确认检测力没退化。
+SENSITIVE='^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError|ErrorDistribution)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|tests/MemStress\.Tests/.*|scripts/matrix-test\.sh|\.github/workflows/ci\.yml)$'
 
 EVENT=${EVENT:-}
 BASE=${BASE:-}

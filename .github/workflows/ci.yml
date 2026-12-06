@@ -51,6 +51,29 @@ jobs:
       - name: 构建（要求 0 错误 0 警告）
         run: dotnet build src/MemStress/MemStress.csproj -v q --nologo
 
+      # 单元测试（tests/MemStress.Tests）。这是 2026-12-06 新增的一层：
+      # 哨兵页越界守卫 + 校验覆盖范围 + 拓扑自洽，共 32 个用例。
+      # 它抓的是 12 项自检与 64 格矩阵都覆盖不到的一类缺陷——
+      # 「越界写落在可写内存上，静默污染相邻块并被报成假内存错误」。
+      # 首日就抓出了 BlockCopy 的潜伏越界（half 需 32 对齐而非 8）。
+      #
+      # 判存在性再跑：测试工程依赖主工程的 internal 成员（InternalsVisibleTo），
+      # 是后加的一层。仓库里还没有它时跳过这一步，而不是让 CI 因为「找不到项目」而红。
+      #
+      # 测试依赖（xunit / coverlet）只在测试工程里，主工程仍是零 NuGet。
+      # --collect 顺带产出覆盖率报告；门禁阈值刻意不设：
+      # 覆盖率满不代表断言有效（ModuloX 那个「声称 1/20、实际全块同值」的缺陷
+      # 出现时覆盖率就是满的），设阈值只会逼着给 LogWriter/MemoryArena 这类
+      # 由自检覆盖的文件硬写低价值测试。
+      - name: 单元测试（越界守卫 / 覆盖范围 / 拓扑）
+        shell: bash
+        run: |
+          if [ -f "tests/MemStress.Tests/MemStress.Tests.csproj" ]; then
+            dotnet test tests/MemStress.Tests/MemStress.Tests.csproj -v q --nologo --collect:"XPlat Code Coverage"
+          else
+            echo "::notice::仓库里没有 tests/MemStress.Tests，跳过单元测试。"
+          fi
+
       # BOM 守卫：含非 ASCII 的 .ps1/.manifest 必须带 UTF-8 BOM（PowerShell 5.1 / SxS 按代码页读）。
       # 本地 pre-commit 钩子会自动修；这里是兜底，抓 --no-verify 绕过钩子的提交。
       # 这一步用 pwsh（7.x，默认 UTF-8）而不是 powershell（5.1）——脚本自己带 BOM 两者都能跑，
