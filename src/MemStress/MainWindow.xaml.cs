@@ -355,6 +355,7 @@ public partial class MainWindow : Window
         _pendingErrors.Clear();  // 上一轮可能还有没来得及上屏的错误，不清会串到这一轮的界面
         _lastErrorCount = 0;     // 同理：上一轮固化的错误数不能串到这一轮的报告里
         _wheaEvents.Clear();
+        while (_pendingWhea.TryDequeue(out _)) { }   // 上一轮没上屏的 WHEA 事件不能串到这一轮
         WheaBanner.Visibility = Visibility.Collapsed;
         ReportBanner.Visibility = Visibility.Collapsed;   // 上一轮的报告提示不能串到这一轮
         ErrorValue.Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32));
@@ -394,14 +395,11 @@ public partial class MainWindow : Window
             // 里等 UI 线程，UI 线程又在 Join 里等它 —— 两边互等，界面冻结到 Join 超时为止
             //（16 线程机器上最坏 16×5 = 80 秒无响应，期间 AppendLog 也停摆）。
             // WHEA 事件是低频事件（15 秒一拍），异步封送不影响它上屏的及时性。
-            Dispatcher.BeginInvoke(() =>
-            {
-                _wheaEvents.Add(w);
-                _log?.WriteNote("whea", $"事件 {w.EventId} {w.Message}");
-                WheaBanner.Visibility = Visibility.Visible;
-                WheaText.Text = UiLanguage.L("Whea.EventLine", w.EventId, w.Level, w.Time, w.Message);
-                AppendLog($"[WHEA] 事件 {w.EventId} {w.Level} {w.Message}");
-            });
+            // 事件必须批量上屏：订阅模式下事件以突发形式到达（WheaMonitor 内部已做去重与
+            // 批量出队，但 WheaFound 仍逐条回调）。逐条 BeginInvoke + 写 run.log（AutoFlush）
+            // + AppendLog 会让事件风暴灌满 Dispatcher 队列、全局日志锁成为瓶颈。
+            // 这里先入队，由定时器一次搬上屏（见 MainWindow.ErrorBatch.cs）。
+            _pendingWhea.Enqueue(w);
         };
 
         _engine = new StressEngine(opt);
@@ -513,6 +511,11 @@ public partial class MainWindow : Window
         _running = false;
         _timer.Stop();
         _whea?.Stop();
+        // 订阅停止后，WheaMonitor 内部队列里可能还有没出队的事件（Flush 定时器已停）。
+        // 先让它排空，再把界面队列搬完——否则最后几秒的 WHEA 事件会丢，
+        // 而「停止前刚好出事」正是最需要留证据的时刻。
+        _whea?.Flush();
+        DrainPendingWhea();
         try { _engine?.Stop(); } catch { }
         _lastElapsed = _engine?.Snapshot().Elapsed ?? DateTime.Now - _startedAt;
         _lastAllocatedBytes = _engine?.TotalBytes ?? 0;
@@ -555,6 +558,7 @@ public partial class MainWindow : Window
     {
         if (_engine == null) return;
         DrainPendingErrors();
+        DrainPendingWhea();
         var m = _engine.Snapshot();
         _lastElapsed = m.Elapsed;
         ElapsedValue.Text = m.Elapsed.ToString(@"hh\:mm\:ss");

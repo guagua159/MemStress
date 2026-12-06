@@ -228,6 +228,114 @@ internal static class Native
         return min == long.MaxValue ? 0 : min;
     }
 
+    // ---------- 拓扑：谁与谁共享 L3 ----------
+
+    /// <summary>
+    /// 一个 L3 实例（缓存域）：容量 + 它覆盖哪些逻辑处理器。
+    ///
+    /// **刻意不叫 CCX**：CCX 是 AMD 的术语，Intel 对应的概念叫 LLC 域/簇，
+    /// 且两家的划分方式不同（Intel 还有 P/E 混合架构与多插槽 UPI 拓扑）。
+    /// 这里问的是厂商中立的问题——「谁共享同一份 L3」——
+    /// 数据来自 Windows 的 <c>GetLogicalProcessorInformationEx(RelationCache)</c>，
+    /// 该 API 对 Intel 与 AMD 返回**完全相同的结构体**，所以不存在厂商分支。
+    /// </summary>
+    public sealed class CacheDomain
+    {
+        /// <summary>L3 容量（字节）。</summary>
+        public long Size { get; init; }
+        /// <summary>处理器组号。超过 64 个逻辑处理器的机器会分成多个组。</summary>
+        public ushort Group { get; init; }
+        /// <summary>该组内的亲和性掩码（bit i = 组内第 i 个逻辑处理器）。</summary>
+        public ulong Mask { get; init; }
+        /// <summary>该域内的逻辑处理器个数。</summary>
+        public int LogicalProcessorCount
+        {
+            get
+            {
+                int n = 0;
+                ulong m = Mask;
+                while (m != 0) { n += (int)(m & 1); m >>= 1; }
+                return n;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 枚举所有 L3 实例及其覆盖的逻辑处理器。读不到返回空数组。
+    ///
+    /// 与 <see cref="LastLevelCacheInstances"/> 同源（同一个 API、同一次解析），
+    /// 区别是它保留了 <c>GroupMask</c>：那个方法只要容量，把掩码丢了。
+    ///
+    /// 结构布局（本机实测逐字节核对过，见 tmp/topo-probe）：
+    /// <code>
+    /// SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX
+    ///   +0  DWORD Relationship
+    ///   +4  DWORD Size
+    ///   +8  CACHE_RELATIONSHIP
+    ///         +8   BYTE  Level
+    ///         +9   BYTE  Associativity
+    ///         +10  WORD  LineSize
+    ///         +12  DWORD CacheSize
+    ///         +16  DWORD Type
+    ///         +20  BYTE  Reserved[20]
+    ///         +40  GROUP_AFFINITY GroupMask  { KAFFINITY Mask(8); WORD Group; WORD Reserved[3] }
+    /// </code>
+    /// GroupMask 在 +40 而不是紧跟 CacheSize——按 MSDN 的 CACHE_RELATIONSHIP
+    /// 逐字段累加会算成 +32，实测那里是 Reserved 的尾部，读出来是 0。
+    /// </summary>
+    public static CacheDomain[] L3Domains()
+    {
+        try
+        {
+            uint len = 0;
+            // 首次调用**必然失败**：传 null 缓冲区只为探测所需长度，
+            // 返回 ERROR_INSUFFICIENT_BUFFER。所以这里不能检查返回值
+            //（LastLevelCacheInstances 也是这么写的）。
+            GetLogicalProcessorInformationEx(RelationCache, IntPtr.Zero, ref len);
+            if (len == 0) return Array.Empty<CacheDomain>();
+            IntPtr buf = Marshal.AllocHGlobal((int)len);
+            try
+            {
+                if (!GetLogicalProcessorInformationEx(RelationCache, buf, ref len)) return Array.Empty<CacheDomain>();
+                var domains = new List<CacheDomain>();
+                int offset = 0;
+                while (offset < len)
+                {
+                    int rel = Marshal.ReadInt32(buf, offset);
+                    int size = Marshal.ReadInt32(buf, offset + 4);
+                    if (size <= 0) break;
+                    if (rel == RelationCache)
+                    {
+                        byte level = Marshal.ReadByte(buf, offset + 8);
+                        int cacheSize = Marshal.ReadInt32(buf, offset + 12);
+                        if (level >= 3 && cacheSize > 0)
+                        {
+                            // GroupMask：Mask(8 字节) @ +40，Group(2 字节) @ +48
+                            ulong mask = (ulong)Marshal.ReadInt64(buf, offset + 40);
+                            ushort group = (ushort)Marshal.ReadInt16(buf, offset + 48);
+                            domains.Add(new CacheDomain { Size = cacheSize, Group = group, Mask = mask });
+                        }
+                    }
+                    offset += size;
+                }
+                return domains.ToArray();
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        catch { return Array.Empty<CacheDomain>(); }
+    }
+
+    /// <summary>
+    /// 拓扑摘要，给报告用。读不到时返回「未知」，绝不编造。
+    /// </summary>
+    public static string TopologySummary()
+    {
+        var domains = L3Domains();
+        if (domains.Length == 0) return "未读到 L3 拓扑（GetLogicalProcessorInformationEx 失败或 CPU 未上报 L3）";
+        var parts = domains.Select(d => $"{d.Size / 1048576} MiB × {d.LogicalProcessorCount} 线程");
+        return $"{domains.Length} 个 L3 实例（{string.Join("；", parts)}）";
+    }
+
     // ---------- 阻止系统睡眠（保留时间测试用） ----------
 
     [DllImport("kernel32.dll", SetLastError = true)]

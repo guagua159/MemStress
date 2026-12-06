@@ -224,6 +224,22 @@
   <s:String x:Key="Rpt.None">无。</s:String>
   <s:String x:Key="Rpt.TblErrors">| 时间 | 轮次 | 模式 | 块 | 偏移 | 绝对地址 | 期望 | 实际 |</s:String>
   <s:String x:Key="Rpt.ErrorsTruncated">> 仅列出前 200 条，完整记录见 errors.csv / errors.jsonl。</s:String>
+
+  <!-- 错误空间分布（ErrorDistribution）。只描述虚拟地址层面的聚合，
+       明确写出它不能回答什么，避免用户把「集中在少数页」过度解读成「哪根条坏了」。 -->
+  <s:String x:Key="Rpt.SecDist">## 错误空间分布</s:String>
+  <s:String x:Key="Rpt.DistIntro">下面基于**已列出的错误**（见上表）统计，只描述虚拟地址层面的聚合情况。</s:String>
+  <s:String x:Key="Rpt.DistPages">- 涉及 {0} 个不同的 4 KiB 页、{1} 个块、{2} 种模式。</s:String>
+  <s:String x:Key="Rpt.DistHottestPage">- 最集中的页：0x{0:X}（{1} 条错误）。</s:String>
+  <s:String x:Key="Rpt.DistHottestBlock">- 错误最多的块：块 {0}（{1} 条）。</s:String>
+  <s:String x:Key="Rpt.DistHottestPattern">- 报错最多的模式：{0}（{1} 条）。</s:String>
+  <s:String x:Key="Rpt.DistShapeSinglePage">- **形态：全部错误落在同一个页内。** 这强烈提示是少数几个坏存储单元，而不是整体不稳。</s:String>
+  <s:String x:Key="Rpt.DistShapeFewPages">- **形态：错误集中在少数几个页。** 优先怀疑这些地址区间的存储单元本身，可尝试逐条内存定位。</s:String>
+  <s:String x:Key="Rpt.DistShapeScattered">- **形态：错误散布在整个地址空间。** 这不像某一根内存条上有几个坏单元，更像内存控制器、时序或电压整体偏紧——建议先降频或放宽时序后复测。</s:String>
+  <s:String x:Key="Rpt.DistLimitsTitle">**这一节不能回答什么**</s:String>
+  <s:String x:Key="Rpt.DistLimitDimm">- **哪根内存条坏了**：虚拟地址到 DIMM 的映射需要物理地址与 SMBIOS 交织几何，本工具目前只记录虚拟地址。</s:String>
+  <s:String x:Key="Rpt.DistLimitRow">- **是否行锤（RowHammer）敏感**：DRAM 行几何取决于内存控制器，虚拟地址相邻不等于物理相邻——同一个物理坏页可能被映射到多个互不相邻的虚拟页。</s:String>
+  <s:String x:Key="Rpt.DistLimitSample">- 样本范围：以上统计基于报告列出的错误明细，不是全部错误。完整数据见 errors.csv / errors.jsonl。</s:String>
   <s:String x:Key="Rpt.SecWhea">## WHEA 硬件错误事件</s:String>
   <s:String x:Key="Rpt.WheaUnmonitored">**未监控**：无法读取系统事件日志（可能缺少权限或 Event Log 服务异常），本次测试没有 WHEA 结论，请手动在「事件查看器 → Windows 日志 → 系统」中筛选来源 Microsoft-Windows-WHEA-Logger 核对。</s:String>
   <s:String x:Key="Rpt.WheaNone">测试期间未捕获到 Microsoft-Windows-WHEA-Logger 事件。</s:String>

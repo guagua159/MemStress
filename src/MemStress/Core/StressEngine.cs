@@ -318,6 +318,28 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// </summary>
     private static int FaultSegments(PatternKind kind) => 1;
 
+    /// <summary>
+    /// 测试专用入口：对任意一段内存直接跑一个模式（不分配、不切片、不记进度）。
+    ///
+    /// 存在的唯一理由是让「越界写」与「校验覆盖范围」这两类缺陷能被自动化断言：
+    /// 测试把一段内存后面紧跟一个 <c>PAGE_NOACCESS</c> 哨兵页，跑完模式后若越界写
+    /// 会当场崩，而不是静默污染相邻块并被报成「假内存错误」——那正是 Retention
+    /// 那个 32 字节越界写当初的真实表现（它靠人工逐行复核才被发现）。
+    ///
+    /// Retention 单独走 <see cref="RunPattern"/> 之外，因为它的静置会睡满
+    /// <see cref="TestOptions.RetentionSeconds"/>；测试用 <c>RetentionSeconds</c> 设为最小值
+    /// 且时长极短来绕开（<see cref="Settle"/> 会按剩余时长夹取）。
+    /// </summary>
+    internal void RunPatternForTest(PatternKind kind, byte* p, long len, MemoryBlock block, int pass)
+    {
+        if (kind == PatternKind.Retention)
+        {
+            Retention(p, len, block, pass, workerIndex: 1, CancellationToken.None, this);
+            return;
+        }
+        RunPattern(kind, p, len, block, pass, workerIndex: 1, CancellationToken.None);
+    }
+
     /// <summary>切片循环本体。注入置位在 <see cref="RunOne"/>，这里只管按切片分发。</summary>
     private void RunPattern(PatternKind kind, byte* p, long len, MemoryBlock block, int pass, int workerIndex, CancellationToken ct)
     {

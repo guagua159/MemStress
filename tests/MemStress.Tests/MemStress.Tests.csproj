@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    测试工程。**不属于发行包**：它是仓库里第二个 csproj，但
+      · 不被 src/MemStress/MemStress.csproj 引用，主工程构建完全不碰它；
+      · 产物落在 tests/ 下，不影响 csproj 把 exe 放到仓库根的分发布局；
+      · 发行 zip 只打包 exe/dll/pdb/deps/runtimeconfig 五个文件，测试程序集不在其中。
+
+    主工程保持零 NuGet 依赖的约束**不受影响**：测试依赖只存在于本工程。
+    这是「放宽零依赖」能拿到的最安全的一类收益——用户拿到的程序里没有任何第三方代码。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <!-- 模式内核是 private static unsafe 方法，测试要直接调它们做越界与覆盖断言。 -->
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <!--
+      coverlet：覆盖率度量，不产生断言。它的作用是回答「Core/ 里哪些代码没人碰过」，
+      不是「测得对不对」——覆盖率满不代表断言有效（ModuloX 那个「声称 1/20、实际全块同值」
+      的缺陷出现时覆盖率就是满的，因为没人想到要写那条断言）。
+
+      用法：dotnet test 加上 DataCollection 参数 "XPlat Code Coverage"
+      产物：TestResults/<guid>/coverage.cobertura.xml
+    -->
+    <PackageReference Include="coverlet.collector" Version="6.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      用 ProjectReference 而不是把源码链接进来：这样测试测的就是**真正编译出的**
+      那个程序集。链接源码会出现「测试通过但产物里不是这段代码」的错位。
+    -->
+    <ProjectReference Include="..\..\src\MemStress\MemStress.csproj" />
+  </ItemGroup>
+
+</Project>

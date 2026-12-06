@@ -48,6 +48,10 @@ public static class SystemInfo
             ["totalPhysicalMiB"] = (long)(Native.TotalPhysicalBytes() / 1048576),
             ["availablePhysicalMiB"] = (long)(Native.AvailablePhysicalBytes() / 1048576),
             ["largePageMinimumKB"] = Native.LargePageMinimum / 1024,
+            // L3 拓扑：谁与谁共享最后一级缓存。这是厂商中立的概念（Intel 与 AMD
+            // 返回相同结构），刻意不用「CCX」——那是 AMD 术语。
+            // 报告里展示它是为了让「切片 > 4×L3」这个前提可被用户核对。
+            ["l3Domains"] = Native.TopologySummary(),
             ["isElevated"] = IsElevated(),
             ["is64BitProcess"] = Environment.Is64BitProcess
         };

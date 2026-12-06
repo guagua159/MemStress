@@ -229,6 +229,22 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Rpt.None">None.</s:String>
   <s:String x:Key="Rpt.TblErrors">| 时间 | 轮次 | 模式 | 块 | 偏移 | 绝对地址 | 期望 | 实际 |</s:String>
   <s:String x:Key="Rpt.ErrorsTruncated">> First 200 rows only; the complete record is in errors.csv / errors.jsonl.</s:String>
+
+  <!-- Error distribution (ErrorDistribution). Describes virtual-address aggregation only,
+       and states explicitly what it cannot answer. -->
+  <s:String x:Key="Rpt.SecDist">## 错误空间分布</s:String>
+  <s:String x:Key="Rpt.DistIntro">The following is computed from the **listed errors** (table above) and describes virtual-address aggregation only.</s:String>
+  <s:String x:Key="Rpt.DistPages">- {0} distinct 4 KiB pages, {1} blocks, {2} patterns involved.</s:String>
+  <s:String x:Key="Rpt.DistHottestPage">- Most affected page: 0x{0:X} ({1} errors).</s:String>
+  <s:String x:Key="Rpt.DistHottestBlock">- Most affected block: block {0} ({1} errors).</s:String>
+  <s:String x:Key="Rpt.DistHottestPattern">- Pattern reporting most errors: {0} ({1} errors).</s:String>
+  <s:String x:Key="Rpt.DistShapeSinglePage">- **Shape: every error falls in a single page.** This strongly suggests a few bad cells rather than general instability.</s:String>
+  <s:String x:Key="Rpt.DistShapeFewPages">- **Shape: errors cluster in a few pages.** Suspect the cells in those address ranges first; try isolating individual modules.</s:String>
+  <s:String x:Key="Rpt.DistShapeScattered">- **Shape: errors scattered across the address space.** This looks less like a few bad cells on one module and more like the memory controller, timings or voltage being too tight overall — lower frequency or relax timings and retest.</s:String>
+  <s:String x:Key="Rpt.DistLimitsTitle">**What this section cannot answer**</s:String>
+  <s:String x:Key="Rpt.DistLimitDimm">- **Which module is faulty**: mapping virtual addresses to DIMMs needs physical addresses plus SMBIOS interleave geometry; this tool currently records virtual addresses only.</s:String>
+  <s:String x:Key="Rpt.DistLimitRow">- **Whether it is RowHammer-sensitive**: DRAM row geometry depends on the memory controller, and adjacent virtual addresses are not necessarily adjacent physically — one bad physical page can be mapped to several non-adjacent virtual pages.</s:String>
+  <s:String x:Key="Rpt.DistLimitSample">- Sample scope: the statistics above are based on the errors listed in this report, not all of them. Complete data is in errors.csv / errors.jsonl.</s:String>
   <s:String x:Key="Rpt.SecWhea">## WHEA 硬件错误事件</s:String>
   <s:String x:Key="Rpt.WheaUnmonitored">**未监控**: the system event log could not be read (missing permission, or the Event Log service failed). There is no WHEA verdict for this run; check Event Viewer, Windows Logs, System for source Microsoft-Windows-WHEA-Logger manually.</s:String>
   <s:String x:Key="Rpt.WheaNone">No Microsoft-Windows-WHEA-Logger events were captured during the test.</s:String>

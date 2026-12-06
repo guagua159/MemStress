@@ -88,79 +88,99 @@ public static partial class SelfTest
     }
 
     /// <summary>
-    /// WHEA 解析链路自检。真实机器未必有 WHEA 事件（本机就是零事件），所以用一份合成事件走完整条链：
-    /// 查询脚本 → JSON → 解析 → 时间过滤 → 判定为不通过 → 进报告与 JSONL。
-    /// 合成脚本路径由 MEMSTRESS_WHEA_SCRIPT 指定，生产路径不会用到。
+    /// WHEA 链路自检。真实机器未必有 WHEA 事件（本机只有一条 2026-11-25 的历史事件，
+    /// 跑自检时不会有新的），所以分两段验证：
+    /// ① 真实订阅能否建立并存活（<see cref="WheaMonitor.Queryable"/>）——这是「读不到事件日志
+    /// 必须写未监控」这条红线的正面保障；
+    /// ② 用合成事件走「去重 → WheaFound → 判定不通过 → 进报告与 JSONL」。
+    ///
+    /// ②用 <c>InjectForTest</c> 喂数据。原先靠 <c>MEMSTRESS_WHEA_SCRIPT</c> 指向一个
+    /// powershell 脚本输出合成 JSON——订阅模式下没有「子进程输出」这个注入点，那个钩子已删除。
     /// </summary>
     private static int RunWheaSelfTest()
     {
-        Console.WriteLine("[wheaselftest] 验证 WHEA 事件解析与判定链路");
+        Console.WriteLine("[wheaselftest] 验证 WHEA 订阅与事件判定链路");
 
-        string fake = Path.Combine(AppPaths.Root, "scripts", "fake-whea.ps1");
-        if (!File.Exists(fake))
+        using var log = new LogWriter(AppPaths.LogsRoot, "wheaselftest");
+        using var whea = new WheaMonitor();
+        int found = 0;
+        whea.WheaFound += w => { found++; log.WriteNote("whea", $"事件 {w.EventId} {w.Message}"); };
+
+        whea.Start();
+        // 订阅错误是异步上报的（Enabled=true 不抛异常），给事件日志服务一点时间投递。
+        Thread.Sleep(500);
+
+        bool ok = true;
+        Console.WriteLine($"[wheaselftest] 订阅: Queryable={whea.Queryable} AliveConfirmed={whea.AliveConfirmed}");
+        if (!whea.Queryable)
         {
-            Console.WriteLine($"[wheaselftest] FAIL: 缺少合成事件脚本 {fake}");
-            return 2;
+            Console.WriteLine($"[wheaselftest] FAIL: 事件日志不可读（{whea.LastError}）");
+            ok = false;
         }
 
-        var original = Environment.GetEnvironmentVariable("MEMSTRESS_WHEA_SCRIPT");
-        Environment.SetEnvironmentVariable("MEMSTRESS_WHEA_SCRIPT", fake);
-        try
+        var now = DateTime.Now;
+        whea.InjectForTest(new WheaMonitor.WheaEvent
         {
-            using var log = new LogWriter(AppPaths.LogsRoot, "wheaselftest");
-            using var whea = new WheaMonitor();
-            int found = 0;
-            whea.WheaFound += w => { found++; log.WriteNote("whea", $"事件 {w.EventId} {w.Message}"); };
-
-            whea.Start();
-            whea.PollNow();
-            whea.Stop();
-            log.Flush();
-
-            var events = whea.Events;
-            Console.WriteLine($"[wheaselftest] 解析到事件: {events.Count}（期望 2）");
-            foreach (var e in events) Console.WriteLine($"[wheaselftest]   ID {e.EventId} {e.Level} {e.Message[..Math.Min(60, e.Message.Length)]}");
-
-            bool ok = true;
-            if (events.Count != 2) { Console.WriteLine("[wheaselftest] FAIL: 事件数不符"); ok = false; }
-            if (found != 2) { Console.WriteLine("[wheaselftest] FAIL: WheaFound 未按事件触发"); ok = false; }
-            if (!events.Any(e => e.EventId == 47)) { Console.WriteLine("[wheaselftest] FAIL: 未解析到 47"); ok = false; }
-            if (!events.Any(e => e.EventId == 17)) { Console.WriteLine("[wheaselftest] FAIL: 未解析到 17"); ok = false; }
-            if (!events.All(e => e.Time.Year > 2000)) { Console.WriteLine("[wheaselftest] FAIL: 时间未正确解析"); ok = false; }
-            if (!whea.Queryable) { Console.WriteLine("[wheaselftest] FAIL: Queryable 应为 true"); ok = false; }
-
-            // 判定：零内存错误 + 有 WHEA 事件，结论必须是不通过
-            var report = new ReportWriter.ReportData
-            {
-                SystemInfo = SystemInfo.Collect(),
-                Options = "wheaselftest",
-                SessionDir = log.SessionDir,
-                Elapsed = TimeSpan.FromSeconds(1),
-                TotalBytes = 1, BytesDone = 1, ErrorCount = 0,
-                AllocationKind = "Test", AllocationNote = "",
-                Errors = new List<MemoryError>(),
-                Whea = events.ToList(), WheaQueryable = whea.Queryable,
-                Completed = true, StopReason = "wheaselftest"
-            };
-            string md = ReportWriter.BuildMarkdown(report);
-            // 断言必须与界面语言无关：期望值取当前语言下的 Verdict.Whea 文案，
-            // 而不是写死中文「不通过」——English 界面下报告是 "FAIL (WHEA...)"，
-            // 硬编码中文会误报 FAIL。两者相等才证明「有 WHEA 事件 → 不通过分支」生效。
-            string expectedVerdict = UiLanguage.L("Verdict.Whea");
-            bool verdictOk = report.Verdict == expectedVerdict && md.Contains(expectedVerdict);
-            Console.WriteLine($"[wheaselftest] 判定（0 错误 + 2 条 WHEA）: {(verdictOk ? "不通过 ✓" : "错误 ✗")}");
-            if (!verdictOk) ok = false;
-
-            string path = Path.Combine(log.SessionDir, "report.md");
-            File.WriteAllText(path, md);
-            Console.WriteLine($"[wheaselftest] 报告: {path}");
-            Console.WriteLine(ok ? "[wheaselftest] PASS" : "[wheaselftest] FAIL");
-            return ok ? 0 : 2;
-        }
-        finally
+            Time = now, EventId = 47, Level = "Warning",
+            Message = "A corrected hardware error has occurred. Component: Memory Error Source: 1",
+            RecordId = 900001
+        });
+        whea.InjectForTest(new WheaMonitor.WheaEvent
         {
-            Environment.SetEnvironmentVariable("MEMSTRESS_WHEA_SCRIPT", original);
-        }
+            Time = now, EventId = 17, Level = "Warning",
+            Message = "A corrected hardware error has occurred. Component: PCI Express Root Port",
+            RecordId = 900002
+        });
+        // 重复记录号必须被去重：订阅在事件风暴下可能把同一条投递多次。
+        whea.InjectForTest(new WheaMonitor.WheaEvent
+        {
+            Time = now, EventId = 47, Level = "Warning",
+            Message = "A corrected hardware error has occurred. Component: Memory Error Source: 1",
+            RecordId = 900001
+        });
+        whea.Stop();
+        log.Flush();
+
+        var events = whea.Events;
+        Console.WriteLine($"[wheaselftest] 解析到事件: {events.Count}（期望 2，第 3 条重复记录号应被去重）");
+        foreach (var e in events) Console.WriteLine($"[wheaselftest]   ID {e.EventId} {e.Level} {e.Message[..Math.Min(60, e.Message.Length)]}");
+
+        if (events.Count != 2) { Console.WriteLine("[wheaselftest] FAIL: 事件数不符"); ok = false; }
+        if (found != 2) { Console.WriteLine("[wheaselftest] FAIL: WheaFound 未按事件触发（或去重失效）"); ok = false; }
+        if (!events.Any(e => e.EventId == 47)) { Console.WriteLine("[wheaselftest] FAIL: 未解析到 47"); ok = false; }
+        if (!events.Any(e => e.EventId == 17)) { Console.WriteLine("[wheaselftest] FAIL: 未解析到 17"); ok = false; }
+        if (!events.All(e => e.Time.Year > 2000)) { Console.WriteLine("[wheaselftest] FAIL: 时间未正确解析"); ok = false; }
+
+        // Stop() 之后必须变成未监控：订阅已拆掉，此刻之后的事件收不到。
+        if (whea.Queryable) { Console.WriteLine("[wheaselftest] FAIL: Stop() 后 Queryable 应为 false"); ok = false; }
+
+        // 判定：零内存错误 + 有 WHEA 事件，结论必须是不通过
+        var report = new ReportWriter.ReportData
+        {
+            SystemInfo = SystemInfo.Collect(),
+            Options = "wheaselftest",
+            SessionDir = log.SessionDir,
+            Elapsed = TimeSpan.FromSeconds(1),
+            TotalBytes = 1, BytesDone = 1, ErrorCount = 0,
+            AllocationKind = "Test", AllocationNote = "",
+            Errors = new List<MemoryError>(),
+            Whea = events.ToList(), WheaQueryable = true,
+            Completed = true, StopReason = "wheaselftest"
+        };
+        string md = ReportWriter.BuildMarkdown(report);
+        // 断言必须与界面语言无关：期望值取当前语言下的 Verdict.Whea 文案，
+        // 而不是写死中文「不通过」——English 界面下报告是 "FAIL (WHEA...)"，
+        // 硬编码中文会误报 FAIL。两者相等才证明「有 WHEA 事件 → 不通过分支」生效。
+        string expectedVerdict = UiLanguage.L("Verdict.Whea");
+        bool verdictOk = report.Verdict == expectedVerdict && md.Contains(expectedVerdict);
+        Console.WriteLine($"[wheaselftest] 判定（0 错误 + 2 条 WHEA）: {(verdictOk ? "不通过 ✓" : "错误 ✗")}");
+        if (!verdictOk) ok = false;
+
+        string path = Path.Combine(log.SessionDir, "report.md");
+        File.WriteAllText(path, md);
+        Console.WriteLine($"[wheaselftest] 报告: {path}");
+        Console.WriteLine(ok ? "[wheaselftest] PASS" : "[wheaselftest] FAIL");
+        return ok ? 0 : 2;
     }
 
     /// <summary>

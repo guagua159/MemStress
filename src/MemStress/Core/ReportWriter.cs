@@ -148,6 +148,35 @@ public static class ReportWriter
             foreach (var e in d.Errors.Take(200))
                 sb.AppendLine($"| {e.Timestamp:HH:mm:ss.fff} | {e.Pass} | {e.Pattern} | {e.BlockIndex} | {e.OffsetInBlock} | 0x{e.AbsoluteAddress:X16} | 0x{e.Expected:X16} | 0x{e.Actual:X16} |");
             if (d.Errors.Count > 200) sb.AppendLine($"\n{L("Rpt.ErrorsTruncated")}");
+
+            // 错误空间分布：把「一堆地址」变成一句可行动的诊断。
+            // 只在有错误时出现（无错误时这一节没有任何信息量，留着是噪音）。
+            // 用与明细表**同一批**错误（Take(200)），保证报告里两节口径一致，
+            // 并在正文里如实说明样本范围不是全部错误。
+            var listed = d.Errors.Take(200).ToList();
+            var dist = ErrorDistribution.Analyze(listed);
+            sb.AppendLine();
+            sb.AppendLine(L("Rpt.SecDist"));
+            sb.AppendLine();
+            sb.AppendLine(L("Rpt.DistIntro"));
+            sb.AppendLine(L("Rpt.DistPages", dist.DistinctPages, dist.DistinctBlocks, dist.DistinctPatterns));
+            if (dist.HottestPage is { } hp) sb.AppendLine(L("Rpt.DistHottestPage", hp.Page, hp.Count));
+            if (dist.HottestBlock is { } hb) sb.AppendLine(L("Rpt.DistHottestBlock", hb.Block, hb.Count));
+            if (dist.HottestPattern is { } hpt) sb.AppendLine(L("Rpt.DistHottestPattern", hpt.Pattern, hpt.Count));
+            sb.AppendLine(L(dist.Distribution switch
+            {
+                ErrorDistribution.Result.Shape.SinglePage => "Rpt.DistShapeSinglePage",
+                ErrorDistribution.Result.Shape.FewPages => "Rpt.DistShapeFewPages",
+                _ => "Rpt.DistShapeScattered"
+            }));
+            // 必须写出「不能回答什么」：这一节很容易被过度解读成「哪根条坏了」。
+            sb.AppendLine();
+            sb.AppendLine(L("Rpt.DistLimitsTitle"));
+            sb.AppendLine(L("Rpt.DistLimitDimm"));
+            sb.AppendLine(L("Rpt.DistLimitRow"));
+            
+            
+            if (d.Errors.Count > 200) sb.AppendLine(L("Rpt.DistLimitSample"));
         }
 
         sb.AppendLine();

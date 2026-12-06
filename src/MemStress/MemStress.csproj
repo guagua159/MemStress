@@ -59,4 +59,12 @@
       要开时用 dotnet publish，加 -c Release -r win-x64 -p:PublishReadyToRun=true 与输出目录。
     -->
   </PropertyGroup>
+
+  <!--
+    让 tests/MemStress.Tests 能直接调 internal 成员（模式内核的越界与覆盖断言）。
+    只对测试程序集开放，公开 API 面不变。
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="MemStress.Tests" />
+  </ItemGroup>
 </Project>

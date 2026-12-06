@@ -184,7 +184,20 @@ public sealed unsafe partial class StressEngine
 
     private static void BlockCopyTest(byte* p, long len, MemoryBlock block, int pass, CancellationToken ct, StressEngine owner)
     {
-        long half = len / 2 & ~7L;
+        // half 必须按 **32 字节**向下对齐，不能只按 8 字节。
+        //
+        // 下面两次 Fill 都走 nonTemporal: true，即 Vector256.StoreAlignedNonTemporal，
+        // 它要求目标地址 32 字节对齐（p 来自 VirtualAlloc，天然对齐；p + half 则取决于 half）。
+        // 早先写的是 `len / 2 & ~7`：只保证 8 字节对齐。当 len ≡ 32 (mod 64) 时
+        // half ≡ 16 (mod 32)，对齐写落在未对齐地址上 → 访问违例。
+        //
+        // 这是哨兵页测试（tests/MemStress.Tests/PatternBoundsTests）抓出来的：
+        // len = 1 MiB + 32 时进程直接崩。**生产路径目前打不到**——ChunkMiB × 1 MiB
+        // 恒为 64 的倍数，half 必然已是 32 对齐，所以这个改动对生产是 no-op，
+        // 只是把「换个块大小就崩」这个潜伏缺陷去掉。
+        //
+        // 代价：尾部最多 31 字节不进拷贝/校验。生产长度下尾部为 0，无覆盖损失。
+        long half = len / 2 & ~31L;
         Fill(p, half, 0x3C, nonTemporal: true);
         Buffer.MemoryCopy(p, p + half, half, half);
         // 注入点必须在拷贝**之后**：拷贝会覆盖掉之前写入的目标区，
