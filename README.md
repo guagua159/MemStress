@@ -2,7 +2,7 @@
 
 **中文** | [English](README.en.md)
 
-Windows 上的内存压力测试工具：图形界面、结构化报错日志、零 NuGet 依赖、MIT 许可。
+Windows 上的内存压力测试工具：图形界面、结构化报错日志、MIT 许可。
 
 [![release](https://img.shields.io/github/v/release/guagua159/MemStress)](https://github.com/guagua159/MemStress/releases/latest)
 
@@ -153,5 +153,6 @@ dotnet build src/MemStress/MemStress.csproj
 ## 许可与免责
 
 [MIT](LICENSE)。第三方工具（如 y-cruncher）由用户自行获取，不随本仓库分发。
+若将来需要引入第三方二进制文件（如内核驱动），会先征得维护者同意再决定分发方式。
 
 压测会让内存与 CPU 长时间满载，可能导致系统不稳定或数据丢失。请自行评估风险。

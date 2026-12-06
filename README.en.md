@@ -2,7 +2,7 @@
 
 [中文](README.md) | **English**
 
-A memory stress test tool for Windows: graphical interface, structured error logging, zero NuGet dependencies, MIT licensed.
+A memory stress test tool for Windows: graphical interface, structured error logging, MIT licensed.
 
 [![release](https://img.shields.io/github/v/release/guagua159/MemStress)](https://github.com/guagua159/MemStress/releases/latest)
 
@@ -152,6 +152,6 @@ This is currently maintained by one person, and other people are welcome to join
 
 ## License and disclaimer
 
-[MIT](LICENSE). Third-party tools such as y-cruncher are obtained by the user and are not distributed with this repository.
+[MIT](LICENSE). Third-party tools such as y-cruncher are obtained by the user and are not distributed with this repository. If third-party binary files (a kernel driver, say) ever become necessary, the maintainer's agreement comes first before deciding how to distribute them.
 
 A stress test keeps memory and CPU at full load for a long time, which can destabilise the system or cause data loss. Please assess the risk yourself.
