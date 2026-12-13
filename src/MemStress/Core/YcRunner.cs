@@ -1,8 +1,124 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace MemStress.Core;
 
+/// <summary>
+/// 一次 y-cruncher 运行里观察到的单个进程。
+///
+/// 故意不直接持有 <see cref="Process"/>：归属判定要能对「模拟清单」做纯逻辑验证，
+/// 真实枚举只是其中一个来源。
+/// </summary>
+public sealed class YcProcessInfo
+{
+    public int Pid { get; init; }
+    /// <summary>父进程 PID。取不到时为 0。</summary>
+    public int ParentPid { get; init; }
+    public string ImagePath { get; init; } = "";
+    public DateTime StartTimeUtc { get; init; }
+}
+
+/// <summary>归属判定结果。每一类都对应「为什么不动它」。</summary>
+public enum YcKillDecision
+{
+    /// <summary>可证明属于本轮会话，可以清理。</summary>
+    Kill,
+    /// <summary>不是 y-cruncher 负载进程。</summary>
+    SkipNotWorker,
+    /// <summary>启动时间早于本轮会话：是别人的进程（也覆盖 PID 复用后残留的旧进程）。</summary>
+    SkipStartedBeforeSession,
+    /// <summary>父进程不是本轮启动器，也不是本轮已登记的进程：用户另开的实例，归属不明。</summary>
+    SkipForeignOwner,
+    /// <summary>这个 PID 登记过，但现在的进程启动时间与登记时不同：PID 被复用了。</summary>
+    SkipPidReused
+}
+
+/// <summary>
+/// 本轮 y-cruncher 会话的进程归属账本。
+///
+/// **为什么必须有它**：早先的清理规则是「启动前快照求差集 + 路径含 Binaries + 名字含 ~」。
+/// 三条都不证明归属：用户在本次运行期间自己另开一个 y-cruncher，差集里没有它，
+/// 于是它会被当作本次启动的负载杀掉；PID 复用后残留的旧进程同理。
+/// 归属只能靠**父进程链**证明：只有父进程是本轮启动器（或本轮已登记的进程）、
+/// 且启动时间不早于本轮会话的进程，才属于本轮。
+///
+/// 归属不明的进程一律**不杀**，由调用方报告为残留——宁可留一个孤儿进程，
+/// 也不结束用户自己的任务。
+/// </summary>
+public sealed class YcSessionOwnership
+{
+    private readonly Dictionary<int, DateTime> _owned = new();
+
+    /// <summary>本轮启动器进程 PID。</summary>
+    public int LauncherPid { get; }
+
+    /// <summary>本轮会话开始时刻（UTC）。早于它的进程一定不属于本轮。</summary>
+    public DateTime SessionStartUtc { get; }
+
+    public YcSessionOwnership(int launcherPid, DateTime sessionStartUtc)
+    {
+        LauncherPid = launcherPid;
+        SessionStartUtc = sessionStartUtc;
+    }
+
+    /// <summary>本轮已证明归属的进程：PID → 启动时刻（UTC）。</summary>
+    public IReadOnlyDictionary<int, DateTime> Owned => _owned;
+
+    /// <summary>
+    /// 判断一个映像路径是不是 y-cruncher 的负载子进程。特征是 Binaries 目录下的
+    /// 「型号 ~ 代号.exe」或名字含 y-cruncher。
+    ///
+    /// **这只是必要条件，不足以证明归属**：用户自己开的实例同样满足。
+    /// 真正的归属判据是 <see cref="Decide"/> 里的父进程链。
+    /// </summary>
+    public static bool IsWorkerImage(string? imagePath)
+    {
+        if (string.IsNullOrEmpty(imagePath)) return false;
+        if (!imagePath.Contains(@"\Binaries\", StringComparison.OrdinalIgnoreCase)) return false;
+        string name = Path.GetFileNameWithoutExtension(imagePath);
+        return name.Contains(" ~ ", StringComparison.Ordinal)
+               || name.Contains("y-cruncher", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 对一个观察到的进程做归属判定。纯逻辑：只看入参，不碰系统。
+    /// </summary>
+    public YcKillDecision Decide(YcProcessInfo p)
+    {
+        if (!IsWorkerImage(p.ImagePath)) return YcKillDecision.SkipNotWorker;
+        if (p.StartTimeUtc < SessionStartUtc) return YcKillDecision.SkipStartedBeforeSession;
+        // PID 复用：登记过的 PID 现在指向另一个启动时刻的进程 → 不是我们那个。
+        if (_owned.TryGetValue(p.Pid, out DateTime known) && known != p.StartTimeUtc)
+            return YcKillDecision.SkipPidReused;
+        bool descends = p.ParentPid == LauncherPid || _owned.ContainsKey(p.ParentPid);
+        return descends ? YcKillDecision.Kill : YcKillDecision.SkipForeignOwner;
+    }
+
+    /// <summary>
+    /// 记录一批观察结果里可证明归属的进程。必须在**启动器还活着**的时候持续调用：
+    /// 父进程提前退出后，没被记录过的子进程就再也无法证明归属，只能报告为残留。
+    /// </summary>
+    public void Observe(IEnumerable<YcProcessInfo> processes)
+    {
+        foreach (var p in processes)
+            if (Decide(p) == YcKillDecision.Kill && !_owned.ContainsKey(p.Pid))
+                _owned[p.Pid] = p.StartTimeUtc;
+    }
+}
+
+/// <summary>一次清理的结果。三个列表分开，才能如实写出「杀了谁、没杀掉谁、故意没碰谁」。</summary>
+public sealed class YcCleanupResult
+{
+    /// <summary>已发出终止请求的 PID。</summary>
+    public List<int> Killed { get; } = new();
+    /// <summary>属于本轮、但到截止时间仍没退出的 PID。</summary>
+    public List<int> Residue { get; set; } = new();
+    /// <summary>归属不明、故意不碰的 PID。</summary>
+    public List<int> Unowned { get; } = new();
+    /// <summary>是否干净：本轮进程全部退出，且没有归属不明的进程。</summary>
+    public bool Clean => Residue.Count == 0 && Unowned.Count == 0;
+}
 
 /// <summary>
 /// y-cruncher 运行期控制：时间戳日志、进程树清理、日志增量解析。
@@ -26,104 +142,158 @@ public static class YcRunner
         return Path.Combine(toolDir, $"ycruncher-stress-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.log");
     }
 
-    /// <summary>启动前记录已在运行的 y-cruncher 负载进程，用于启动后求差集。</summary>
-    public static HashSet<int> SnapshotWorkers()
-    {
-        var set = new HashSet<int>();
-        foreach (var p in Process.GetProcesses())
-        {
-            try { if (IsYcWorker(p)) set.Add(p.Id); } catch { }
-            finally { p.Dispose(); }
-        }
-        return set;
-    }
-
     /// <summary>
-    /// 判断是不是 y-cruncher 的负载子进程。特征是 Binaries 目录下的 "型号 ~ 代号.exe"，
-    /// 文件名里带 " ~ "，且父进程或路径与本机 y-cruncher 相关。
+    /// 枚举当前所有进程及其父进程 PID。父进程链是归属判定的唯一证据，
+    /// 而 <see cref="Process"/> 不提供父 PID，只能走 Toolhelp 快照。
     /// </summary>
-    private static bool IsYcWorker(Process p)
+    public static List<YcProcessInfo> Enumerate()
     {
-        string? path = null;
-        try { path = p.MainModule?.FileName; } catch { return false; }
-        if (string.IsNullOrEmpty(path)) return false;
-        if (!path.Contains(@"\Binaries\", StringComparison.OrdinalIgnoreCase)) return false;
-        string name = Path.GetFileNameWithoutExtension(path);
-        return name.Contains(" ~ ", StringComparison.Ordinal) || name.Contains("y-cruncher", StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
-    /// 停掉本次启动产生的全部 y-cruncher 进程：先杀负载子进程（新出现的），再杀父进程。
-    /// 返回残留的 PID 列表，空表示清理干净。
-    /// </summary>
-    public static List<int> StopAll(Process? parent, HashSet<int> before)
-    {
-        var killed = new List<int>();
-        // 第 1 步全量枚举时把识别出的负载子进程 PID 记下来：第 3 步的等待循环
-        // 原本每 300ms 重新 GetProcesses() 全量枚举并对每个进程读 MainModule
-        //（打开进程 + 读 PEB 的重量级操作），在压测机器上把停止流程拖慢一个数量级。
-        // 之后只需按 PID 查 HasExited。
-        var tracked = new List<int>();
-        // 1) 先杀新增的负载子进程。父进程还活着时杀子进程，父进程不会重新拉起它们。
+        var parents = ParentPidMap();
+        var list = new List<YcProcessInfo>();
         foreach (var p in Process.GetProcesses())
         {
             try
             {
-                if (before.Contains(p.Id)) continue;
-                if (!IsYcWorker(p)) continue;
-                p.Kill(entireProcessTree: true);
-                killed.Add(p.Id);
-                tracked.Add(p.Id);
+                string path;
+                try { path = p.MainModule?.FileName ?? ""; } catch { continue; }
+                DateTime start;
+                try { start = p.StartTime.ToUniversalTime(); } catch { continue; }
+                parents.TryGetValue(p.Id, out int ppid);
+                list.Add(new YcProcessInfo
+                {
+                    Pid = p.Id,
+                    ParentPid = ppid,
+                    ImagePath = path,
+                    StartTimeUtc = start
+                });
             }
             catch { }
             finally { p.Dispose(); }
         }
+        return list;
+    }
 
-        // 2) 再杀父启动器
+    /// <summary>
+    /// 停掉本轮会话产生的 y-cruncher 进程。**只清理能证明属于本轮的**：
+    /// 父进程是本轮启动器（或本轮已登记的进程）且启动时间不早于本轮会话。
+    /// 归属不明的进程一律不碰，列入 <see cref="YcCleanupResult.Unowned"/>。
+    /// </summary>
+    /// <param name="ownership">本轮归属账本。</param>
+    /// <param name="parent">本轮启动器进程；已退出时可为 null。</param>
+    /// <param name="provider">进程清单来源。默认走真实枚举；传入模拟清单即可做纯逻辑验证。</param>
+    public static YcCleanupResult StopAll(YcSessionOwnership ownership, Process? parent,
+        Func<IEnumerable<YcProcessInfo>>? provider = null)
+    {
+        var result = new YcCleanupResult();
+        var processes = (provider ?? Enumerate)().ToList();
+
+        // 登记顺序很重要：先记账再判定，子进程的子进程才能沿父链被证明归属。
+        ownership.Observe(processes);
+        ownership.Observe(processes);
+
+        foreach (var p in processes)
+        {
+            var decision = ownership.Decide(p);
+            if (decision == YcKillDecision.Kill)
+            {
+                try
+                {
+                    using var proc = Process.GetProcessById(p.Pid);
+                    proc.Kill(entireProcessTree: true);
+                    result.Killed.Add(p.Pid);
+                }
+                catch (ArgumentException) { /* 已退出 */ }
+                catch { }
+            }
+            else if (decision is YcKillDecision.SkipForeignOwner or YcKillDecision.SkipPidReused)
+            {
+                // 归属不明：**不杀**，如实报告。用户自己的任务比「清理干净」重要。
+                result.Unowned.Add(p.Pid);
+            }
+        }
+
+        // 再杀父启动器（它自己的子进程树已随上面的 Kill 一并处理）。
         try
         {
             if (parent is { HasExited: false })
             {
                 parent.Kill(entireProcessTree: true);
-                killed.Add(parent.Id);
-                tracked.Add(parent.Id);
+                result.Killed.Add(parent.Id);
             }
         }
         catch { }
 
-        // 3) 等它们真正消失，再把残留查出来。只按已知 PID 查，不再全量枚举。
+        // 等本轮进程真正消失。只按已知 PID 查，不再全量枚举。
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (DateTime.UtcNow < deadline)
         {
             var left = new List<int>();
-            foreach (int pid in tracked)
+            foreach (int pid in result.Killed)
             {
                 try
                 {
                     using var p = Process.GetProcessById(pid);
                     if (!p.HasExited) left.Add(pid);
                 }
-                catch (ArgumentException) { /* 进程已消失 */ }
+                catch (ArgumentException) { }
                 catch { }
             }
-            if (left.Count == 0) return new List<int>();
+            result.Residue = left;
+            if (left.Count == 0) break;
             Thread.Sleep(300);
         }
 
-        // 4) 兜底：再硬杀一轮，然后如实报告
-        var residue = new List<int>();
-        foreach (var p in Process.GetProcesses())
+        return result;
+    }
+
+    // ---------- 父进程 PID 枚举（Toolhelp32） ----------
+
+    private const uint TH32CS_SNAPPROCESS = 0x00000002;
+    private static readonly IntPtr InvalidHandleValue = new(-1);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PROCESSENTRY32
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+    [DllImport("kernel32.dll", EntryPoint = "Process32FirstW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32First(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
+
+    [DllImport("kernel32.dll", EntryPoint = "Process32NextW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32Next(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
+    /// <summary>PID → 父 PID。快照失败时返回空表（判定会退化为「全部归属不明」，即不杀）。</summary>
+    private static Dictionary<int, int> ParentPidMap()
+    {
+        var map = new Dictionary<int, int>();
+        IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == InvalidHandleValue || snap == IntPtr.Zero) return map;
+        try
         {
-            try
-            {
-                if (before.Contains(p.Id)) continue;
-                if (!IsYcWorker(p)) continue;
-                try { p.Kill(entireProcessTree: true); } catch { }
-                residue.Add(p.Id);
-            }
-            catch { }
-            finally { p.Dispose(); }
+            var entry = new PROCESSENTRY32 { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32>() };
+            if (!Process32First(snap, ref entry)) return map;
+            do { map[(int)entry.th32ProcessID] = (int)entry.th32ParentProcessID; }
+            while (Process32Next(snap, ref entry));
         }
-        return residue;
+        catch { }
+        finally { try { CloseHandle(snap); } catch { } }
+        return map;
     }
 }

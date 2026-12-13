@@ -67,10 +67,13 @@ public sealed unsafe partial class StressEngine
                 Unsafe.Write(p + i, vNext); Unsafe.Write(p + i + 32, vNext);
                 Unsafe.Write(p + i + 64, vNext); Unsafe.Write(p + i + 96, vNext);
                 // 只在失配时才走慢路径，正常情况下热循环里没有分支开销
-                if (!ok0) ScanByteRun(p + i, 32, expected, block, pass, "WalkingOnes", owner);
-                if (!ok1) ScanByteRun(p + i + 32, 32, expected, block, pass, "WalkingOnes", owner);
-                if (!ok2) ScanByteRun(p + i + 64, 32, expected, block, pass, "WalkingOnes", owner);
-                if (!ok3) ScanByteRun(p + i + 96, 32, expected, block, pass, "WalkingOnes", owner);
+                // 定位必须用**首次读到的 m0..m3**，绝不能回读内存：上面四行 Unsafe.Write 已经把
+                // 这一段覆盖成 next，回读会把一次单字节故障放大成整段 32 条假错误，
+                // 且 OffsetInBlock / Actual 全部指向被覆盖后的数据。
+                if (!ok0) ScanVectorLanes(m0, p + i, expected, block, pass, "WalkingOnes", owner);
+                if (!ok1) ScanVectorLanes(m1, p + i + 32, expected, block, pass, "WalkingOnes", owner);
+                if (!ok2) ScanVectorLanes(m2, p + i + 64, expected, block, pass, "WalkingOnes", owner);
+                if (!ok3) ScanVectorLanes(m3, p + i + 96, expected, block, pass, "WalkingOnes", owner);
                 if ((i & 0x3FFFF) == 0) ct.ThrowIfCancellationRequested();
             }
         }

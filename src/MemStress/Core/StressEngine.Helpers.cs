@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Numerics;
 
 namespace MemStress.Core;
 
@@ -82,5 +83,28 @@ public sealed unsafe partial class StressEngine
     {
         for (int i = 0; i < len; i++)
             if (p[i] != value) owner.Report(Mk(pattern, block, p + i, pass, value, p[i]));
+    }
+
+    /// <summary>
+    /// 向量块失配后逐 lane 定位，**只用首次读到的那个向量**（<paramref name="read"/>）。
+    ///
+    /// 为什么不能回读内存：<c>WalkSet</c> 是「先读 → 比较 → 写新值」的链式遍历，
+    /// 写完之后原地址上已经是新值。此前回读会把一次单字节故障放大成整段 32 条假错误，
+    /// 且 OffsetInBlock 与 Actual 全部指向被覆盖后的数据（实测：128 字节、仅偏移 7 为 0x80、
+    /// expected=0x00、next=0x01 时，错误数从 1 变成 32）。
+    ///
+    /// 只在失配时调用：正常情况下热循环里没有分支开销，写入次数与循环结构不变。
+    /// </summary>
+    private static void ScanVectorLanes(Vector256<byte> read, byte* p, byte value,
+        MemoryBlock block, int pass, string pattern, StressEngine owner)
+    {
+        // 相等掩码取反 = 失配 lane 集合；ExtractMostSignificantBits 对 Vector256<byte> 正好 32 位。
+        uint bad = ~Vector256.Equals(read, Vector256.Create(value)).ExtractMostSignificantBits();
+        while (bad != 0)
+        {
+            int lane = BitOperations.TrailingZeroCount(bad);
+            bad &= bad - 1;
+            owner.Report(Mk(pattern, block, p + lane, pass, value, read.GetElement(lane)));
+        }
     }
 }

@@ -24,6 +24,14 @@ public static class ReportWriter
         public long AllocationBytes { get; init; }
         public required long BytesDone { get; init; }
         public required long ErrorCount { get; init; }
+        /// <summary>实际逐条记录的条数（受同轮地址去重与每范围 200 条上限影响）。</summary>
+        public long ReportedErrorCount { get; init; }
+        /// <summary>因同 (块, 模式, 地址) 同轮重复被去重的条数。</summary>
+        public long DedupedErrorCount { get; init; }
+        /// <summary>因每 (块, 模式) 超过 200 条上限而未逐条记录的条数。</summary>
+        public long TruncatedErrorCount { get; init; }
+        /// <summary>最慢 worker 完成的整轮数（0 = 没有 worker 跑完一整轮）。</summary>
+        public int SlowestWorkerPasses { get; init; }
         public required string AllocationNote { get; init; }
         public required string AllocationKind { get; init; }
         public required List<MemoryError> Errors { get; init; }
@@ -59,27 +67,44 @@ public static class ReportWriter
         /// <summary>上一次异常结束的会话目录。空串表示无。</summary>
         public string PreviousSessionDir { get; init; } = "";
 
-        public string Verdict
+        /// <summary>
+        /// 结论的资源键（不含语言）。界面行为（是否自动切到报告页）只能看它，
+        /// 不能看 <see cref="Verdict"/> 的文案——早先用 <c>StartsWith("通过")</c> 判断，
+        /// 中文界面能匹配、英文界面（"PASS…"）永不匹配，同一份结论两种行为。
+        /// </summary>
+        public string VerdictKey
         {
             get
             {
-                if (Whea.Count > 0) return UiLanguage.L("Verdict.Whea");
-                if (ErrorCount > 0) return UiLanguage.L("Verdict.Errors");
-                if (!Completed) return UiLanguage.L("Verdict.Incomplete");
+                if (Whea.Count > 0) return "Verdict.Whea";
+                if (ErrorCount > 0) return "Verdict.Errors";
+                if (!Completed) return "Verdict.Incomplete";
+                // 用户取消：什么都没验，不能写成「第二工具判定不通过」。
+                if (CrossCheck.State == CrossCheckState.Completed && CrossCheck.Cancelled)
+                    return "Verdict.CrossCheckCancelled";
                 // 交叉验证判不通过时，顶部不能写「通过」：自研算法零错误只说明这一半没抓到，
                 // 第二工具明说了不通过，结论必须反映它。早先 Verdict 完全不看 CrossCheck，
                 // 只有正文小节写「不通过」——顶部一行「通过」就是用户带走的结论。
                 if (CrossCheck.State == CrossCheckState.Completed && !CrossCheck.Passed)
-                    return UiLanguage.L("Verdict.CrossCheckFailed");
+                    return "Verdict.CrossCheckFailed";
                 // 交叉验证仍在跑：此刻导出报告，结论待定，不能先给「通过」。
-                if (CrossCheck.State == CrossCheckState.Running)
-                    return UiLanguage.L("Verdict.CrossCheckRunning");
+                // 进行中与待执行都是非终态：此刻导出的报告不能给「通过」。
+                if (CrossCheck.State is CrossCheckState.Running or CrossCheckState.Pending)
+                    return "Verdict.CrossCheckRunning";
                 // WHEA 读不到时不能给「通过」：内存校验零错误只证明压测没抓到，
                 // 而 WHEA 那一半（硬件是否报过错）根本没看。给「通过」等于把「没看」说成「没问题」。
-                if (!WheaQueryable) return UiLanguage.L("Verdict.NoWhea");
-                return UiLanguage.L("Verdict.Pass");
+                if (!WheaQueryable) return "Verdict.NoWhea";
+                return "Verdict.Pass";
             }
         }
+
+        /// <summary>当前语言下的结论文案。</summary>
+        public string Verdict => UiLanguage.L(VerdictKey);
+
+        /// <summary>
+        /// 结论是否是「通过」。界面跳转只读这个布尔量，与语言无关。
+        /// </summary>
+        public bool IsPass => VerdictKey == "Verdict.Pass";
     }
 
     private static string L(string key) => UiLanguage.L(key);
@@ -108,7 +133,15 @@ public static class ReportWriter
             ? L("Rpt.RoundsPercent", $"{d.BytesDone * 100.0 / d.TotalBytes:F0}")
             : L("Rpt.NoIO");
         sb.AppendLine(L("Rpt.Coverage", Metrics.FormatBytes(d.BytesDone), roundText2, roundText));
+        // 吞吐口径必须写明：这是「累计读写字节 ÷ 墙钟时间」的逻辑速率，不是实测 DRAM 带宽；
+        // 缓存行为、非临时写与内存控制器流量均未计入，物理指标需要硬件计数器。
+        sb.AppendLine(L("Rpt.ThroughputNote"));
+        sb.AppendLine(L("Rpt.SlowestWorker", d.SlowestWorkerPasses));
         sb.AppendLine(L("Rpt.Errors", d.ErrorCount));
+        // 三个口径必须写进报告：只写「错误数 N」会让人以为明细表里有 N 行，
+        // 而去重与 200 条上限会让明细少于 N。差额在这里说清楚，完整记录在 CSV/JSONL。
+        if (d.ReportedErrorCount > 0 || d.DedupedErrorCount > 0 || d.TruncatedErrorCount > 0)
+            sb.AppendLine(L("Rpt.ErrorsScope", d.ReportedErrorCount, d.DedupedErrorCount, d.TruncatedErrorCount));
         sb.AppendLine(L("Rpt.WheaCount", d.Whea.Count));
         sb.AppendLine(L("Rpt.LogDir", d.SessionDir));
         sb.AppendLine();
@@ -176,7 +209,8 @@ public static class ReportWriter
             sb.AppendLine(L("Rpt.DistLimitRow"));
             
             
-            if (d.Errors.Count > 200) sb.AppendLine(L("Rpt.DistLimitSample"));
+            if (d.Errors.Count > 200 || d.ReportedErrorCount > d.Errors.Count)
+                sb.AppendLine(L("Rpt.DistLimitSample"));
         }
 
         sb.AppendLine();
@@ -210,7 +244,9 @@ public static class ReportWriter
             sb.AppendLine(L("Rpt.CrossPreset", d.CrossCheck.PresetLabel));
             sb.AppendLine(L("Rpt.CrossIter", d.CrossCheck.Iterations));
             sb.AppendLine(L("Rpt.CrossElapsed", $"{d.CrossCheck.ElapsedSeconds / 60:F1}"));
-            sb.AppendLine(L("Rpt.CrossVerdict", d.CrossCheck.Passed ? L("Rpt.CrossPass") : L("Rpt.CrossFail")));
+            sb.AppendLine(d.CrossCheck.Cancelled
+                ? L("Rpt.CrossCancelled")
+                : L("Rpt.CrossVerdict", d.CrossCheck.Passed ? L("Rpt.CrossPass") : L("Rpt.CrossFail")));
             if (d.CrossCheck.LogPath.Length > 0)
                 sb.AppendLine(L("Rpt.CrossLog", d.CrossCheck.LogPath));
         }

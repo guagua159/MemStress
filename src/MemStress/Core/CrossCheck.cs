@@ -16,6 +16,12 @@ public enum CrossCheckState
     /// <summary>正在跑。此时导出报告不能写成「未启用」，也不能写成「已完成」。</summary>
     Running,
 
+    /// <summary>
+    /// 已排入本轮会话、但尚未真正开始（正在等压测内存释放）。它与 Running 一样是
+    /// **非终态**：此刻生成的报告必须写「结论待定」，不能留下「未启用」或「通过」。
+    /// </summary>
+    Pending,
+
     /// <summary>跑了。结果看 <see cref="CrossCheckResult.Passed"/>。</summary>
     Completed
 }
@@ -34,6 +40,12 @@ public sealed class CrossCheckResult
     /// <summary>是否通过。<see cref="CrossCheckState.Completed"/> 之外无意义。</summary>
     public bool Passed { get; init; }
 
+    /// <summary>
+    /// 本次交叉验证是被用户取消的。取消 ≠ 工具判不通过：它什么都没验，
+    /// 结论只能写成「未验证」，不能写成「第二工具判定不通过」。
+    /// </summary>
+    public bool Cancelled { get; init; }
+
     /// <summary>耗时秒数。</summary>
     public double ElapsedSeconds { get; init; }
 
@@ -49,6 +61,10 @@ public sealed class CrossCheckResult
             "未执行：未找到 y-cruncher.exe（放到 tools\\ycruncher\\ 后可用）。本次结论仅基于自研算法，未经第二工具交叉验证",
         CrossCheckState.Running =>
             $"进行中（{PresetLabel}），本报告生成时尚未跑完，结论待定",
+        CrossCheckState.Pending =>
+            $"待执行（{PresetLabel}），本报告生成时正在等待压测内存释放，结论待定",
+        CrossCheckState.Completed when Cancelled =>
+            $"已中止：{PresetLabel} 被用户取消（耗时 {ElapsedSeconds / 60:F1} 分钟）。本次未经第二工具验证，结论待定",
         CrossCheckState.Completed =>
             $"已执行：{PresetLabel}，{Iterations} 轮迭代，耗时 {ElapsedSeconds / 60:F1} 分钟，判定 {(Passed ? "通过" : "不通过")}",
         _ => "未执行"

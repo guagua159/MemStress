@@ -43,7 +43,26 @@ public partial class MainWindow : Window
     /// <summary>停止时固化的引擎错误总数。报告用它而不是界面窗口的条数——
     /// _errors 被裁剪到 5000 条，长跑后用它写报告会低报。</summary>
     private long _lastErrorCount;
+    /// <summary>停止时固化的三口径：逐条记录数、同轮同地址去重数、超 200 条上限数。
+    /// 引擎释放后报告仍要如实写出差额，不能只剩一个总数。</summary>
+    private long _lastReportedErrors;
+    private long _lastDedupedErrors;
+    private long _lastTruncatedErrors;
+    /// <summary>停止后冻结的错误样本（界面窗口里的那一批）。之后不再变化，
+    /// 报告与分布统计都用这一份，不受继续到达的事件影响。</summary>
+    private List<MemoryError> _finalErrorSample = new();
     private readonly List<WheaMonitor.WheaEvent> _wheaEvents = new();
+    /// <summary>停止那一刻从监视器终态取到的全部 WHEA 事件。报告用它而不是界面队列：
+    /// 界面队列每批只搬 200 条，事件风暴时报告会把末批写成「无事件」。</summary>
+    private List<WheaMonitor.WheaEvent> _finalWheaEvents = new();
+    /// <summary>停止那一刻的「事件日志是否可读」。监视器释放后报告仍要如实写出本轮结论。</summary>
+    private bool _finalWheaQueryable;
+    /// <summary>
+    /// 本轮终态快照（内存/监控/外部/执行完整性四维度）。收尾时由
+    /// <see cref="SessionOutcome.Capture"/> 一次性取齐，之后所有导出都读它，
+    /// 不再各自重算——命令行自检走的是同一个类型，两条路径不会得出两个结论。
+    /// </summary>
+    private SessionOutcome? _finalOutcome;
     private bool _running;
     /// <summary>本次是否跑满预定轮次/时长。只有它为 true 时报告才敢给「通过」结论。</summary>
     private bool _completedNaturally;
@@ -55,6 +74,17 @@ public partial class MainWindow : Window
     /// 交叉验证、时长、模式组合都可能在跑测试期间被用户改动，重读会让「跑不跑第二工具」
     /// 与启动时的意图不一致——用户没决定过要跑 4 小时 y-cruncher。</summary>
     private TestOptions? _startedOptions;
+    /// <summary>本轮启动任务（后台分配 + 启动 worker）。停止与关闭必须等它退出，
+    /// 否则「已取消的分配」会在界面认为停止之后继续启动 worker。</summary>
+    private Task? _startTask;
+    /// <summary>本轮启动期间用户已点过停止。启动任务收尾时据此不再启动计时器与后续界面更新。</summary>
+    private bool _stopRequestedDuringStart;
+    /// <summary>本轮收尾时选定的交叉验证档位。交叉验证启动时不再重读界面，
+    /// 否则用户在等待内存释放期间改了档位，跑出来的就不是收尾时看到的那一档。</summary>
+    private YcPreset? _startedCrossCheckPreset;
+    /// <summary>本轮收尾后是否排入了交叉验证。停止时据此把报告标成非终态，
+    /// 而不是让早期的 report.md 永久留着「未启用」。</summary>
+    private bool _crossCheckQueued;
 
     /// <summary>
     /// 软件侧失败记录（启动失败、交叉验证异常等）。只用于报告里的「异常诊断」段，
@@ -336,6 +366,9 @@ public partial class MainWindow : Window
     private async void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (_running) return;
+        // 交叉验证在等内存释放（Pending）或正在跑（Running）时，本轮会话还没结束：
+        // 允许开始会把新一轮的引擎、日志与交叉验证结果混进同一个会话目录。
+        if (_crossCheck.State is CrossCheckState.Running or CrossCheckState.Pending) return;
         // 参数校验放在最前面：自定义模式一个模式都没勾时弹窗说明并直接返回，
         // 不开日志、不分配内存。详见 ValidateBeforeStart 的说明。
         if (!ValidateBeforeStart()) return;
@@ -355,7 +388,14 @@ public partial class MainWindow : Window
         _errors.Clear();
         _pendingErrors.Clear();  // 上一轮可能还有没来得及上屏的错误，不清会串到这一轮的界面
         _lastErrorCount = 0;     // 同理：上一轮固化的错误数不能串到这一轮的报告里
+        _lastReportedErrors = 0;
+        _lastDedupedErrors = 0;
+        _lastTruncatedErrors = 0;
+        _finalErrorSample = new List<MemoryError>();
         _wheaEvents.Clear();
+        _finalWheaEvents = new List<WheaMonitor.WheaEvent>();
+        _finalWheaQueryable = false;
+        _finalOutcome = null;
         while (_pendingWhea.TryDequeue(out _)) { }   // 上一轮没上屏的 WHEA 事件不能串到这一轮
         WheaBanner.Visibility = Visibility.Collapsed;
         ReportBanner.Visibility = Visibility.Collapsed;   // 上一轮的报告提示不能串到这一轮
@@ -363,7 +403,13 @@ public partial class MainWindow : Window
         _stopReason = $"{SecondsToMinutesText(opt.DurationSeconds)} 分钟到";
         _completedNaturally = false;
         _startedStopOnErrors = opt.StopOnErrors;
-        _startedOptions = opt;   // 收尾时用它而不是重新读界面，见 Timer_Tick 的说明
+        // 参数只在这里冻结一次：存一份**深拷贝**，之后所有导出（自动报告、手工导出、
+        // 交叉验证终态重写）都读它，不再调用 BuildOptions() 重读输入框。
+        // 必须用 Freeze() 而不是 Clone()：Clone 是浅拷贝，CustomPatterns 数组与原对象
+        // 共享引用，后续任何改写都会沿引用漏进冻结值。
+        _startedOptions = opt.Freeze();
+        _startedCrossCheckPreset = opt.CrossCheck ? SelectedCrossCheckPreset() : null;
+        _crossCheckQueued = false;
         _softwareFailures.Clear();   // 上一轮的失败不能串到这一轮的报告里
 
         // 会话头不再同步等 4 次 WMI（本机约 1.25s，用户刚开窗口就点开始时会卡住「分配」）。
@@ -403,6 +449,9 @@ public partial class MainWindow : Window
             _pendingWhea.Enqueue(w);
         };
 
+        // 本轮日志句柄在订阅闭包之前捕获：闭包在 worker 线程上跑，可能晚于本轮收尾，
+        // 读可变字段 _log 会把上一轮的错误写进**新一轮**的 errors.csv / errors.jsonl。
+        var sessionLogForEvents = _log;
         _engine = new StressEngine(opt);
         // 心跳目录：引擎只认这一个字符串，不自己去拼日志路径。
         // 放在 new LogWriter 之后（上面已建），此时 SessionDir 已确定。
@@ -412,7 +461,7 @@ public partial class MainWindow : Window
         // 校验下每秒能报上百条，UI 线程被 marshaling 打满，界面冻结、压测吞吐也跟着失真。
         _engine.ErrorFound += err =>
         {
-            _log?.WriteError(err);
+            sessionLogForEvents?.WriteError(err);
             _pendingErrors.Enqueue(err);
         };
         // StatusChanged 同样必须 BeginInvoke：worker 抛异常（StressEngine.cs 的 worker catch）
@@ -433,11 +482,12 @@ public partial class MainWindow : Window
         StartButton.IsEnabled = false;
         StopButton.IsEnabled = true;
         _running = true;
+        _stopRequestedDuringStart = false;
         _startedAt = DateTime.Now;
         // 新一轮开始：清掉上一轮的交叉验证结论，否则报告会混进上一次的结果。
         // StartButton 在交叉验证期间已禁用（CrossCheck.cs），这里不会再撞上正在用的 CTS；
         // 仍保留一道判断，防将来有人把 StartButton 的禁用挪走。
-        if (_crossCheck.State != CrossCheckState.Running)
+        if (_crossCheck.State is not (CrossCheckState.Running or CrossCheckState.Pending))
         {
             _crossCheckCts.Dispose();
             _crossCheckCts = new CancellationTokenSource();
@@ -447,6 +497,13 @@ public partial class MainWindow : Window
         AppendLog($"[开始] {opt.Describe()}");
         AppendLog($"[日志] {_log.SessionDir}");
 
+        // 本轮对象在 try **之前**绑定：catch 里只能碰它们。
+        // 早先 catch 直接读 _engine / _whea 字段——若等待期间已点过停止或已开始下一轮，
+        // 那两个字段可能已经指向别的会话，清理会误伤。
+        var sessionEngine = _engine;
+        var sessionWhea = _whea;
+        var sessionLog = _log;
+
         try
         {
             // WHEA 监控必须在**分配之前**就开始：分配 75% 物理内存本身就是极重的内存/IMC 压力，
@@ -454,14 +511,31 @@ public partial class MainWindow : Window
             // 早先写在 _engine.Start() 之后，Start() 又把窗口起点设为「现在 −2 秒」，
             // 分配期间的 WHEA 事件因 ev.Time < _since 全部被丢弃，而报告照常写
             // 「测试期间未捕获到 WHEA 事件」——压力最重的那一段零覆盖。
-            _whea.Start();
-            await Task.Run(() => _engine.Start());
+            sessionWhea!.Start();
+            // 每轮捕获本轮自己的 engine / log：之后任何异步收尾都只作用于它，
+            // 不通过可变字段去碰「此刻窗口上挂着的那个」（可能是下一轮）。
+            var engine = sessionEngine;
+            var log = sessionLog;
+            var startTask = Task.Run(() => engine.Start());
+            _startTask = startTask;
+            await startTask;
+            // 启动期间用户已点停止：启动任务可能因为取消抛出，也可能刚好跑完并启动了 worker。
+            // 两种情况都按「已停止」收尾——不启动计时器，交给下面统一的停止路径。
+            if (_stopRequestedDuringStart)
+            {
+                _stopReason = "手动停止（启动阶段）";
+                _completedNaturally = false;
+                if (_running) _ = StopInternal();
+                return;
+            }
+            // 启动期间窗口被关闭或已开始下一轮：这轮不再碰界面状态。
+            if (!_running || !ReferenceEquals(_engine, engine)) return;
             _timer.Start();
-            AllocText.Text = UiLanguage.L("Alloc.Done", _engine.TotalBytes / 1048576, _engine.Arena?.Note);
-            AppendLog($"[分配] {_engine.TotalBytes / 1048576} MiB，{_engine.Arena?.Note}");
+            AllocText.Text = UiLanguage.L("Alloc.Done", engine.TotalBytes / 1048576, engine.Arena?.Note);
+            AppendLog($"[分配] {engine.TotalBytes / 1048576} MiB，{engine.Arena?.Note}");
             // 分配方式必须落进日志：事后翻日志时必须能看出那次用的哪种分配方式与说明，
             // 否则同一台机器两次结果不一致时无从解释。此前只打在界面上，关掉就没了。
-            _log?.WriteNote("allocation", $"{_engine.Arena?.Kind} | {_engine.TotalBytes / 1048576} MiB | {_engine.Arena?.Note}");
+            log?.WriteNote("allocation", $"{engine.Arena?.Kind} | {engine.TotalBytes / 1048576} MiB | {engine.Arena?.Note}");
             // 实际跑哪些模式必须落进日志：档位名只是快捷设置，用户可能自己勾过组合。
             // 事后翻日志时若看不出「那次到底跑了哪几种模式」，就没法判断结果对应什么配置——
             // 这与分配方式必须记录是同一个理由（都是「关掉就没了、事后要能解释」）。
@@ -469,14 +543,49 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            // 启动失败必须把本轮已经建起来的东西都收掉：WHEA 订阅、引擎线程与内存、
+            // 启动任务本身。只复位按钮会留下一个仍在订阅事件日志的监视器与一个
+            // 可能已经启动 worker 的引擎——下一轮开始时它们会继续往新会话里写。
+            // 只清理本轮对象：变量在 try 之前捕获，不读可变字段。
+            var failedEngine = sessionEngine;
+            var failedWhea = sessionWhea;
             _running = false;
+            _timer.Stop();
+            // 只有窗口上挂着的仍是本轮对象才置空；新一轮已经开始就一根手指都不碰。
+            if (ReferenceEquals(_engine, failedEngine)) _engine = null;
+            if (ReferenceEquals(_whea, failedWhea)) _whea = null;
+            _startTask = null;
+            try { failedWhea?.Stop(); } catch { }
+            // 固化终态：启动阶段取消也要让报告如实写出本轮 WHEA 看到了什么，
+            // 否则监视器释放后报告只能退回默认值「未监控」。
+            if (failedWhea != null)
+            {
+                _finalWheaEvents = failedWhea.Events.ToList();
+                _finalWheaQueryable = failedWhea.Queryable;
+            }
+            try { failedWhea?.Dispose(); } catch { }
+            try { failedEngine?.Stop(); } catch { }
+            _ = Task.Run(() => { try { failedEngine?.Dispose(); } catch { } });
             StartButton.IsEnabled = true;
             StopButton.IsEnabled = false;
-            StatusText.Text = UiLanguage.L("Status.StartFailed", ex.Message);
-            AppendLog($"[错误] 启动失败：{ex.Message}");
-            _softwareFailures.Add($"启动失败：{ex.Message}");
-            MessageBox.Show(this, UiLanguage.L("Dialog.StartFailedBody", ex.Message),
-                UiLanguage.L("Dialog.StartFailedTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            // 启动阶段被用户取消不是故障：分配器按取消令牌抛出，不弹错误框、
+            // 不记成「启动失败」——那会让一次正常的停止在日志与报告里看起来像故障。
+            if (_stopRequestedDuringStart)
+            {
+                StatusText.Text = UiLanguage.L("Status.Stopped");
+                AppendLog("[停止] 启动阶段已取消，未开始压测。");
+                // 取消也要留下结论：会话目录已经建了，不能只留一个没有 report.md 的空目录。
+                // 机器信息未就绪时 BuildReportData 会弹窗打断用户，所以只在已就绪时生成。
+                if (_systemInfo != null) AutoGenerateReport();
+            }
+            else
+            {
+                StatusText.Text = UiLanguage.L("Status.StartFailed", ex.Message);
+                AppendLog($"[错误] 启动失败：{ex.Message}");
+                _softwareFailures.Add($"启动失败：{ex.Message}");
+                MessageBox.Show(this, UiLanguage.L("Dialog.StartFailedBody", ex.Message),
+                    UiLanguage.L("Dialog.StartFailedTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
     }
 
@@ -496,6 +605,16 @@ public partial class MainWindow : Window
             return;
         }
         _stopReason = "手动停止";
+        // 启动阶段（分配中）引擎还没置 _running：Stop() 那时只能取消令牌。
+        // 这里只发取消并记账，等启动任务退出后由它自己走统一的停止路径，
+        // 避免在 UI 线程上等一次可能很长的分配。
+        if (_startTask is { IsCompleted: false })
+        {
+            _stopRequestedDuringStart = true;
+            try { _engine?.RequestStop(); } catch { }
+            StatusText.Text = UiLanguage.L("Status.Stopped");
+            return;
+        }
         // 生成报告前先排空积压：错误只在 500ms 定时器里上屏，手动停止直接进 StopInternal，
         // 不排空的话 _pendingErrors 里还没上屏的错误不会进报告——错误风暴中点停止，
         // 报告可能写「错误数 0」而 CSV 里几百行。
@@ -508,23 +627,60 @@ public partial class MainWindow : Window
         if (!_running) return Task.CompletedTask;
         _running = false;
         _timer.Stop();
-        _whea?.Stop();
-        // 订阅停止后，WheaMonitor 内部队列里可能还有没出队的事件（Flush 定时器已停）。
-        // 先让它排空，再把界面队列搬完——否则最后几秒的 WHEA 事件会丢，
-        // 而「停止前刚好出事」正是最需要留证据的时刻。
-        _whea?.Flush();
+        // 每轮捕获本轮自己的对象：下面的后台释放只能作用于它们。
+        // 早先释放任务直接读 _engine / _whea 字段，若用户已重新开始下一轮，
+        // 旧会话的释放会把**新一轮**的引擎与监视器清掉。
+        var engine = _engine;
+        var whea = _whea;
+        // 交叉验证已排入本轮：先把外部维度置成「待执行」，再取终态快照——
+        // 否则快照里的外部维度会停在旧值，与随后写下的非终态报告不一致。
+        if (_crossCheckQueued)
+            _crossCheck = new CrossCheckResult
+            {
+                State = CrossCheckState.Pending,
+                PresetLabel = _startedCrossCheckPreset?.Label ?? ""
+            };
+        // Stop() 现在自己停生产、等在途回调并全量排空（见 WheaMonitor.Stop），
+        // 这里不再额外 Flush——那只会重复排空，且仍受 200 条上限。
+        whea?.Stop();
         DrainPendingWhea();
-        try { _engine?.Stop(); } catch { }
-        _lastElapsed = _engine?.Snapshot().Elapsed ?? DateTime.Now - _startedAt;
-        _lastAllocatedBytes = _engine?.TotalBytes ?? 0;
-        _lastAllocationKind = _engine?.Arena?.Kind.ToString() ?? "";
-        _lastAllocationNote = _engine?.Arena?.Note ?? "";
+        // 固化监视器终态：事件与「是否可读」都取 Stop 之后的值（Stop 已全量排空并冻结）。
+        // 之后监视器会被释放，报告仍必须如实写出本轮结论，不能退回界面队列或默认值。
+        if (whea != null)
+        {
+            _finalWheaEvents = whea.Events.ToList();
+            _finalWheaQueryable = whea.Queryable;
+        }
+        try { engine?.Stop(); } catch { }
+        // 终态只在这里取一次。手动停止时引擎可能还没跑满，
+        // 所以「是否完成」由快照的四个维度算，而不是由 _completedNaturally 单独决定。
+        if (engine != null)
+        {
+            _finalOutcome = SessionOutcome.Capture(engine,
+                _finalWheaQueryable, _finalWheaEvents.Count,
+                crossCheck: _crossCheck,
+                // 用户手动停止：执行不完整，但不是因为参数或阈值打断，
+                // 由 _completedNaturally 之外的字段表达；这里保持 false，
+                // 手动停止的「未完成」由 Completed 的定义自然得出。
+                interruptedEarly: false);
+        }
+        _lastElapsed = engine?.Snapshot().Elapsed ?? DateTime.Now - _startedAt;
+        _lastAllocatedBytes = engine?.TotalBytes ?? 0;
+        _lastAllocationKind = engine?.Arena?.Kind.ToString() ?? "";
+        _lastAllocationNote = engine?.Arena?.Note ?? "";
         // 引擎随后会在后台线程被释放，Snapshot() 就取不到了。这里先把最终统计固化下来，
         // 否则停止后再「导出报告」会写出 0 读写量（界面上明明跑了几百 GiB）。
-        _lastSnapshot = _engine?.Snapshot();
+        _lastSnapshot = engine?.Snapshot();
         // 报告的「错误数」必须用引擎真值固化下来：_errors 是被裁剪到 5000 条的界面滚动窗口，
         // 直接拿它写报告会在长跑后低报错误数，与 CSV/JSONL 的真实行数不一致。
-        _lastErrorCount = _engine?.Errors ?? 0;
+        _lastErrorCount = _finalOutcome?.ErrorCount ?? engine?.Errors ?? 0;
+        _lastReportedErrors = _finalOutcome?.ReportedErrorCount ?? engine?.ReportedErrors ?? 0;
+        _lastDedupedErrors = _finalOutcome?.DedupedErrorCount ?? engine?.DedupedErrors ?? 0;
+        _lastTruncatedErrors = _finalOutcome?.TruncatedErrorCount ?? engine?.TruncatedErrors ?? 0;
+        // 冻结样本：engine.Stop() 之后 worker 已退出（Join 超时的情况由 Dispose 的
+        // AllWorkersExited 兜住），此刻把积压搬完再快照，报告拿到的就是终态样本。
+        DrainPendingErrors();
+        _finalErrorSample = _errors.Select(r => r.Error).ToList();
         // 空模式组合时不能重新启用「开始」：见 UpdatePatternText——空选择会让引擎
         // 回退到全部 8 种模式，与界面显示的「未选择任何模式」相反。
         StartButton.IsEnabled = CheckedPatterns().Length > 0;
@@ -532,7 +688,9 @@ public partial class MainWindow : Window
         StatusText.Text = UiLanguage.L("Status.Stopped");
         // 复用上面刚取到的 _lastSnapshot：再调一次 Snapshot() 拿到的是同一时刻的同一组数，
         // 而引擎马上要在后台线程被释放，多取一次既浪费也可能取到 null。
-        AppendLog($"[停止] {_stopReason}，累计 {Metrics.FormatBytes(_lastSnapshot?.BytesDone ?? 0)}，错误 {_errors.Count}");
+        // 错误数用引擎真值，不用 _errors.Count：界面列表被裁剪到 5000 条，
+        // 错误风暴时这一行会写成比实际少得多的数字，与报告和 CSV 对不上。
+        AppendLog($"[停止] {_stopReason}，累计 {Metrics.FormatBytes(_lastSnapshot?.BytesDone ?? 0)}，错误 {_lastErrorCount}");
         if (_lastSnapshot is { } snap) UpdateProgress(snap);
         // 自动生成报告（方案 B/C）：用户不必再点「查看报告」。
         // 位置必须在释放内存之前——BuildReportData 读 _engine.Arena 拿分配方式与说明，
@@ -545,9 +703,14 @@ public partial class MainWindow : Window
         // 报告里出现「分配失败」而不是「内存有问题」——误导性很强。
         return Task.Run(() =>
         {
-            try { _engine?.Dispose(); } catch { }
-            _engine = null;
-            Dispatcher.Invoke(() => AllocText.Text = UiLanguage.L("Alloc.Released"));
+            try { engine?.Dispose(); } catch { }
+            // 只在「窗口上挂着的仍是本轮引擎」时才置空；新一轮已经开始就一根手指都不碰。
+            Dispatcher.Invoke(() =>
+            {
+                if (ReferenceEquals(_engine, engine)) _engine = null;
+                if (ReferenceEquals(_whea, whea)) _whea = null;
+                AllocText.Text = UiLanguage.L("Alloc.Released");
+            });
         });
     }
 
@@ -588,19 +751,35 @@ public partial class MainWindow : Window
                 _stopReason = "worker 异常中止（未跑完）";
                 _completedNaturally = false;
             }
+            else if (_engine.RetentionCoverageIncomplete)
+            {
+                // 静置不足的块没有校验也没有覆盖：这不是「跑完」，报告不能给通过。
+                _stopReason = $"Retention 有 {_engine.RetentionIncompleteBlocks} 个块静置不足，未计入覆盖";
+                _completedNaturally = false;
+            }
+            else if (_engine.CoverageIncomplete)
+            {
+                // 有 worker 没跑完首轮全部 (模式, 块)：覆盖不完整，同样不是「跑完」。
+                _stopReason = $"有 {_engine.WorkersWithoutFullPass} 个 worker 未跑完首轮全部（模式, 块）";
+                _completedNaturally = false;
+            }
             else
             {
                 _stopReason = "时长到";
                 _completedNaturally = true;
             }
+            // 必须在 StopInternal **之前**定下来：它生成报告时要用这个标志决定
+            // 写不写「结论待定」的非终态报告。触发条件与改动前保持一致
+            // （启动时勾了交叉验证就排入），不在本轮改变「何时跑第二工具」。
+            _crossCheckQueued = opt?.CrossCheck == true;
             var released = StopInternal();
 
             // 自研压测自然跑完后，若用户勾了交叉验证，接着跑第二工具。
             // 只在「自然收尾」时触发：用户手动停止说明他不想要更多测试了。
             // _startedOptions 为 null 只可能是构造函数路径走到这里（StartButton_Click 之前），
             // 那时 _running 必为 false，这个分支进不来；仍用 ?. 保守处理。
-            if (opt?.CrossCheck == true)
-                _ = RunCrossCheckAfterReleaseAsync(opt, released, _crossCheckCts.Token);
+            if (_crossCheckQueued)
+                _ = RunCrossCheckAfterReleaseAsync(opt!, released, _crossCheckCts.Token);
         }
     }
 

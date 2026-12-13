@@ -37,6 +37,8 @@ public sealed class WheaMonitor : IDisposable
     private const string LogName = "System";
     /// <summary>一次最多上屏的事件数。超过的留在队列里下一拍再来——完整数据在 <see cref="Events"/> 里。</summary>
     private const int FlushBatchCap = 200;
+    /// <summary>Stop() 等在途回调收尾的上限。超时即如实记为间断，而不是无限等下去。</summary>
+    private const int StopWaitMs = 2000;
 
     private readonly List<WheaEvent> _events = new();
     private readonly object _lock = new();
@@ -68,6 +70,17 @@ public sealed class WheaMonitor : IDisposable
     private string _lastError = "";
     /// <summary>挂起（睡眠）时刻。唤醒时用它把时间窗口接上。</summary>
     private DateTime _suspendAt;
+    /// <summary>在途的订阅回调数。Stop() 靠它确认「没有回调还在往队列里塞事件」。</summary>
+    private int _inFlight;
+    /// <summary>
+    /// 停止门闩：Stop() 一开始就置位，之后才进入的回调一律丢弃，
+    /// 保证冻结之后不再有新事件混进本轮结果。Start() 重新打开。
+    /// </summary>
+    private volatile bool _stopping;
+    /// <summary>本轮是否出现过监控间断（订阅失败、探针失败、停止时在途事件未排空）。</summary>
+    private bool _monitoringGap;
+    /// <summary>最近一次监控间断的原因（空表示无）。诊断用。</summary>
+    private string _gapReason = "";
 
     public IReadOnlyList<WheaEvent> Events { get { lock (_lock) return _events.ToList(); } }
     /// <summary>事件日志是否可读。不可读时报告里要写明「未监控」，不能写成「无事件」。</summary>
@@ -77,6 +90,13 @@ public sealed class WheaMonitor : IDisposable
     public int NewEventCount { get { lock (_lock) return _events.Count; } }
     /// <summary>订阅建立后是否被主动回读确认过存活。诊断用。</summary>
     public bool AliveConfirmed => _aliveConfirmed;
+    /// <summary>
+    /// 本轮监控是否出现过间断。为 true 说明这一轮不是全程受控的：订阅失败、
+    /// 探针回读失败，或停止时还有在途事件没能排空。
+    /// </summary>
+    public bool MonitoringGap { get { lock (_lock) return _monitoringGap; } }
+    /// <summary>最近一次监控间断的原因（空表示无）。诊断用。</summary>
+    public string GapReason { get { lock (_lock) return _gapReason; } }
     public event Action<WheaEvent>? WheaFound;
 
     public WheaMonitor()
@@ -122,7 +142,15 @@ public sealed class WheaMonitor : IDisposable
     /// </summary>
     public void Start()
     {
-        lock (_lock) { _events.Clear(); _since = DateTime.Now.AddSeconds(-2); _lastError = ""; }
+        // 上一轮若因超时没等完在途回调，这里给它们一个收尾窗口（门闩此刻仍是关的，
+        // 它们会直接丢弃），否则上一轮的残余事件会混进这一轮。
+        WaitForInFlight(StopWaitMs);
+        _stopping = false;
+        lock (_lock)
+        {
+            _events.Clear(); _since = DateTime.Now.AddSeconds(-2); _lastError = "";
+            _monitoringGap = false; _gapReason = "";
+        }
         while (_pending.TryDequeue(out _)) { }
 
         try
@@ -138,6 +166,7 @@ public sealed class WheaMonitor : IDisposable
         {
             // 同步失败（权限、类型初始化等）：订阅根本没建立，如实记为未监控。
             lock (_lock) { _lastError = $"{ex.GetType().Name}: {ex.Message}"; }
+            NoteGap($"订阅失败：{ex.GetType().Name}: {ex.Message}");
             _queryable = false;
             _watcher = null;
             return;
@@ -156,7 +185,7 @@ public sealed class WheaMonitor : IDisposable
         // 每 15 秒主动回读一次日志，行为与旧的 15 秒轮询同周期，但只读 1 条、代价可忽略。
         _livenessTimer = new Timer(_ =>
         {
-            if (_disposed) return;
+            if (_disposed || _stopping) return;
             // 只有回读失败才改写状态：成功不代表订阅一定活着（订阅失效与日志可读是两件事），
             // 但失败一定意味着「未监控」。成功时保持订阅错误回调已设定的状态。
             if (!ProbeLogReadable()) _queryable = false;
@@ -184,15 +213,58 @@ public sealed class WheaMonitor : IDisposable
         catch (Exception ex)
         {
             lock (_lock) { _lastError = $"{ex.GetType().Name}: {ex.Message}"; }
+            NoteGap($"探针失败：{ex.GetType().Name}: {ex.Message}");
             _aliveConfirmed = false;
             return false;
         }
     }
 
+    /// <summary>记下本轮的一次监控间断及原因。间断是粘性的：Start() 才清空。</summary>
+    private void NoteGap(string reason)
+    {
+        lock (_lock) { _monitoringGap = true; _gapReason = reason; }
+    }
+
+    /// <summary>
+    /// 等在途订阅回调全部返回。返回是否等完（false = 超时，仍有回调未返回）。
+    /// 回调的入队一定发生在它的计数减一之前，所以计数归零即代表队列已稳定。
+    /// </summary>
+    private bool WaitForInFlight(int timeoutMs)
+    {
+        var sw = Stopwatch.StartNew();
+        while (Volatile.Read(ref _inFlight) > 0)
+        {
+            if (sw.ElapsedMilliseconds >= timeoutMs) return false;
+            Thread.Sleep(10);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 停掉定时器并等它的在途回调返回。Change(Infinite) 只阻止下一次触发，
+    /// 不保证已经在跑的回调结束——那正是「停止瞬间最后一次探针/上屏」的丢失窗口。
+    /// </summary>
+    private static void StopTimer(ref Timer? timer)
+    {
+        var t = timer;
+        timer = null;
+        if (t == null) return;
+        try { t.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        try
+        {
+            using var done = new ManualResetEvent(false);
+            t.Dispose(done);
+            done.WaitOne(StopWaitMs);
+        }
+        catch { }
+    }
+
     public void Stop()
     {
-        try { _flushTimer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
-        try { _livenessTimer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        // ① 先停生产：门闩先关（之后才进入的回调一律丢弃），再停定时器并等它们的在途回调结束。
+        _stopping = true;
+        StopTimer(ref _flushTimer);
+        StopTimer(ref _livenessTimer);
         try
         {
             if (_watcher != null)
@@ -204,10 +276,19 @@ public sealed class WheaMonitor : IDisposable
         }
         catch { }
         _watcher = null;
-        // 停止后必须如实变成「未监控」：订阅已拆掉，此刻之后的事件收不到。
-        // 留着 true 会让「停止后再导出报告」得到「无事件」——把没看说成没问题。
-        _queryable = false;
-        _aliveConfirmed = false;
+        // ② 等订阅回调收尾。超时不能装作没有：如实记为间断，说明这一轮末尾可能漏了事件。
+        if (!WaitForInFlight(StopWaitMs))
+            NoteGap($"停止时仍有在途事件未能排空（{Volatile.Read(ref _inFlight)} 个回调未返回）");
+        // ③ 把 _pending 全部排空（不受 FlushBatchCap 限制），冻结本轮结果。
+        //    不再把 _queryable/_aliveConfirmed 清成 false：停止后调用方读到的必须是
+        //    「这一轮看到了什么」，而不是「现在已经没在监控」。正常可读且零事件的一轮
+        //    要表达为「已监控、无事件」；真正的未监控只由订阅失败/探针失败驱动。
+        while (_pending.TryDequeue(out var ev))
+        {
+            bool added = AddIfNew(ev);
+            // Dispose 之后不再回调：旧实例的处理器会把事件投进已经结束的那一轮界面。
+            if (added && !_disposed) WheaFound?.Invoke(ev);
+        }
     }
 
     /// <summary>
@@ -230,35 +311,44 @@ public sealed class WheaMonitor : IDisposable
     /// </summary>
     private void OnEventRecordWritten(object? sender, EventRecordWrittenEventArgs e)
     {
-        if (e.EventException != null)
-        {
-            // 订阅失效（事件日志服务重启、句柄失效等）。这正是「读不到事件日志必须写未监控」
-            // 的场景：订阅不会主动告诉你它停了，只有这个错误回调能发现。
-            lock (_lock) { _lastError = $"{e.EventException.GetType().Name}: {e.EventException.Message}"; }
-            _queryable = false;
-            return;
-        }
-        if (_disposed) return;
-
-        var rec = e.EventRecord;
-        if (rec == null) return;
+        // 计数先加、再看门闩：Stop() 看到计数归零时，已放行的回调一定都已入队完毕。
+        Interlocked.Increment(ref _inFlight);
         try
         {
-            var ev = new WheaEvent
+            if (_stopping || _disposed) return;
+            if (e.EventException != null)
             {
-                Time = rec.TimeCreated?.ToLocalTime() ?? DateTime.Now,
-                EventId = rec.Id,
-                Level = rec.LevelDisplayName ?? "",
-                Message = Truncate(SafeMessage(rec)),
-                RecordId = rec.RecordId ?? 0
-            };
-            // 时间过滤放这里而不是入队之后：订阅推送的是「订阅之后」的事件，
-            // 正常都晚于 _since；睡眠唤醒后的边界才需要这道闸。
-            lock (_lock) { if (ev.Time < _since) return; }
-            _pending.Enqueue(ev);
+                // 订阅失效（事件日志服务重启、句柄失效等）。这正是「读不到事件日志必须写未监控」
+                // 的场景：订阅不会主动告诉你它停了，只有这个错误回调能发现。
+                lock (_lock) { _lastError = $"{e.EventException.GetType().Name}: {e.EventException.Message}"; }
+                NoteGap($"订阅失败：{e.EventException.GetType().Name}: {e.EventException.Message}");
+                _queryable = false;
+                return;
+            }
+
+            var rec = e.EventRecord;
+            if (rec == null) return;
+            try
+            {
+                var ev = new WheaEvent
+                {
+                    Time = rec.TimeCreated?.ToLocalTime() ?? DateTime.Now,
+                    EventId = rec.Id,
+                    Level = rec.LevelDisplayName ?? "",
+                    Message = Truncate(SafeMessage(rec)),
+                    RecordId = rec.RecordId ?? 0
+                };
+                // 时间过滤放这里而不是入队之后：订阅推送的是「订阅之后」的事件，
+                // 正常都晚于 _since；睡眠唤醒后的边界才需要这道闸。
+                lock (_lock) { if (ev.Time < _since) return; }
+                // 入队前再确认一次门闩：Stop() 关闸后新开的这一轮不该收到上一轮的残余回调。
+                if (_stopping) return;
+                _pending.Enqueue(ev);
+            }
+            catch { /* 单条解析失败不影响订阅继续工作 */ }
+            finally { rec.Dispose(); }
         }
-        catch { /* 单条解析失败不影响订阅继续工作 */ }
-        finally { rec.Dispose(); }
+        finally { Interlocked.Decrement(ref _inFlight); }
     }
 
     /// <summary>

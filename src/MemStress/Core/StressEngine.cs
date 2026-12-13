@@ -16,6 +16,12 @@ public sealed unsafe partial class StressEngine : IDisposable
     private volatile bool _running;
     private long _bytesDone;
     private long _errors;
+    /// <summary>实际逐条上报（触发 <see cref="ErrorFound"/>）的条数。</summary>
+    private long _reportedErrors;
+    /// <summary>因「同 (块, 模式, 地址) 同轮重复」被去重、未逐条上报的条数。</summary>
+    private long _dedupedErrors;
+    /// <summary>因「同 (块, 模式) 超过 <see cref="MaxReportsPerScope"/> 条」未逐条上报的条数。</summary>
+    private long _truncatedErrors;
     /// <summary>还在跑的 worker 数。最后一个退出的负责收尾，让「自然跑完」与「手动停止」走同一套结束逻辑。</summary>
     private int _workersAlive;
     private DateTime _startedAt;
@@ -33,6 +39,17 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// 写成「时长到 / 全部完成」——把中止说成通过。
     /// </summary>
     private int _stoppedByWorkerFault;
+    /// <summary>
+    /// 本轮因静置预算不足而**未覆盖**的 Retention 块数。只增不减。
+    /// 静置不足的块不校验、不计入读写量；只要它大于 0，本次结果就不能判成完整通过。
+    /// </summary>
+    private int _retentionIncomplete;
+    /// <summary>本轮真正分到内存块的 worker 数（空 worker 不算）。</summary>
+    private int _workersWithBlocks;
+    /// <summary>本轮已跑完「首轮全部 (模式, 块)」的 worker 数。</summary>
+    private int _workersWithFullPass;
+    /// <summary>每个 worker 已完成的整轮数（按 worker 下标）。</summary>
+    private int[] _passesPerWorker = Array.Empty<int>();
     private readonly object _reportLock = new();
     private readonly Dictionary<(int, string), int> _reportedPerScope = new();
     /// <summary>已逐条上报过的 (块, 模式, 绝对地址)，用于跨轮去重。</summary>
@@ -59,6 +76,15 @@ public sealed unsafe partial class StressEngine : IDisposable
     public long TotalBytes => _arena?.TotalBytes ?? 0;
     public long Errors => Interlocked.Read(ref _errors);
 
+    /// <summary>实际逐条上报的条数（受同轮地址去重与每范围 200 条上限影响）。</summary>
+    public long ReportedErrors => Interlocked.Read(ref _reportedErrors);
+
+    /// <summary>因同 (块, 模式, 地址) 同轮重复被去重的条数。</summary>
+    public long DedupedErrors => Interlocked.Read(ref _dedupedErrors);
+
+    /// <summary>因每 (块, 模式) 超过 200 条上限而未逐条记录的条数。</summary>
+    public long TruncatedErrors => Interlocked.Read(ref _truncatedErrors);
+
     /// <summary>
     /// 本次停止是否由错误阈值触发。界面层必须在「引擎已停但用户没点停止」的分支里先判断它，
     /// 否则阈值停止会被当成自然跑完，报告里出现「全部轮次完成」——把中止说成通过。
@@ -71,6 +97,46 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// 写成「时长到 / 全部完成」——把中止说成通过。
     /// </summary>
     public bool StoppedByWorkerFault => Volatile.Read(ref _stoppedByWorkerFault) != 0;
+
+    /// <summary>
+    /// 本轮是否存在静置不足、未完成覆盖的 Retention 块。调用方必须像判
+    /// <see cref="StoppedByWorkerFault"/> 一样先判它，否则一次没静置的 Retention
+    /// 会被写成「时长到 / 通过」。
+    /// </summary>
+    public bool RetentionCoverageIncomplete => Volatile.Read(ref _retentionIncomplete) != 0;
+
+    /// <summary>本轮静置不足的 Retention 块数（0 = 全部静置完整）。</summary>
+    public int RetentionIncompleteBlocks => Volatile.Read(ref _retentionIncomplete);
+
+    /// <summary>
+    /// 本轮是否有分到内存块的 worker 还没跑完首轮全部 (模式, 块)。
+    /// 只跑了几个切片就被时长或停止打断的测试，覆盖是不完整的，调用方不得判成完成。
+    /// </summary>
+    public bool CoverageIncomplete =>
+        Volatile.Read(ref _workersWithBlocks) - Volatile.Read(ref _workersWithFullPass) > 0;
+
+    /// <summary>本轮尚未跑完首轮的 worker 数（0 = 每个有任务的 worker 都跑完了首轮）。</summary>
+    public int WorkersWithoutFullPass =>
+        Math.Max(0, Volatile.Read(ref _workersWithBlocks) - Volatile.Read(ref _workersWithFullPass));
+
+    /// <summary>
+    /// 本轮各 worker 完成的整轮数中最小的那个（0 = 还没有 worker 跑完一整轮）。
+    /// 累计读写量可以由少数快线程堆出来，这个数不会被快线程掩盖。
+    /// </summary>
+    public int SlowestWorkerPasses
+    {
+        get
+        {
+            var arr = _passesPerWorker;
+            int min = int.MaxValue;
+            for (int i = 0; i < arr.Length; i++)
+            {
+                int cur = Volatile.Read(ref arr[i]);
+                if (cur < min) min = cur;
+            }
+            return min == int.MaxValue ? 0 : min;
+        }
+    }
 
     public StressEngine(TestOptions opt) { _opt = opt; _faultKind = opt.FaultKind; }
 
@@ -96,8 +162,14 @@ public sealed unsafe partial class StressEngine : IDisposable
         _finalElapsed = TimeSpan.Zero;
         Interlocked.Exchange(ref _bytesDone, 0);
         Interlocked.Exchange(ref _errors, 0);
+        Interlocked.Exchange(ref _reportedErrors, 0);
+        Interlocked.Exchange(ref _dedupedErrors, 0);
+        Interlocked.Exchange(ref _truncatedErrors, 0);
         Interlocked.Exchange(ref _stoppedByErrorLimit, 0);
         Interlocked.Exchange(ref _stoppedByWorkerFault, 0);
+        Interlocked.Exchange(ref _retentionIncomplete, 0);
+        Interlocked.Exchange(ref _workersWithBlocks, 0);
+        Interlocked.Exchange(ref _workersWithFullPass, 0);
         lock (_reportLock) { _reportedPerScope.Clear(); _reportedAddrs.Clear(); }
 
         // **在分配内存之前**校验模式列表。
@@ -121,20 +193,50 @@ public sealed unsafe partial class StressEngine : IDisposable
 
         _arena = MemoryArena.Allocate(target, _opt.ChunkMiB * 1024 * 1024, numa,
             done => StatusChanged?.Invoke($"已分配 {done / 1048576} MiB / {target / 1048576} MiB…"), _cts.Token);
+        // 分配器只在**每块之前**查取消：最后一块分配完之后到达的取消不会让它抛出。
+        // 这里补一道闸——否则调用方已经按「停止」收尾，引擎却接着启动 worker 继续压内存。
+        _cts.Token.ThrowIfCancellationRequested();
+
+        // 线程数不得超过块数：分不到块的 worker 只会空转读时钟（AboveNormal 优先级），
+        // 白占 CPU 却没有任何覆盖责任。块数是并行度的真实上界。
+        threads = Math.Min(threads, Math.Max(1, _arena.Blocks.Count));
 
         StatusChanged?.Invoke($"分配完成：{_arena.TotalBytes / 1048576} MiB，{_arena.Note}；启动 {threads} 个 worker");
 
         _running = true;
         _threads = new Thread[threads];
-        Interlocked.Exchange(ref _workersAlive, threads);
-        for (int i = 0; i < threads; i++)
+        _passesPerWorker = new int[threads];
+        // 存活计数按**真正启动成功**的线程累加：若中途 Thread.Start 抛异常，
+        // 按 threads 预置的计数永远减不到 0，Finish() 不会被调用，引擎会一直停在
+        // 「运行中」——调用方等不到收尾。
+        Interlocked.Exchange(ref _workersAlive, 0);
+        int started = 0;
+        try
         {
-            int idx = i;
-            // plannedPatterns 在 Start() 里已经校验过（见那里的说明），这里直接传下去，
-            // 不让 worker 再去读 _opt.Patterns —— 惰性属性在 worker 里抛异常会被误判成
-            // 「worker 异常中止」，让调用方永远等不到收尾。
-            _threads[i] = new Thread(() => WorkerLoop(idx, plannedPatterns)) { IsBackground = true, Name = $"memstress-worker-{idx}", Priority = ThreadPriority.AboveNormal };
-            _threads[i].Start();
+            for (int i = 0; i < threads; i++)
+            {
+                int idx = i;
+                // plannedPatterns 在 Start() 里已经校验过（见那里的说明），这里直接传下去，
+                // 不让 worker 再去读 _opt.Patterns —— 惰性属性在 worker 里抛异常会被误判成
+                // 「worker 异常中止」，让调用方永远等不到收尾。
+                _threads[i] = new Thread(() => WorkerLoop(idx, plannedPatterns)) { IsBackground = true, Name = $"memstress-worker-{idx}", Priority = ThreadPriority.AboveNormal };
+                // **必须先加一再 Start()**：worker 的 finally 会做减一。若启动后才发现
+                // 计数没加，快速退出的 worker 会把计数减成负数，永远减不到 0，
+                // Finish() 不会被调用，引擎停在「运行中」直到调用方超时。
+                Interlocked.Increment(ref _workersAlive);
+                try { _threads[i].Start(); }
+                catch { Interlocked.Decrement(ref _workersAlive); throw; }
+                started++;
+            }
+        }
+        catch
+        {
+            // 部分启动失败：取消并只等已经启动的那些，然后让异常照常抛给调用方。
+            // 不释放内存——Dispose 会先确认 worker 全部退出。
+            try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
+            for (int i = 0; i < started; i++) _threads[i].Join(TimeSpan.FromSeconds(5));
+            Finish();
+            throw;
         }
     }
 
@@ -146,6 +248,8 @@ public sealed unsafe partial class StressEngine : IDisposable
             var mine = new List<MemoryBlock>();
             for (int i = workerIndex; i < _arena!.Blocks.Count; i += _threads.Length)
                 mine.Add(_arena.Blocks[i]);
+            // 空 worker（线程数多于块数）没有任何覆盖责任，不计入分母。
+            if (mine.Count > 0) Interlocked.Increment(ref _workersWithBlocks);
 
             var patterns = plannedPatterns;
             int pass = 0;
@@ -170,7 +274,10 @@ public sealed unsafe partial class StressEngine : IDisposable
                         bool intermittent = _opt.InjectError && _opt.FaultKind == FaultKind.Intermittent;
                         bool corrupt = _opt.InjectError && workerIndex == 0 && block.Index == 0
                                        && (pass == 1 || intermittent) && pat == patterns[0];
-                        RunOne(pat, block, pass, corrupt, workerIndex, ct);
+                        // RunOne 返回 false = 本 (模式, 块) 没能完成覆盖（目前只有 Retention
+                        // 静置预算不足这一种）。预算只会越用越少，本 worker 后续块同样跑不完，
+                        // 继续只会白写数据，因此直接结束本 worker；它不会计入「跑完首轮」。
+                        if (!RunOne(pat, block, pass, corrupt, workerIndex, ct)) return;
                         // 崩溃取证：每跑完一个 (模式, 块) 写一次心跳。放在这里而不是 RunOne 内的
                         // 切片循环里——那是每 4 MiB 一次，快机器上一秒能写几十次，而心跳的价值
                         // 只到「块」这个粒度。也绝不能放进 Report()：那里在错误风暴下每秒
@@ -178,6 +285,11 @@ public sealed unsafe partial class StressEngine : IDisposable
                         Beat(workerIndex, pass, pat, block.Index, ct);
                     }
                 }
+                // 首轮全部 (模式, 块) 跑完：只有到这里的 worker 才算「覆盖完整」。
+                if (pass == 1 && mine.Count > 0) Interlocked.Increment(ref _workersWithFullPass);
+                // 记录本 worker 跑完的整轮数：报告用它说明「最慢的那个跑了多少轮」，
+                // 避免只看累计读写量把「快的多跑了几轮」误读成「所有线程都覆盖到了」。
+                Volatile.Write(ref _passesPerWorker[workerIndex], pass);
                 // 压测总是按时长停止；内部 pass 计数保留（故障注入定位、心跳、进度都要用）。
                 if (DurationReached()) return;
             }
@@ -271,7 +383,8 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// 实测：并发压 CPU 时 64 条注入错误出现在块 11 而非块 0。
     /// 现在字段是 [ThreadStatic]（见 FaultInject.cs），置位/清位只在本线程，这里只剩一处。
     /// </summary>
-    private void RunOne(PatternKind kind, MemoryBlock block, int pass, bool corrupt, int workerIndex, CancellationToken ct)
+    /// <returns>本 (模式, 块) 是否完成了覆盖。false 时调用方应结束本 worker。</returns>
+    private bool RunOne(PatternKind kind, MemoryBlock block, int pass, bool corrupt, int workerIndex, CancellationToken ct)
     {
         byte* p = block.Base;
         long len = block.Size;
@@ -286,20 +399,23 @@ public sealed unsafe partial class StressEngine : IDisposable
         if (kind == PatternKind.Retention)
         {
             ct.ThrowIfCancellationRequested();
+            bool covered;
             if (corrupt)
             {
                 // 回归到基线：每段各武装一次的原方案让 ModuloX/BusLane 二次注入把故障
                 // 翻回原值、Intermittent 跳过节奏被打乱（矩阵 2/64 未检出）。
                 ArmFault(1);
-                try { Retention(p, len, block, pass, workerIndex, ct, this); }
+                try { covered = Retention(p, len, block, pass, workerIndex, ct, this); }
                 finally { DisarmFault(); }
             }
             else
             {
-                Retention(p, len, block, pass, workerIndex, ct, this);
+                covered = Retention(p, len, block, pass, workerIndex, ct, this);
             }
-            Interlocked.Add(ref _bytesDone, len);
-            return;
+            // 只有静置完整、真正校验过的块才计入读写量：静置不足的块既没校验也没覆盖，
+            // 计进去会让进度与报告把「没测」说成「测过」。
+            if (covered) Interlocked.Add(ref _bytesDone, len);
+            return covered;
         }
 
         // 故障注入：在模式**写完、开始校验之前**破坏内存，让模式自己的校验去发现。
@@ -321,8 +437,12 @@ public sealed unsafe partial class StressEngine : IDisposable
             ArmFault(FaultSegments(kind));
             try { RunPattern(kind, p, len, block, pass, workerIndex, ct); }
             finally { DisarmFault(); }
+            // 注入分支只跑一遍：第二遍既不注入也不校验，只是把块写回干净状态，
+            // 却会把同一 (模式, 块) 的读写量记两次，挤占限时自检里其余块的覆盖。
+            return true;
         }
         RunPattern(kind, p, len, block, pass, workerIndex, ct);
+        return true;
     }
 
     /// <summary>
@@ -347,7 +467,12 @@ public sealed unsafe partial class StressEngine : IDisposable
     {
         if (kind == PatternKind.Retention)
         {
-            Retention(p, len, block, pass, workerIndex: 1, CancellationToken.None, this);
+            // 测试入口**不走 Settle**：静置预算不足时生产路径会跳过校验（那是对的），
+            // 但边界测试要的正是「写与读都不越界」，跳过校验就等于把读路径的越界守卫
+            // 从测试里删掉了。这里直接写一遍再验一遍，两条路径的越界都会撞上哨兵页。
+            // 这不是生产覆盖：它不静置、不计入任何统计，只服务越界断言。
+            WriteRetentionPattern(p, len, 0x55, 0xAA);
+            VerifyRetentionPattern(p, len, 0x55, 0xAA, block, pass, CancellationToken.None, this);
             return;
         }
         RunPattern(kind, p, len, block, pass, workerIndex: 1, CancellationToken.None);
@@ -458,10 +583,24 @@ public sealed unsafe partial class StressEngine : IDisposable
             if (firstForAddr && _reportedAddrs.Count < MaxTrackedAddrs)
                 _reportedAddrs[addrKey] = err.Pass;
         }
-        if (!firstForAddr) return;
-        if (n <= MaxReportsPerScope) ErrorFound?.Invoke(err);
-        else if (n == MaxReportsPerScope + 1)
-            StatusChanged?.Invoke($"块 {err.BlockIndex} 的 {err.Pattern} 错误超过 {MaxReportsPerScope} 条，后续仅计数不逐条记录");
+        // 三个口径分开记数，报告才能如实写出「原始多少、逐条记了多少、其余去哪了」：
+        // 原始总数 Errors 永远是引擎真值；逐条上报数受去重与 200 条上限影响，两者不是一回事。
+        if (!firstForAddr)
+        {
+            Interlocked.Increment(ref _dedupedErrors);
+            return;
+        }
+        if (n <= MaxReportsPerScope)
+        {
+            Interlocked.Increment(ref _reportedErrors);
+            ErrorFound?.Invoke(err);
+        }
+        else
+        {
+            Interlocked.Increment(ref _truncatedErrors);
+            if (n == MaxReportsPerScope + 1)
+                StatusChanged?.Invoke($"块 {err.BlockIndex} 的 {err.Pattern} 错误超过 {MaxReportsPerScope} 条，后续仅计数不逐条记录");
+        }
     }
 
     /// <summary>
@@ -483,11 +622,35 @@ public sealed unsafe partial class StressEngine : IDisposable
 
     public void Stop()
     {
+        // 取消必须无条件发出：分配阶段引擎还没置 _running，此时 Stop() 若是「直接返回」，
+        // 分配会照常跑完并启动 worker——调用方已经认为停了，引擎却还在压内存。
+        try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
         if (!_running) return;
-        _cts?.Cancel();
-        foreach (var t in _threads) t.Join(TimeSpan.FromSeconds(5));
+        // 统一截止时间，而不是每个线程各等 5 秒：16 线程机器上最坏会卡住界面 80 秒。
+        // 超时后仍有线程存活时，Dispose 的 AllWorkersExited 会阻止释放内存（见那里）。
+        long deadline = System.Diagnostics.Stopwatch.GetTimestamp()
+                        + (long)(StopJoinBudget.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+        foreach (var t in _threads)
+        {
+            if (!t.IsAlive) continue;
+            long remaining = deadline - System.Diagnostics.Stopwatch.GetTimestamp();
+            if (remaining <= 0) break;
+            t.Join(TimeSpan.FromSeconds((double)remaining / System.Diagnostics.Stopwatch.Frequency));
+        }
         // 若 worker 已全部自然退出，Finish() 已经停过表，这里再停会把时长清零，故用同一套收尾。
         Finish();
+    }
+
+    /// <summary>Stop() 等待全部 worker 退出的总预算（所有线程共用，不是每个线程各一份）。</summary>
+    private static readonly TimeSpan StopJoinBudget = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// 只请求取消，不等待。分配阶段用：调用方（界面）不能在 UI 线程上等分配退出，
+    /// 取消后由启动任务自己收尾。
+    /// </summary>
+    public void RequestStop()
+    {
+        try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     /// <summary>

@@ -120,7 +120,25 @@ public sealed class TestOptions
         "WalkingOnes", "Checkerboard", "ModuloX", "Retention"
     };
 
+    /// <summary>
+    /// 冻结一份独立副本：值类型与引用类型都要断开。
+    ///
+    /// MemberwiseClone 只拷字段值，数组字段会与原对象**共享同一个数组**——
+    /// 之后任何对原数组元素的改写都会沿着引用漏进「冻结」的那一份，
+    /// 冻结就名存实亡。调用方若要真正冻结，必须再把数组拷一份。
+    /// </summary>
     public TestOptions Clone() => (TestOptions)MemberwiseClone();
+
+    /// <summary>
+    /// 冻结参数用的深拷贝：数组字段一并复制，改写原对象不再影响冻结值。
+    /// 启动时调用一次，之后所有导出都读冻结值。
+    /// </summary>
+    public TestOptions Freeze()
+    {
+        var copy = (TestOptions)MemberwiseClone();
+        copy.CustomPatterns = (string[])CustomPatterns.Clone();
+        return copy;
+    }
 
     /// <summary>
     /// 参数描述，**固定中文**。用于 run.log 与命令行自检——那两处的读者是开发者与 CI，

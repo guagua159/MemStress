@@ -35,11 +35,17 @@ public sealed partial class ExternalTool
         onLine($"[y-cruncher] 命令行：y-cruncher.exe {string.Join(' ', args)}");
         onLine($"[y-cruncher] 本次日志：{Path.GetFileName(logFile)}（不会写入目录里的历史日志）");
 
-        // 启动前快照：这些 PID 是别人的，绝不能杀
-        var before = YcRunner.SnapshotWorkers();
-        if (before.Count > 0) onLine($"[y-cruncher] 启动前已有 {before.Count} 个负载进程，本次不会动它们");
+        // 本轮归属账本：只有父进程链能证明归属（见 YcSessionOwnership）。
+        // 早先这里是「启动前快照求差集」，用户在本次运行期间自己另开的实例不在快照里，
+        // 会被当成本次启动的负载杀掉。
+        DateTime sessionStartUtc = DateTime.UtcNow;
+        var ownership = new YcSessionOwnership(0, sessionStartUtc);
+        int preexisting = YcRunner.Enumerate().Count(p => YcSessionOwnership.IsWorkerImage(p.ImagePath));
+        if (preexisting > 0) onLine($"[y-cruncher] 启动前已有 {preexisting} 个负载进程，本次不会动它们");
 
-        using var proc = StartRedirected(exePath, args, workDir, Id, isYc: true, beforeYc: before, onLine);
+        using var proc = StartRedirected(exePath, args, workDir, Id, isYc: true, beforeYc: ownership, onLine);
+        ownership = new YcSessionOwnership(proc.Id, sessionStartUtc);
+        TrackOwnership(Id, ownership);
 
         var tail = new YcLogTail(logFile);
         bool userStopped = false;
@@ -54,13 +60,16 @@ public sealed partial class ExternalTool
         // 就取消等待、按被中止处理。实测（v1 的标志位方案）证明 flag 传不到已挂起的
         // await——必须用取消才能打断它。
         using var launcherDeathCts = new CancellationTokenSource();
-        var poller = Task.Run(async () =>
-        {
-            while (!pollCts.IsCancellationRequested)
+            var poller = Task.Run(async () =>
             {
-                try
+                while (!pollCts.IsCancellationRequested)
                 {
-                    var fresh = tail.Poll();
+                    try
+                    {
+                        // 启动器活着的时候持续登记：父进程一旦退出，没登记过的子进程
+                        // 就再也无法证明归属，只能如实报告为残留。
+                        ownership.Observe(YcRunner.Enumerate());
+                        var fresh = tail.Poll();
                     foreach (var line in fresh) onLine(line);
                     onStatus(tail.StatusLine());
                     if (tail.Finished) break;
@@ -99,7 +108,8 @@ public sealed partial class ExternalTool
                 // 但若日志也没收尾（卡在半程），ExitCode 0 会在下面被清掉——
                 // 强杀是我们干的，不是 y-cruncher 的正常退出，不能冒充「通过」的证据。
                 onLine($"[y-cruncher] 超过时限 {graceSeconds} 秒仍未退出，强制收尾");
-                YcRunner.StopAll(proc, before);
+                var cleanup = YcRunner.StopAll(ownership, proc);
+                ReportCleanup(onLine, cleanup, "超过时限强制收尾");
                 hardKilled = true;
                 result.ExitCode = 0;
             }
@@ -108,15 +118,12 @@ public sealed partial class ExternalTool
         {
             userStopped = true;
             onLine("[y-cruncher] 收到停止请求，正在清理进程树…");
-            var residue = YcRunner.StopAll(proc, before);
+            var cleanup = YcRunner.StopAll(ownership, proc);
+            ReportCleanup(onLine, cleanup, "用户停止");
             result.ExitCode = -1;
-            if (residue.Count == 0)
-                onLine("[y-cruncher] 已停止，父子进程均已退出，内存已释放");
-            else
-                onLine($"[y-cruncher] 残留进程 PID {string.Join(",", residue)}（已再次尝试强制终止）");
-            result.Summary = residue.Count == 0
-                ? "用户停止，进程树已清理干净"
-                : $"用户停止，但有残留进程 PID {string.Join(",", residue)}";
+            result.Summary = cleanup.Clean
+                ? "用户停止，本轮进程已全部退出"
+                : $"用户停止：残留 {cleanup.Residue.Count} 个，归属不明未处理 {cleanup.Unowned.Count} 个";
         }
 
         try { pollCts.Cancel(); } catch { }
@@ -133,11 +140,11 @@ public sealed partial class ExternalTool
         // 但 -TL 到点与异常退出行为不同，查一遍才算数。
         if (!userStopped)
         {
-            var residue = YcRunner.StopAll(null, before);
-            result.Summary = residue.Count == 0
+            var cleanup = YcRunner.StopAll(ownership, null);
+            ReportCleanup(onLine, cleanup, "正常退出");
+            result.Summary = cleanup.Clean
                 ? $"退出码 {result.ExitCode}，进程已全部退出"
-                : $"退出码 {result.ExitCode}，残留进程 PID {string.Join(",", residue)}";
-            if (residue.Count > 0) onLine($"[y-cruncher] 残留进程 PID {string.Join(",", residue)}");
+                : $"退出码 {result.ExitCode}：残留 {cleanup.Residue.Count} 个，归属不明未处理 {cleanup.Unowned.Count} 个";
         }
 
         // 把日志解析结果带回去，供「交叉验证」一节使用。
@@ -146,6 +153,10 @@ public sealed partial class ExternalTool
         result.Iterations = Math.Max(0, tail.Iteration);
         result.SawFailure = tail.SawFailure;
         result.SawPassed = tail.SawPassed;
+        result.SawFinished = tail.Finished;
+        // 超过「时限 + 宽限」被我们强杀的就是超时。此前这条路径从不置 TimedOut，
+        // 强杀且日志恰好写完时会以退出码 0 + Passed + Finished 判成通过。
+        result.TimedOut = hardKilled;
         // 强杀兜底给的 0 不是 y-cruncher 自己的退出码，不能当「正常结束」证据。
         // 没看到 Test Finished 就清掉这个 0，让下游按「无证据」处理而不是「通过」。
         if (hardKilled && !tail.Finished) result.ExitCode = -1;
@@ -171,5 +182,15 @@ public sealed partial class ExternalTool
         catch (Exception ex) { onLine($"[y-cruncher] 归档失败：{ex.Message}"); }
 
         return result;
+    }
+
+    /// <summary>把清理结果如实说出来：残留与「归属不明所以没碰」是两回事，不能混成一句。</summary>
+    private static void ReportCleanup(Action<string> onLine, YcCleanupResult c, string when)
+    {
+        if (c.Residue.Count > 0)
+            onLine($"[y-cruncher] {when}：本轮仍有 {c.Residue.Count} 个进程未退出，PID {string.Join(",", c.Residue)}");
+        if (c.Unowned.Count > 0)
+            onLine($"[y-cruncher] {when}：{c.Unowned.Count} 个进程归属不明（非本轮启动），未处理，PID {string.Join(",", c.Unowned)}");
+        if (c.Clean) onLine($"[y-cruncher] {when}：本轮进程已全部退出");
     }
 }

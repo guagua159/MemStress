@@ -151,8 +151,10 @@ public static partial class SelfTest
         if (!events.Any(e => e.EventId == 17)) { Console.WriteLine("[wheaselftest] FAIL: 未解析到 17"); ok = false; }
         if (!events.All(e => e.Time.Year > 2000)) { Console.WriteLine("[wheaselftest] FAIL: 时间未正确解析"); ok = false; }
 
-        // Stop() 之后必须变成未监控：订阅已拆掉，此刻之后的事件收不到。
-        if (whea.Queryable) { Console.WriteLine("[wheaselftest] FAIL: Stop() 后 Queryable 应为 false"); ok = false; }
+        // Stop() 之后必须**保留本轮终态**：订阅已拆掉，但本轮是否监控到、监控是否有过间断
+        // 是已经发生的事实，停止后不能被改写成「未监控」。零事件 + 可读 = 已监控、无事件。
+        if (!whea.Queryable) { Console.WriteLine("[wheaselftest] FAIL: Stop() 后 Queryable 应保留本轮结果"); ok = false; }
+        if (whea.MonitoringGap) { Console.WriteLine($"[wheaselftest] FAIL: 本轮监控出现间断：{whea.GapReason}"); ok = false; }
 
         // 判定：零内存错误 + 有 WHEA 事件，结论必须是不通过
         var report = new ReportWriter.ReportData

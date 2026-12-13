@@ -127,7 +127,8 @@ public partial class MainWindow
         double minutes = (DateTime.Now - _ycStartedAt).TotalMinutes;
         YcProgress.Value = result.TimedOut ? YcProgress.Value : 100;
 
-        if (result.ExitCode < 0)
+        var outcome = YcVerdict.Classify(result);
+        if (outcome == YcOutcome.Aborted)
         {
             YcVerdictText.Text = UiLanguage.L("Yc.VerdictAborted");
             YcVerdictText.Foreground = System.Windows.Media.Brushes.DarkOrange;
@@ -136,14 +137,14 @@ public partial class MainWindow
                 ? UiLanguage.L("Yc.DetailAbortedNoSummary")
                 : UiLanguage.L("Yc.DetailAborted", result.Summary);
         }
-        else if (result.SawFailure)
+        else if (outcome == YcOutcome.Failed)
         {
             YcVerdictText.Text = UiLanguage.L("Yc.VerdictFailed");
             YcVerdictText.Foreground = System.Windows.Media.Brushes.Firebrick;
             YcVerdictDetail.Text = UiLanguage.L("Yc.DetailFailed", result.Iterations, $"{minutes:F1}")
                                  + (result.LogPath.Length > 0 ? "\n" + UiLanguage.L("Yc.LogPath", result.LogPath) : "");
         }
-        else if (!result.SawPassed)
+        else if (outcome == YcOutcome.Unknown)
         {
             // 无失败也无一轮 Passed：日志没给出任何证据（格式变了/空日志/强杀），
             // 不能宣布通过——宁可让用户去看日志，也不能假绿。

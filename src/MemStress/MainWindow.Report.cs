@@ -34,16 +34,28 @@ public partial class MainWindow
         string md = ReportWriter.BuildMarkdown(data);
         ShowReportText(md);
 
+        // 先写临时文件再替换：写入失败时旧报告必须原样保留。
+        // 直接 WriteAllText 覆盖会在写到一半时失败，留下一个被截断的 report.md，
+        // 下游读到的是残缺结论——比没有报告更糟。
         bool written = probeError.Length == 0;
         if (written)
         {
-            try { File.WriteAllText(mdPath, md, new UTF8Encoding(false)); }
-            catch (Exception ex) { written = false; AppendLog($"[报告] 写入失败：{ex.Message}"); }
+            string tmpPath = mdPath + ".tmp";
+            try
+            {
+                File.WriteAllText(tmpPath, md, new UTF8Encoding(false));
+                File.Move(tmpPath, mdPath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                written = false;
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                AppendLog($"[报告] 写入失败：{ex.Message}（已保留原有报告）");
+            }
         }
 
         // 横幅文案区分三种情形：写成功、写失败、以及软件侧有异常。
         // 「报告已生成」却指向不存在的文件，是这个功能最容易变成谎话的地方。
-        string verdict = data.Verdict;
         if (written)
         {
             ReportBannerText.Text = UiLanguage.L("Report.Written", Path.Combine(dir, "report.md"));
@@ -59,8 +71,10 @@ public partial class MainWindow
         // 自动切页只在「用户没主动打断、但结论不是通过」时发生。
         // 手动停止本身是用户的选择，他明确表示不要继续了，此时把他从正在看的页面
         // 弹走是打断，不是帮忙——横幅已经告诉他报告在哪，让他自己决定看不看。
+        // 跳转条件只看**判定状态**，不看结论文案：早先写的是 verdict.StartsWith("通过")，
+        // 中文界面能匹配、英文界面（"PASS (…)"）永远不匹配，同一份结论两种行为。
         bool userStopped = _stopReason == "手动停止";
-        if (!userStopped && !verdict.StartsWith("通过", StringComparison.Ordinal))
+        if (!userStopped && !data.IsPass)
         {
             ReportTab.IsSelected = true;
             ReportTab.Focus();

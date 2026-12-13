@@ -62,6 +62,19 @@ public partial class MainWindow
         AppendLog("[交叉验证] 等待压测内存释放…");
         try { await released.ConfigureAwait(true); }
         catch { /* 释放失败也要继续，下面会因为申请不到内存而如实报错 */ }
+        // 等待期间用户可能已点停止取消：取消后不再启动外部工具，直接把结果写成「已取消」。
+        if (ct.IsCancellationRequested)
+        {
+            _crossCheck = new CrossCheckResult
+            {
+                State = CrossCheckState.Completed,
+                PresetLabel = _startedCrossCheckPreset?.Label ?? "",
+                Cancelled = true
+            };
+            AppendLog("[交叉验证] 启动前已取消，未执行。");
+            FinishCrossCheck();
+            return;
+        }
         await RunCrossCheckAsync(opt, ct).ConfigureAwait(true);
     }
 
@@ -74,6 +87,7 @@ public partial class MainWindow
         if (!opt.CrossCheck)
         {
             _crossCheck = new CrossCheckResult { State = CrossCheckState.NotRequested };
+            FinishCrossCheck();
             return;
         }
 
@@ -84,10 +98,12 @@ public partial class MainWindow
             // 界面上已置灰，但用户可能在运行期间删掉了文件——仍然要如实记成「没测」
             _crossCheck = new CrossCheckResult { State = CrossCheckState.ToolNotFound };
             AppendLog("[交叉验证] 未找到 y-cruncher.exe，跳过。本次结论仅基于自研算法。");
+            FinishCrossCheck();
             return;
         }
 
-        var preset = SelectedCrossCheckPreset();
+        // 档位取收尾时固化的那一份：等待内存释放期间用户可能已经改了界面。
+        var preset = _startedCrossCheckPreset ?? SelectedCrossCheckPreset();
         AppendLog($"[交叉验证] 启动 y-cruncher（{preset.Label}），预计 {preset.TotalSeconds / 60} 分钟…");
         StatusText.Text = UiLanguage.L("Status.CrossCheckRunning", $"y-cruncher {preset.Label}…");
 
@@ -130,18 +146,33 @@ public partial class MainWindow
             sw.Stop();
             logPath = result.LogPath ?? "";
             iterations = result.Iterations;
+            bool cancelled = ct.IsCancellationRequested;
             _crossCheck = new CrossCheckResult
             {
                 State = CrossCheckState.Completed,
                 PresetLabel = preset.Label,
                 Iterations = iterations,
-                // 通过 = 正常退出 + 无失败 + 日志里有 Passed 证据。三者缺一不可：
-                // 强杀兜底会给 0 退出码，没有日志证据就不能宣布通过。
-                Passed = !result.TimedOut && !result.SawFailure && result.ExitCode == 0 && result.SawPassed,
+                // 通过条件只写在 YcVerdict 一处，独立工具页用的是同一个入口，
+                // 两边不会再对同一组输入给出不同结论。
+                Passed = !cancelled && YcVerdict.Classify(result) == YcOutcome.Pass,
+                // 用户取消：什么都没验，不能记成「第二工具判定不通过」。
+                Cancelled = cancelled,
                 ElapsedSeconds = sw.Elapsed.TotalSeconds,
                 LogPath = logPath
             };
-            AppendLog($"[交叉验证] 完成：{_crossCheck.Describe()}");
+            AppendLog($"[交叉验证] {(cancelled ? "已取消" : "完成")}：{_crossCheck.Describe()}");
+        }
+        catch (OperationCanceledException)
+        {
+            sw.Stop();
+            _crossCheck = new CrossCheckResult
+            {
+                State = CrossCheckState.Completed,
+                PresetLabel = preset.Label,
+                Cancelled = true,
+                ElapsedSeconds = sw.Elapsed.TotalSeconds
+            };
+            AppendLog("[交叉验证] 已取消，未完成验证。");
         }
         catch (Exception ex)
         {
@@ -161,10 +192,26 @@ public partial class MainWindow
         }
         finally
         {
-            StartButton.IsEnabled = true;   // 与上面禁用对称
-            // 交叉验证结束后停止按钮回到禁用态：压测已经停了，没有东西可停。
-            StopButton.IsEnabled = false;
-            StatusText.Text = UiLanguage.L("Status.Stopped");
+            FinishCrossCheck();
         }
+    }
+
+    /// <summary>
+    /// 交叉验证进入终态后统一收尾：重写**同一会话**的 report.md。
+    /// 早先只在压测停止时写一次报告，交叉验证的结论（通过 / 不通过 / 缺工具 / 取消 /
+    /// 异常）永远不会落到磁盘上——自动报告永久停留在「未启用」或「进行中」。
+    /// </summary>
+    private void FinishCrossCheck()
+    {
+        _crossCheckQueued = false;
+        // 外部维度进入终态：换一份快照副本，内存/监控/执行完整性三个维度原样保留。
+        if (_finalOutcome != null) _finalOutcome = _finalOutcome.WithCrossCheck(_crossCheck);
+        StartButton.IsEnabled = CheckedPatterns().Length > 0;
+        // 交叉验证结束后停止按钮回到禁用态：压测已经停了，没有东西可停。
+        StopButton.IsEnabled = false;
+        StatusText.Text = UiLanguage.L("Status.Stopped");
+        // 只重写本会话：日志目录若已被新一轮替换，就不拿新会话的数据去写旧结论。
+        // 机器信息未就绪时 BuildReportData 会弹窗，交叉验证收尾不该因此打断用户。
+        if (_log != null && _systemInfo != null) AutoGenerateReport();
     }
 }

@@ -61,15 +61,20 @@ public static partial class SelfTest
 
         using var log = new LogWriter(AppPaths.LogsRoot, "selftest");
         using var whea = new WheaMonitor();
-        var errors = new List<MemoryError>();
+        // 样本必须并发安全：ErrorFound 在锁外触发，多 worker 会同时进来。
+        // 早先用 List<T> 裸 Add，并发写会丢条甚至抛异常，而它正是「内存中 N 条」的唯一来源。
+        // 有界：自检只保留前 SelfTestSampleCap 条用于报告明细，完整记录在日志文件里。
+        const int SelfTestSampleCap = 5000;
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<MemoryError>();
+        long sampleCount = 0;
         int wheaCount = 0;
 
         using var engine = new StressEngine(opt);
         engine.ErrorFound += e =>
         {
-            errors.Add(e);
+            if (Interlocked.Increment(ref sampleCount) <= SelfTestSampleCap) errors.Enqueue(e);
             log.WriteError(e);
-            if (errors.Count <= 5)
+            if (Interlocked.Read(ref sampleCount) <= 5)
                 Console.WriteLine($"[错误] 轮 {e.Pass} {e.Pattern} 块{e.BlockIndex} 偏移 0x{e.OffsetInBlock:X} 期望 0x{e.Expected:X16} 实际 0x{e.Actual:X16}");
         };
         engine.StatusChanged += s => Console.WriteLine($"[状态] {s}");
@@ -121,6 +126,7 @@ public static partial class SelfTest
         // 进度行仍每秒打一行（用 nextReport 控制），输出格式不变，CI 的 grep 不受影响。
         int pollMs = stopOnFirstError ? 100 : 1000;
         double nextReport = 0;
+        bool interruptedByFirstError = false;
         while (sw.Elapsed.TotalSeconds < effectiveDuration && engine.IsRunning)
         {
             Thread.Sleep(pollMs);
@@ -135,25 +141,59 @@ public static partial class SelfTest
             if (stopOnFirstError && m.Errors > 0)
             {
                 Console.WriteLine($"[selftest] 检出 {m.Errors} 条错误，提前结束（--stop-on-first-error）");
+                interruptedByFirstError = true;
                 break;
             }
         }
+        // 循环退出那一刻引擎是否还在跑：还在跑就说明是**我们**按监控时长打断的，
+        // 不是它自己跑完的。这个区别决定本次能不能算「跑满」。
+        bool engineStillRunning = engine.IsRunning;
         engine.Stop();
         whea.Stop();
         sw.Stop();
 
         var snap = engine.Snapshot();
-        // 阈值停止 ≠ 自然跑完。报告里 Completed 直接喂给 Verdict 的「未完成（测试被中止）」
-        // 分支，写成 true 会把中止说成完整测试。
-        bool stoppedByLimit = engine.StoppedByErrorLimit;
-        // worker 抛异常中止同样不是「跑完」。只判阈值会把异常中止写成 Completed=true，
-        // 报告顶部给「通过」、自检打 PASS——把中止说成通过。
-        bool workerFaulted = engine.StoppedByWorkerFault;
-        string stopReason = stoppedByLimit
-            ? $"错误数达到上限 {opt.StopOnErrors}，自动停止"
-            : workerFaulted
-            ? "worker 异常中止（未跑完）"
-            : "selftest 时长到";
+        // 终态只在这里取一次：四个维度（内存/监控/外部/执行完整性）由 SessionOutcome 统一算，
+        // 自检不再自己拼「是否完成」——早先自检用五个标志、GUI 用 _completedNaturally，
+        // 同一轮会话可以得出两个结论。
+        var session = SessionOutcome.Capture(engine, whea.Queryable, whea.Events.Count,
+            crossCheck: null, interruptedEarly: interruptedByFirstError);
+        bool stoppedByLimit = session.StoppedByErrorLimit;
+        bool workerFaulted = session.WorkerFaulted;
+        bool coverageIncomplete = session.CoverageIncomplete;
+        bool retentionIncomplete = session.RetentionIncomplete;
+        // 错误总数取引擎真值：样本队列受「每块每模式 200 条」限流与 5000 条样本上限影响，
+        // 拿它的条数当总数会在大面积故障时低报，进而把「检出错误」判成通过。
+        long errorTotal = session.ErrorCount;
+        var sample = errors.ToArray();
+        Console.WriteLine($"[selftest] 错误口径: 原始 {errorTotal} 条，逐条记录 {engine.ReportedErrors} 条，"
+                          + $"同轮同地址去重 {engine.DedupedErrors} 条，超每范围 200 条上限 {engine.TruncatedErrors} 条，"
+                          + $"内存样本 {sample.Length} 条（上限 {SelfTestSampleCap}）");
+        bool wheaQueryable = session.WheaQueryable;
+
+        // 结束类别：五种以上处境必须分开表达，不能都压成「时长到」。
+        string outcome;
+        if (workerFaulted) outcome = "worker 异常";
+        else if (stoppedByLimit) outcome = "错误停止";
+        else if (interruptedByFirstError) outcome = "提前停止";
+        else if (!opt.InjectError && errorTotal > 0) outcome = "检出意外错误";
+        else if (retentionIncomplete) outcome = "静置不足";
+        else if (coverageIncomplete) outcome = "覆盖不完整";
+        else if (!opt.InjectError && !wheaQueryable) outcome = "监控不可用";
+        else outcome = "正常完成";
+
+        string stopReason = outcome switch
+        {
+            "worker 异常" => "worker 异常中止（未跑完）",
+            "错误停止" => $"错误数达到上限 {opt.StopOnErrors}，自动停止",
+            "提前停止" => "检出首条错误后按 --stop-on-first-error 提前结束（未跑满）",
+            "检出意外错误" => $"检出 {errorTotal} 条错误（未注入，非预期）",
+            "静置不足" => $"Retention 有 {engine.RetentionIncompleteBlocks} 个块静置不足，未计入覆盖",
+            "覆盖不完整" => $"有 {engine.WorkersWithoutFullPass} 个 worker 未跑完首轮全部（模式, 块）",
+            "监控不可用" => "WHEA 事件日志不可读，硬件错误这一半没有结论",
+            _ => engineStillRunning ? "selftest 监控时长到（引擎在轮次边界前被停止）" : "selftest 时长到"
+        };
+        Console.WriteLine($"[selftest] 结束类别: {outcome}（{stopReason}）");
         var report = new ReportWriter.ReportData
         {
             SystemInfo = header,
@@ -163,13 +203,19 @@ public static partial class SelfTest
             TotalBytes = engine.TotalBytes * opt.Patterns.Length,
             AllocationBytes = engine.TotalBytes,
             BytesDone = snap.BytesDone,
-            ErrorCount = errors.Count,
+            ErrorCount = session.ErrorCount,
+            SlowestWorkerPasses = session.SlowestWorkerPasses,
             AllocationKind = engine.Arena?.Kind.ToString() ?? "?",
             AllocationNote = engine.Arena?.Note ?? "",
-            Errors = errors,
+            Errors = sample.ToList(),
+            ReportedErrorCount = session.ReportedErrorCount,
+            DedupedErrorCount = session.DedupedErrorCount,
+            TruncatedErrorCount = session.TruncatedErrorCount,
             Whea = whea.Events.ToList(),
-            WheaQueryable = whea.Queryable,
-            Completed = !stoppedByLimit && !workerFaulted,
+            WheaQueryable = session.WheaQueryable,
+            // Completed 只表达「真的跑完了且覆盖完整」，由 SessionOutcome 统一算：
+            // 阈值停止、worker 异常、覆盖不完整、静置不足、参数提前停止都不算。
+            Completed = session.Completed,
             StopReason = stopReason,
             // 自检不写心跳（短时自动化，不需要崩溃取证），但报告里仍反映这台机器的
             // 上一次异常结束——它对判读有参考价值，且由 ReportWriter 明确标注
@@ -189,7 +235,7 @@ public static partial class SelfTest
             Console.WriteLine($"[selftest] 报告写入失败：{ex.Message}（路径 {reportPath}）");
         }
 
-        Console.WriteLine($"[selftest] 完成: {Metrics.FormatBytes(snap.BytesDone)} 读写, {snap.GigaBytesPerSecond:F2} GiB/s, 错误 {errors.Count}, WHEA {wheaCount}");
+        Console.WriteLine($"[selftest] 完成: {Metrics.FormatBytes(snap.BytesDone)} 读写, {snap.GigaBytesPerSecond:F2} GiB/s, 错误 {errorTotal}, WHEA {wheaCount}");
         if (stoppedByLimit || workerFaulted) Console.WriteLine($"[selftest] {stopReason}");
         Console.WriteLine($"[selftest] 日志: {log.SessionDir}");
         Console.WriteLine($"[selftest] 报告: {reportPath}");
@@ -198,26 +244,33 @@ public static partial class SelfTest
         int jsonlLines = CountLines(log.JsonlPath);
         Console.WriteLine($"[selftest] CSV 行数: {csvLines}, JSONL 行数: {jsonlLines}");
 
-        // 验收判据：注入了错误就必须在 CSV/JSONL 里各多一行
-        bool ok = true;
+        // 验收判据分两条，绝不混用：
+        // · 注入模式验的是「注入 → 检出 → 落盘」这条链，成功只代表工具链路正常，
+        //   不代表硬件没问题；
+        // · 普通模式验的是「跑满 + 无错误 + 监控可用」，任何一项不满足都不能 PASS。
+        bool ok;
         if (opt.InjectError)
         {
             int csvRows = CountLines(log.CsvPath) - 1;
             int jsonlErrorRows = CountLines(log.JsonlPath, "\"pattern\"");
-            Console.WriteLine($"[selftest] 注入校验: CSV 错误行 {csvRows}, JSONL 错误行 {jsonlErrorRows}, 内存中 {errors.Count}");
-            ok = csvRows > 0 && jsonlErrorRows > 0 && errors.Count > 0;
+            Console.WriteLine($"[selftest] 注入校验: CSV 错误行 {csvRows}, JSONL 错误行 {jsonlErrorRows}, 内存中 {errorTotal}");
+            ok = csvRows > 0 && jsonlErrorRows > 0 && errorTotal > 0;
             if (!ok) Console.WriteLine("[selftest] 失败：注入的错误没有完整落盘");
+            // 注入模式里「检出错误」是预期结果，所以结束类别不能按普通模式判；
+            // 但工具自身的执行故障（worker 异常、报告写不出）仍然必须失败。
+            if (workerFaulted) { Console.WriteLine("[selftest] 失败：worker 异常中止，未跑满时长"); ok = false; }
+            if (!reportWritten) { Console.WriteLine("[selftest] 失败：报告没有写入"); ok = false; }
+            Console.WriteLine(ok
+                ? "[selftest] 注入自检成功（仅验证注入与报错链路，不代表硬件检测通过）"
+                : "[selftest] 注入自检失败");
+            return ok ? 0 : 2;
         }
-        // 「没有读写量」只在非注入模式下是失败。注入模式下错误可能在第一个切片校验中途
-        // 就报出（ModuloX 的 128 MiB 切片要 2 秒，错误 1 秒内就出现），而 BytesDone 按切片记账，
-        // 此时还是 0——早先这里无条件判 FAIL，于是「检出 200 条错误」被写成「没有读写量」。
-        // 本机复现：同机并行 4 个 ModuloX/BusLane 自检，其中一个 errors=86481 却 FAIL。
-        // 这也是 matrix-test.sh 注释里「并行有一格检出 0 条」的真正根因——不是没检出，是记账没赶上。
-        if (snap.BytesDone <= 0 && !opt.InjectError) { Console.WriteLine("[selftest] 失败：没有产生任何读写量"); ok = false; }
+        // 普通模式：只有「正常完成」这一类才算通过。
+        ok = outcome == "正常完成";
+        if (!ok) Console.WriteLine($"[selftest] 失败：{outcome}（{stopReason}）");
+        if (snap.BytesDone <= 0) { Console.WriteLine("[selftest] 失败：没有产生任何读写量"); ok = false; }
         // 报告写不出来也算失败：报告是给用户看的唯一交付物，缺了它测试数据拿不到人手里。
         if (!reportWritten) { Console.WriteLine("[selftest] 失败：报告没有写入"); ok = false; }
-        // worker 异常中止必须判 FAIL：它是自检自己的执行路径崩了，不是「跑完了」。
-        if (workerFaulted) { Console.WriteLine("[selftest] 失败：worker 异常中止，未跑满时长"); ok = false; }
         Console.WriteLine(ok ? "[selftest] PASS" : "[selftest] FAIL");
         return ok ? 0 : 2;
     }

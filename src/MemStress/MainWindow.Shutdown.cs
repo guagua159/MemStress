@@ -15,7 +15,7 @@ public partial class MainWindow
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         bool busy = _running
-                    || _crossCheck.State == CrossCheckState.Running
+                    || _crossCheck.State is CrossCheckState.Running or CrossCheckState.Pending
                     || _ycCts != null;
         if (busy)
         {
@@ -32,16 +32,21 @@ public partial class MainWindow
 
     private void Shutdown()
     {
+        // 关窗只作用于「此刻窗口上挂着的那一轮」。先捕获成本轮对象再操作，
+        // 避免任何一步走到一半时字段被别的路径换掉。
+        var engine = _engine;
+        var whea = _whea;
+        var log = _log;
         _timer.Stop();
-        _whea?.Stop();
-        try { _engine?.Stop(); } catch { }
-        try { _engine?.Dispose(); } catch { }
+        try { whea?.Stop(); } catch { }
+        try { engine?.Stop(); } catch { }
+        try { engine?.Dispose(); } catch { }
         // 外部工具是独立进程：主程序退出不会带走它，会变成孤儿继续吃内存，
         // 而且归档逻辑再也不会执行。逐个发取消信号，再统一兜底杀进程树。
         try { _ycCts?.Cancel(); } catch { }
         try { _crossCheckCts.Cancel(); } catch { }
         try { ExternalTool.KillRunning(); } catch { }
-        try { _log?.Dispose(); } catch { }
-        try { _whea?.Dispose(); } catch { }
+        try { log?.Dispose(); } catch { }
+        try { whea?.Dispose(); } catch { }
     }
 }

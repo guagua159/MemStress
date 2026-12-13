@@ -49,6 +49,11 @@ public sealed class Metrics
     public long BytesTotal { get; init; }
     public long Errors { get; init; }
     public double GigaBytesPerSecond => Elapsed.TotalSeconds > 0.05 ? BytesDone / Elapsed.TotalSeconds / BytesPerGiB : 0;
+    /// <summary>
+    /// 最慢 worker 完成的整轮数。累计吞吐可以由少数快线程堆出来，
+    /// 这个数说明「最慢的那个线程跑到第几轮」，与 <see cref="GigaBytesPerSecond"/> 一起读。
+    /// </summary>
+    public int SlowestWorkerPasses { get; init; }
     /// <summary>单轮内进度：BytesDone 跨轮累加，取模避免第二轮起一直显示 100%。</summary>
     public double Percent => BytesTotal > 0 ? Math.Min(100, BytesDone % BytesTotal * 100.0 / BytesTotal) : 0;
     public string[] ActivePatterns { get; init; } = Array.Empty<string>();

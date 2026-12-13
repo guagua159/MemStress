@@ -20,17 +20,27 @@ public sealed partial class ExternalTool
     private sealed class ToolHandle
     {
         public Process? Proc;
-        public HashSet<int> Before = new();
+        /// <summary>y-cruncher 的本轮归属账本；其它工具为 null。</summary>
+        public YcSessionOwnership? Ownership;
         public bool IsYc;
     }
 
     private static readonly Dictionary<string, ToolHandle> _handles = new();
 
-    private static void TrackProcess(string id, Process proc, bool isYc, HashSet<int>? before = null)
+    private static void TrackProcess(string id, Process proc, bool isYc, YcSessionOwnership? before = null)
     {
         lock (_handles)
         {
-            _handles[id] = new ToolHandle { Proc = proc, IsYc = isYc, Before = before ?? new HashSet<int>() };
+            _handles[id] = new ToolHandle { Proc = proc, IsYc = isYc, Ownership = before };
+        }
+    }
+
+    /// <summary>启动器拿到真实 PID 后换掉占位账本。</summary>
+    private static void TrackOwnership(string id, YcSessionOwnership ownership)
+    {
+        lock (_handles)
+        {
+            if (_handles.TryGetValue(id, out var h)) h.Ownership = ownership;
         }
     }
 
@@ -53,8 +63,8 @@ public sealed partial class ExternalTool
         lock (_handles) { if (!_handles.TryGetValue(id, out h)) return false; }
         if (h.IsYc)
         {
-            // 必须用启动时记录的快照：空集合会把用户在程序外自己起的 y-cruncher 一并杀掉
-            YcRunner.StopAll(h.Proc, h.Before);
+            // 只清理能证明属于本轮的进程；归属不明的报告为残留（见 YcSessionOwnership）。
+            if (h.Ownership != null) YcRunner.StopAll(h.Ownership, h.Proc);
             return true;
         }
         try
@@ -97,9 +107,9 @@ public sealed partial class ExternalTool
             // 这一个进程（entireProcessTree 能否覆盖 Binaries 下的负载进程取决于 y-cruncher
             // 的启动方式，代码作者自己的注释判定不能），于是关窗后留孤儿进程继续吃内存，
             // 且本次 yc 日志不归档。StopTool 一直知道要走这条路，只有 KillRunning 漏了。
-            if (h.IsYc)
+            if (h.IsYc && h.Ownership != null)
             {
-                try { YcRunner.StopAll(h.Proc, h.Before); } catch { }
+                try { YcRunner.StopAll(h.Ownership, h.Proc); } catch { }
                 try { h.Proc?.Dispose(); } catch { }
                 continue;
             }
@@ -127,6 +137,12 @@ public sealed partial class ExternalTool
 
         /// <summary>工具日志里出现过 Failed。仅 y-cruncher 这类可解析日志的工具会置位。</summary>
         public bool SawFailure { get; set; }
+
+        /// <summary>
+        /// 工具日志里出现过结束标记（y-cruncher 的 Test Finished）。
+        /// 判定「整场跑完」的必要证据：只有 Passed 行不能证明跑完，见 <see cref="YcVerdict"/>。
+        /// </summary>
+        public bool SawFinished { get; set; }
     }
 
     /// <summary>拉起工具并把输出落到同一会话目录，输出同时实时回传给界面。</summary>
@@ -167,7 +183,7 @@ public sealed partial class ExternalTool
     /// 通用路径要额外落盘，所以传合并后的处理器。</param>
     /// <exception cref="InvalidOperationException">进程未能启动。</exception>
     private static Process StartRedirected(string exePath, IReadOnlyList<string> args, string workDir, string id,
-        bool isYc, HashSet<int>? beforeYc,
+        bool isYc, YcSessionOwnership? beforeYc,
         Action<string> onLine, Action<string>? onOutLine = null, DataReceivedEventHandler? onErrorLine = null)
     {
         var psi = new ProcessStartInfo
