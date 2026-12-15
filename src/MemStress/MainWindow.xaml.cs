@@ -640,6 +640,12 @@ public partial class MainWindow : Window
                 State = CrossCheckState.Pending,
                 PresetLabel = _startedCrossCheckPreset?.Label ?? ""
             };
+        // 顺序：先停引擎，再停监视器。
+        // engine.Stop() 要等 worker 退出（StopJoinBudget = 5 秒），这段时间内存仍在被压，
+        // 正是最可能出 WHEA 事件的窗口；先拆订阅会让这段变成盲区，而报告照旧写
+        // 「测试期间未捕获到 WHEA 事件」——把「没看」写成「没有」。
+        try { engine?.Stop(); } catch { }
+
         // Stop() 现在自己停生产、等在途回调并全量排空（见 WheaMonitor.Stop），
         // 这里不再额外 Flush——那只会重复排空，且仍受 200 条上限。
         whea?.Stop();
@@ -651,7 +657,6 @@ public partial class MainWindow : Window
             _finalWheaEvents = whea.Events.ToList();
             _finalWheaQueryable = whea.Queryable;
         }
-        try { engine?.Stop(); } catch { }
         // 终态只在这里取一次。手动停止时引擎可能还没跑满，
         // 所以「是否完成」由快照的四个维度算，而不是由 _completedNaturally 单独决定。
         if (engine != null)
@@ -659,10 +664,13 @@ public partial class MainWindow : Window
             _finalOutcome = SessionOutcome.Capture(engine,
                 _finalWheaQueryable, _finalWheaEvents.Count,
                 crossCheck: _crossCheck,
-                // 用户手动停止：执行不完整，但不是因为参数或阈值打断，
-                // 由 _completedNaturally 之外的字段表达；这里保持 false，
-                // 手动停止的「未完成」由 Completed 的定义自然得出。
-                interruptedEarly: false);
+                // 用户手动停止 = 执行不完整，必须显式置位：Completed 只由
+                // ExecutionComplete 与覆盖进度算，而「首轮已覆盖」在停止时恒成立，
+                // 不置这一维就会得出「通过」而页脚写着「手动停止」。
+                // 判 _stopReason 而不是看 _completedNaturally：后者只是界面旧状态，
+                // 自然收尾那条路径把原因写成「时长到」，手动停止写「手动停止」，
+                // 启动阶段取消写「手动停止（启动阶段）」。
+                interruptedEarly: _stopReason.StartsWith("手动停止", StringComparison.Ordinal));
         }
         _lastElapsed = engine?.Snapshot().Elapsed ?? DateTime.Now - _startedAt;
         _lastAllocatedBytes = engine?.TotalBytes ?? 0;

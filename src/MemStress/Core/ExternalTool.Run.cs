@@ -109,7 +109,9 @@ public sealed partial class ExternalTool
             // 且本次 yc 日志不归档。StopTool 一直知道要走这条路，只有 KillRunning 漏了。
             if (h.IsYc && h.Ownership != null)
             {
-                try { YcRunner.StopAll(h.Ownership, h.Proc); } catch { }
+                // 关窗路径在 UI 线程上跑：Kill 已经发出去了，这里只等确认，
+                // 20 秒的默认预算会让窗口卡死 20 秒，缩到 3 秒——少等的只会是「确认」。
+                try { YcRunner.StopAll(h.Ownership, h.Proc, null, TimeSpan.FromSeconds(3)); } catch { }
                 try { h.Proc?.Dispose(); } catch { }
                 continue;
             }

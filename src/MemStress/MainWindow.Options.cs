@@ -146,7 +146,17 @@ public partial class MainWindow
     /// </summary>
     private int ChunkFromUi()
     {
-        if (int.TryParse(ChunkBox.Text.Trim(), out int v) && v >= 16) return v;
+        if (int.TryParse(ChunkBox.Text.Trim(), out int v) && v >= 16)
+        {
+            // 上限必须在这里就挡住：引擎按 int 算块字节数，2048 MiB 以上会溢出，
+            // 4097 MiB 回绕成 1 MiB 后仍合法，等于静默把「大块」变成「测缓存」。
+            if (v > TestOptions.MaxChunkMiB)
+            {
+                AppendLog($"[块] 输入 {v} MiB 超过上限 {TestOptions.MaxChunkMiB} MiB，已按上限计");
+                return TestOptions.MaxChunkMiB;
+            }
+            return v;
+        }
         try
         {
             return ChunkSizing.RecommendChunkMiB(AutoMemoryTargetBytes(), Native.PhysicalCoreCount());

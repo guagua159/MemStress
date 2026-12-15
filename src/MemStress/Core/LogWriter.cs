@@ -21,6 +21,13 @@ public sealed class LogWriter : IDisposable
     /// <summary>发生过写失败（磁盘满、目录被删、句柄被占）。读它不需要加锁——单写者、bool。</summary>
     public bool WriteFailed { get; private set; }
 
+    /// <summary>
+    /// 真正写进 errors.csv 的条数。引擎的 ReportedErrors 是「交给写盘链路的次数」，
+    /// 两者在写失败时不等——报告若只印前者，用户按它去数 CSV 行数会对不上。
+    /// </summary>
+    public long WrittenErrors => Interlocked.Read(ref _writtenErrors);
+    private long _writtenErrors;
+
     /// <summary>最近一次写失败的原因。给界面/报告用，别再抛一次异常。</summary>
     public string? LastWriteError { get; private set; }
 
@@ -178,6 +185,8 @@ public sealed class LogWriter : IDisposable
                 MarkFailed(ex);
                 return;
             }
+            // CSV 写成功才算「写盘成功」：它是报告里「完整记录见 errors.csv」的指向。
+            Interlocked.Increment(ref _writtenErrors);
             var obj = new JsonObject
             {
                 ["ts"] = e.Timestamp.ToString("O"),

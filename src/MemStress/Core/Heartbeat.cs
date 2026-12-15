@@ -60,7 +60,12 @@ public static class Heartbeat
             // 不存在「存在但为空」的中间态。
             string path = PathIn(sessionDir);
             string tmp = path + ".tmp";
-            File.WriteAllText(tmp, line);
+            // WriteThrough：把数据直接交给存储栈，Flush 返回即已落盘。心跳的全部价值
+            // 就是「蓝屏前最后一条」，走缓存的话恰好在最需要它的那一刻丢在内存里。
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None,
+                       4096, FileOptions.WriteThrough))
+            using (var w = new StreamWriter(fs, new System.Text.UTF8Encoding(false)))
+                w.Write(line);
             File.Move(tmp, path, overwrite: true);
         }
         catch { /* 心跳写不进去不影响压测 */ }
@@ -147,7 +152,10 @@ public static class Heartbeat
         {
             var parts = text.Trim().Split('|');
             if (parts.Length < 6) return false;
-            if (!DateTime.TryParse(parts[0], null,
+            // 心跳是自己用 "O"（roundtrip）写出去的，解析也必须用不变文化：
+            // 传 null 会取当前区域，换台机器/换个系统区域就可能解析失败，
+            // 而解析失败会把「上次异常结束」静默降级成一条内容全空的记录。
+            if (!DateTime.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.RoundtripKind, out var t)) return false;
             if (!int.TryParse(parts[1], out int pass)) return false;
             if (!int.TryParse(parts[3], out int block)) return false;

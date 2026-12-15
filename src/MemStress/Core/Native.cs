@@ -311,8 +311,14 @@ internal static class Native
     {
         // 计数归零 → 1 的那一刻才真正下发请求，避免重复调用覆盖状态。
         if (Interlocked.Increment(ref _sleepRequests) != 1) return true;
-        try { return SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) != 0; }
-        catch { Interlocked.Decrement(ref _sleepRequests); return false; }
+        bool ok;
+        try { ok = SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) != 0; }
+        catch { ok = false; }
+        // 失败必须把计数退回去：否则计数停在 1，之后每个静置者都走上面「!= 1 → return true」
+        // 的短路分支，以为睡眠已被阻止——而请求从未下发过，静置时长从此不可信
+        // （正是本方法存在的理由）。
+        if (!ok) { Interlocked.Decrement(ref _sleepRequests); return false; }
+        return true;
     }
 
     /// <summary>

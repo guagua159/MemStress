@@ -135,6 +135,8 @@ public partial class MainWindow
             ReportedErrorCount = _engine?.ReportedErrors ?? _lastReportedErrors,
             DedupedErrorCount = _engine?.DedupedErrors ?? _lastDedupedErrors,
             TruncatedErrorCount = _engine?.TruncatedErrors ?? _lastTruncatedErrors,
+            // 真值来自日志写入器：引擎计的是「交给写盘链路的次数」，写盘失败时会虚高。
+            WrittenErrorCount = _log?.WrittenErrors ?? -1,
             // 引擎停止后 Arena 会被释放并置空，这里退回停止时固化的值。
             // 早先回退到 AllocText.Text，而那段文字本身已含「已释放（测试结束）」，
             // 报告里于是出现「已释放（已释放（测试结束））」这种嵌套废话。

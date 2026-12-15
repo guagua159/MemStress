@@ -72,9 +72,49 @@ public static partial class SelfTest
                 bool ok = text.Split('\n').Length >= 3 && text.Contains("fake");
                 Console.WriteLine($"[p0test]   {(ok ? "OK  " : "FAIL")} 真日志已落盘且含转义行");
                 if (!ok) fail++;
+                bool countOk = log.WrittenErrors == 1;
+                Console.WriteLine($"[p0test]   {(countOk ? "OK  " : "FAIL")} 写盘计数 WrittenErrors={log.WrittenErrors}（期望 1）");
+                if (!countOk) fail++;
             }
             finally { try { Directory.Delete(goodRoot, true); } catch { } }
         }
+
+        Console.WriteLine("[p0test] 4) 用户手动停止必须判「未完成」：interruptedEarly 置位后 Completed 必须为 false");
+        // 只翻转这一个字段，其余维度全部取理想值：证明挡住「通过」的正是它，
+        // 而不是别的维度碰巧为 false。反向再断言一次正常收尾仍能完成——
+        // 只验一边的话，「把 Completed 恒置 false」也能通过测试。
+        var aborted = new SessionOutcome
+        {
+            ErrorCount = 0, CoverageIncomplete = false, RetentionIncomplete = false,
+            WheaQueryable = true, InterruptedEarly = true
+        };
+        var natural = new SessionOutcome
+        {
+            ErrorCount = 0, CoverageIncomplete = false, RetentionIncomplete = false,
+            WheaQueryable = true, InterruptedEarly = false
+        };
+        bool stopOk = !aborted.ExecutionComplete && !aborted.Completed;
+        bool naturalOk = natural.ExecutionComplete && natural.Completed;
+        Console.WriteLine($"[p0test]   {(stopOk && naturalOk ? "OK  " : "FAIL")} 手动停止 Completed={aborted.Completed}；自然收尾 Completed={natural.Completed}");
+        if (!(stopOk && naturalOk)) fail++;
+
+        Console.WriteLine("[p0test] 5) 写盘差额必须出现在报告里：逐条记录 3 条、实际写盘 1 条");
+        var rd = new ReportWriter.ReportData
+        {
+            SystemInfo = new System.Text.Json.Nodes.JsonObject(),
+            Options = "p0test", SessionDir = Path.GetTempPath(),
+            Elapsed = TimeSpan.Zero, TotalBytes = 1, BytesDone = 1, ErrorCount = 3,
+            ReportedErrorCount = 3, DedupedErrorCount = 0, TruncatedErrorCount = 0,
+            WrittenErrorCount = 1,
+            AllocationKind = "Test", AllocationNote = "",
+            Errors = new List<MemoryError> { e },
+            Whea = new List<WheaMonitor.WheaEvent>(), WheaQueryable = true,
+            Completed = true, StopReason = "p0test"
+        };
+        string md = ReportWriter.BuildMarkdown(rd);
+        bool diffOk = md.Contains(UiLanguage.L("Rpt.ErrorsWritten", 1, 3));
+        Console.WriteLine($"[p0test]   {(diffOk ? "OK  " : "FAIL")} 报告含「写盘 1 / 尝试 3」差额行");
+        if (!diffOk) fail++;
 
         Console.WriteLine(fail == 0 ? "[p0test] PASS" : $"[p0test] FAIL（{fail} 项）");
         return fail == 0 ? 0 : 2;

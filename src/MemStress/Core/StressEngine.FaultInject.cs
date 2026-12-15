@@ -50,48 +50,68 @@ public sealed unsafe partial class StressEngine
 {
     private FaultKind _faultKind = FaultKind.ByteFlip;
     /// <summary>
-    /// 「本线程下一次 ApplyFault 要落地」的标志。[ThreadStatic]：注入只对 worker 0 的块 0 置位，
-    /// 但 ApplyFault 被所有 worker 调用；若字段是全引擎共享的，其他 worker 在
+    /// 「本次执行到第几次 ApplyFault 时落地」。[ThreadStatic]：注入只对 worker 0 的块 0 置位，
+    /// 但 ApplyFault 被所有 worker 调用；若字段是引擎级共享的，其他 worker 在
     /// 置位到清位的几微秒窗口内撞进来就会「偷走」注入（审计 B 项，实测错误落在块 11）。
     ///
-    /// 语义是**每段校验前各注入一次**，不是一个模式只注入一次：一个模式有多段互不相干的
-    /// 校验（Checkerboard/ModuloX 的第二极性、MovingInversion 的反向遍历、WalkingOnes 的
-    /// bit 1..7 与收尾 VerifyUniform）。早先 ApplyFault 第一次调用就把标志清掉，
-    /// 于是除第一段之外的所有校验段看到的都是干净数据——注入矩阵证明不了这些段的检出能力。
-    /// 因此这里改成计数：RunOne 为本 (模式,块) 置的次数由 <see cref="ArmFault"/> 决定，
-    /// ApplyFault 每次落地消耗一次。
+    /// 语义是「第 N 段校验之前注入一次」，N 由 ArmFault 决定（默认第 1 段，
+    /// --inject-segment 可指定）。早先是「武装几次就消耗几次」的计数：一个模式有几段
+    /// 只有模式自己知道，段数写在调用点之外，两处必然漂移；而且武装多次等于「每段都注入」，
+    /// 一旦某段不检测，整轮照样有别的段报错，矩阵反而分不清是哪一段漏了。
+    /// 改成「命中第几次调用」后，段号就是唯一口径。
     /// </summary>
     [ThreadStatic]
-    private static int _faultPending;
-    private int _faultSerial;   // 每轮递增，让间歇故障的出现时机不同
+    private static int _injectAtCall;
+    [ThreadStatic]
+    private static int _applyCalls;
+    private int _faultSerial;   // 每次武装 +1，供间歇故障的「时有时无」
 
     /// <summary>块内均匀注入的错点数量。足够覆盖任何子采样模式（如 ModuloX 的 1/20 跨步）。</summary>
     private const int MultiPointCount = 64;
 
     /// <summary>
-    /// 为本 (模式, 块) 的每一段校验各武装一次注入。<paramref name="segments"/> 是该模式
-    /// 调用 ApplyFault 的次数；一次只注入一段时传 1。跑两遍的语义不变：第二遍不武装，
-    /// 让块回到干净状态。
+    /// 一个模式一次完整执行里调用几次 ApplyFault，即「有几个校验段」。
+    ///
+    /// 这是段数的唯一权威：ArmFault 用它夹取段号，--segmenttest 按它遍历。
+    /// 加新模式、或给某模式加一段校验，必须同步改这里——漏改不会有任何报警：
+    /// 矩阵只验第 1 段，新段会静默地从未被注入验证过。
     /// </summary>
-    private void ArmFault(int segments)
+    internal static int SegmentCount(PatternKind kind) => kind switch
     {
-        // 恢复与基线一致的语义：每段校验各算一次注入，serial 在 ApplyFault 里 ++。
-        // 多段注入曾导致 ModuloX/BusLane 二次注入把故障翻回原值、Intermittent 的
-        // 跳过节奏被打乱（矩阵 2/64 未检出）。在检测力矩阵无法全绿前，
-        // 宁可回到「每个模式只验第一段」的已知良好行为，也不带着回归发布。
-        _faultPending = segments;
+        PatternKind.AddressAsData => 1,
+        PatternKind.RandomFill => 1,
+        _ => 2,
+    };
+
+    /// <summary>
+    /// 武装本 (模式, 块) 的注入，落在第 TestOptions.InjectSegment 段校验之前。
+    ///
+    /// 间歇故障的「时有时无」按**整次执行**决定，不按段决定：按段决定会让同一轮里
+    /// 一段注入、一段不注入，于是「某些 pass 完全无错误」这个间歇证据永远不成立
+    /// （矩阵第 64 格验的就是它）。serial 每武装一次 +1，每 3 次跳过一次。
+    /// </summary>
+    private void ArmFault(PatternKind kind)
+    {
+        _applyCalls = 0;
+        _faultSerial++;
+        if (_faultKind == FaultKind.Intermittent && _faultSerial % 3 == 0) { _injectAtCall = 0; return; }
+        int want = _opt.InjectSegment <= 0 ? 1 : _opt.InjectSegment;
+        _injectAtCall = Math.Clamp(want, 1, SegmentCount(kind));
     }
 
-    private static void DisarmFault() => _faultPending = 0;
+    private static void DisarmFault() { _injectAtCall = 0; _applyCalls = 0; }
 
     /// <summary>
     /// 写入阶段末尾调用。必须在**校验之前**，否则篡改会被后续写入覆盖。
+    ///
+    /// 只有第 _injectAtCall 次调用真正落地，其余次直接返回：后面的段仍然正常校验，
+    /// 只是看到干净数据。要验后面的段，用 --inject-segment k 单独武装
+    /// （--segmenttest 会对每个模式的每一段各跑一遍）。
     /// </summary>
     private void ApplyFault(byte* p, long len)
     {
-        if (_faultPending <= 0) return;
-        _faultPending--;
-        _faultSerial++;
+        if (_injectAtCall == 0) return;
+        if (++_applyCalls != _injectAtCall) return;
 
         switch (_faultKind)
         {
@@ -291,8 +311,8 @@ public sealed unsafe partial class StressEngine
     /// </summary>
     private void DoIntermittent(byte* p, long len)
     {
-        // 约 2/3 的轮次注入，其余轮次干净——「时有时无」才像真实的时序临界
-        if (_faultSerial % 3 == 0) return;
+        // 注不注入由 ArmFault 按「整次执行」决定（serial % 3 == 0 跳过），
+        // 这里只负责落地——判定与落地分开，才不会出现「同一轮里一段注入一段不注入」。
         DoBitFlip(p, len);
     }
 }

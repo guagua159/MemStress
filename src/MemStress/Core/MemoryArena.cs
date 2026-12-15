@@ -30,11 +30,13 @@ public sealed unsafe class MemoryBlock
     /// 两个线程同时通过检查就会对同一地址调用两次 VirtualFree——第二次释放的是已被回收的地址，
     /// 在开了「终止堆损坏」的调试环境里会直接崩。
     /// </summary>
-    public void Release()
+    public bool Release()
     {
-        if (Base == null) return;
-        if (Interlocked.Exchange(ref _released, 1) != 0) return;
-        Native.VirtualFree((IntPtr)Base, UIntPtr.Zero, Native.MEM_RELEASE);
+        if (Base == null) return true;
+        if (Interlocked.Exchange(ref _released, 1) != 0) return true;
+        // 返回值必须往上报：失败意味着这块内存没还回去，下一轮分配更容易失败，
+        // 而早先这里丢弃结果，失败与成功在日志里长得一模一样。
+        return Native.VirtualFree((IntPtr)Base, UIntPtr.Zero, Native.MEM_RELEASE);
     }
 
     public bool Released => Volatile.Read(ref _released) != 0;

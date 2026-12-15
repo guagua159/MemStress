@@ -50,6 +50,10 @@ public sealed partial class ExternalTool
         var tail = new YcLogTail(logFile);
         bool userStopped = false;
         bool hardKilled = false;
+        // 启动器被外部结束（任务管理器 / 安全软件 / 自身崩溃）与「用户点停止」是两件事。
+        // 早先两者落进同一个不带 when 的 catch，一律记 userStopped=true，于是界面与报告
+        // 都写「用户停止，本轮进程已全部退出」——把一次真实的工具失败洗成用户的选择。
+        bool externallyKilled = false;
 
         // 状态轮询：日志增量 + 负载进程存活检查
         using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -114,6 +118,18 @@ public sealed partial class ExternalTool
                 result.ExitCode = 0;
             }
         }
+        catch (OperationCanceledException) when (launcherDeathCts.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            // 启动器已被外部结束：日志也停在半程。按工具异常收尾，不能记成用户停止。
+            onLine("[y-cruncher] 启动器已被外部结束（非用户操作），按工具异常收尾");
+            var cleanup = YcRunner.StopAll(ownership, proc);
+            ReportCleanup(onLine, cleanup, "启动器被外部结束");
+            result.ExitCode = -1;
+            result.Summary = cleanup.Clean
+                ? "启动器被外部结束，本轮进程已全部退出"
+                : $"启动器被外部结束：残留 {cleanup.Residue.Count} 个，归属不明未处理 {cleanup.Unowned.Count} 个";
+            externallyKilled = true;
+        }
         catch (OperationCanceledException)
         {
             userStopped = true;
@@ -138,7 +154,8 @@ public sealed partial class ExternalTool
 
         // 正常退出路径也要做一次清理确认：y-cruncher 自己退出时子进程一般会跟着退，
         // 但 -TL 到点与异常退出行为不同，查一遍才算数。
-        if (!userStopped)
+        // 外部结束那条路已经清理过并写过 Summary，这里不能再走「正常退出」分支把它盖掉。
+        if (!userStopped && !externallyKilled)
         {
             var cleanup = YcRunner.StopAll(ownership, null);
             ReportCleanup(onLine, cleanup, "正常退出");

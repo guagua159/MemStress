@@ -159,7 +159,9 @@ public sealed unsafe partial class StressEngine
         // 会互相踩」。Retention 下每个 worker 各自静置不同的块，若都写心跳，
         // 蓝屏后文件里停在哪个块全看运气。此前这里写的是 Beat(0, ...)——冒充 worker 0，
         // 恰好绕过了那条规矩。
-        if (workerIndex == 0) Beat(0, pass, PatternKind.Retention, blockIndex, ct);
+        // force：静置/校验的状态切换不能被每秒一次的节流吃掉，否则用户看到的心跳
+        // 会停在「running」，而进程其实正在静置几分钟——正是这条心跳要消除的误判。
+        if (workerIndex == 0) Beat(0, pass, PatternKind.Retention, blockIndex, ct, force: true);
 
         bool sleepBlocked = Native.PreventSleep();
         if (!sleepBlocked)

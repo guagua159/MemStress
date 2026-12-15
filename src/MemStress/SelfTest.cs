@@ -42,6 +42,9 @@ public static partial class SelfTest
             CustomPatterns = ParseCustomPatterns(args),
             // 维护用：--inject-fault <类型> 指定注入的故障类型（默认 ByteFlip，保持 --inject-error 原语义）。
             FaultKind = ParseFaultKind(GetString(args, "--inject-fault", "")),
+            // 维护用：--inject-segment N 指定注入落在第几段校验（默认 1）。
+            // 一个模式有几段见 StressEngine.SegmentCount；逐段验证走 --segmenttest。
+            InjectSegment = (int)GetDouble(args, "--inject-segment", 1),
             // 保留时间测试的静置秒数。只在 --pattern Retention 时有意义。
             RetentionSeconds = (int)GetDouble(args, "--retention-seconds", 300),
             // 错误数达到 N 即自动停止；0 = 不自动停止（默认）。负数按 0 处理并在下面留痕。
@@ -211,6 +214,7 @@ public static partial class SelfTest
             ReportedErrorCount = session.ReportedErrorCount,
             DedupedErrorCount = session.DedupedErrorCount,
             TruncatedErrorCount = session.TruncatedErrorCount,
+            WrittenErrorCount = log.WrittenErrors,
             Whea = whea.Events.ToList(),
             WheaQueryable = session.WheaQueryable,
             // Completed 只表达「真的跑完了且覆盖完整」，由 SessionOutcome 统一算：

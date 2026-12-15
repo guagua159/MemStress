@@ -25,6 +25,7 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --p0test              验证 CSV 转义与日志写失败降级
   --chunksizingtest     验证块大小推荐算法的 8 组固定输入
   --arena-guard         验证块大小契约（1 MiB 下限、32 字节倍数）
+  --segmenttest         逐段注入：每个模式的每一段校验都必须能检出故障
   --langpacktest        验证语言包无重复 key、中英键集合一致
   --arena-guard         验证块大小契约（<1 MiB 或非 32 字节倍数必须被拒绝）
 
@@ -40,6 +41,8 @@ MemStress —— Windows 内存压力测试（GUI 为主，以下为维护用命
   --retention-seconds N 保留时间测试的静置秒数（默认 300，范围 180–3600）
   --inject-fault NAME   注入的故障类型（ByteFlip / StuckAt / BitFlip / BusLane /
                         AddressAlias / Coupling / RowStripe / Burst / Intermittent）
+  --inject-segment N    注入落在第几段校验（默认 1；段数见 StressEngine.SegmentCount，
+                        超出段数时按最后一段处理）
   --stop-on-errors N    累计错误数达到 N 时自动停止；0=不自动停止（默认）
   --stop-on-first-error 配合 --inject-error：检出第一条错误就结束（矩阵用，--seconds 变上限）
   --skip-sysinfo        跳过 WMI 机器信息采集（矩阵用，省 2 秒/格；报告里机型字段留空）

@@ -13,7 +13,7 @@
 #
 # 用法：powershell -File scripts/verify.ps1 [-Full] [-NoMatrix] [-NoBuild]
 #   -Full     无视门控，强制跑矩阵（对应 CI 的 workflow_dispatch + force_matrix）
-#   -NoMatrix 跳过矩阵（只跑 12 项自检，~15s）
+#   -NoMatrix 跳过矩阵（只跑 13 项自检，~18s）
 #   -NoBuild  跳过构建（刚 build 过时用）
 # 退出码：0 全过；2 有失败；3 构建失败
 param(
@@ -71,7 +71,7 @@ if (-not $NoBuild) {
   if ($code -ne 0) { Write-Output $b; exit 3 }
 }
 
-# ---------- 2. 12 项自检（对应 CI 的 8 步 + 新增 4 项） ----------
+# ---------- 2. 13 项自检（对应 CI 的 8 步 + 新增 5 项） ----------
 $common = @('--selftest','--seconds','5','--percent','0.04','--chunk','64','--skip-sysinfo')
 Step '自检 5s'                   { RunExe $common }
 Step '报错链路 --inject-error'   { RunExe ($common + '--inject-error') }
@@ -81,6 +81,7 @@ Step 'WHEA 解析'                 { RunExe '--wheaselftest' }
 Step '工具发现'                  { RunExe '--toolscan' }
 Step 'y-cruncher 日志解析'      { RunExe '--yctailtest' }
 Step 'CSV 转义 + 日志降级'      { RunExe '--p0test' }
+Step '逐段注入 --segmenttest'    { RunExe '--segmenttest' }
 Step '块大小算法'                { RunExe '--chunksizingtest' }
 Step '块大小契约 --arena-guard'  { RunExe '--arena-guard' }
 

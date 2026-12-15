@@ -36,6 +36,15 @@ public sealed class TestOptions
     /// <summary>块大小（MiB）。每块独立分配，便于定位错误地址。</summary>
     public int ChunkMiB { get; set; } = 256;
 
+    /// <summary>
+    /// 块大小上限（MiB）。超过这个值就拒绝，而不是静默夹取或溢出：
+    /// 引擎里 <c>ChunkMiB * 1024 * 1024</c> 一旦超出 int，4097 MiB 会回绕成 1 MiB
+    /// 并通过 MemoryArena 的「≥1 MiB 且 32 字节倍数」契约——报告写 4097 MiB、
+    /// 实际按 1 MiB 块跑，切片被夹到 1 MiB，整个压测退化成测缓存（CHANGELOG 1.11）。
+    /// 2048 MiB 已是推荐值（≤128 MiB）的 16 倍，再大没有使用场景。
+    /// </summary>
+    public const int MaxChunkMiB = 2048;
+
     /// <summary>按时间跑的秒数。压测总是按时长运行，跑满即自然结束。</summary>
     public int DurationSeconds { get; set; } = 600;
 
@@ -45,6 +54,15 @@ public sealed class TestOptions
 
     /// <summary>验收用：在第 1 块的第 1 个模式里故意写坏一个字节，验证报错链路。</summary>
     public bool InjectError { get; set; }
+
+    /// <summary>
+    /// 维护用：注入落在模式的第几段校验之前（1 起，默认 1）。
+    ///
+    /// 一个模式有几段就由哪一段来验，见 <c>StressEngine.SegmentCount</c>：
+    /// 默认只验第 1 段是为了保持矩阵与 --inject-error 的历史语义；
+    /// 其余段由 --segmenttest 对每个模式逐段遍历（矩阵只跑第 1 段，看不出后面几段坏没坏）。
+    /// </summary>
+    public int InjectSegment { get; set; } = 1;
 
     /// <summary>
     /// 累计错误数达到此值时请求停止压测。0 = 永不自动停止（默认）。
@@ -90,7 +108,9 @@ public sealed class TestOptions
         {
             // Quick 用共享列表但要拷贝一份：调用方（如 Metrics.ActivePatterns）会长期持有
             // 返回的数组，不能把静态可变数组直接交出去——此前每次访问都分配新数组，语义保持不变。
-            StressProfile.Quick => (string[])QuickPatterns.Clone(),
+            // 缓存在实例上：Snapshot() 每 500 ms 读两次 Patterns，每次 Clone 都是白分配。
+            // 返回同一份的约定是**只读**——调用方（Metrics/报告）只读长度与元素，不要改内容。
+            StressProfile.Quick => _quickPatternsCache ??= (string[])QuickPatterns.Clone(),
             // 自定义一个都没勾：**抛异常**，不再静默回退到全部模式（2026-12-06 改）。
             //
             // 为什么改：静默回退意味着用户明明取消了所有勾选，跑的却是全部 8 种模式，
@@ -106,6 +126,9 @@ public sealed class TestOptions
                     "自定义模式下没有勾选任何测试模式。请至少勾选一种再开始测试。"),
             _ => AllPatterns
         };
+
+    /// <summary>Quick 档返回给调用方的那份副本（见 <see cref="Patterns"/>），只读。</summary>
+    private string[]? _quickPatternsCache;
 
     /// <summary>快速档的固定模式组合。界面预置与引擎解析共用这一份，避免两处列表漂移。</summary>
     internal static readonly string[] QuickPatterns =
@@ -154,7 +177,10 @@ public sealed class TestOptions
         // Retention 的静置时长只在跑该模式时有意义，其余模式下不显示，避免噪音。
         string settle = OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
             ? $" | 静置 {RetentionSeconds}s" : "";
-        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 4 KB 页{stop}{settle}";
+        // 只有非默认时才出现：默认文案必须逐字不变，否则既有日志的 grep 断言会漂。
+        // 有它才知道一次注入失败到底是哪一段——否则只能靠猜。
+        string seg = InjectSegment > 1 ? $" | 注入第 {InjectSegment} 段" : "";
+        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 4 KB 页{stop}{settle}{seg}";
     }
 
     /// <summary>

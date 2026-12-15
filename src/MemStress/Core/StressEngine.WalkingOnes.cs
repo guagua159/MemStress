@@ -41,6 +41,9 @@ public sealed unsafe partial class StressEngine
             WalkSet(p, bytes, prev, cur, block, pass, ct, owner);
             prev = cur;
         }
+        // 第二段（收尾整块校验）的注入点：8 轮链式遍历已把整块写成 prev。
+        // 这条收尾校验是链式之外的独立逻辑，早先从未被注入验证过。
+        owner.ApplyFault(p, bytes);
         VerifyUniform(p, bytes, prev, block, pass, "WalkingOnes", ct, owner);
     }
 

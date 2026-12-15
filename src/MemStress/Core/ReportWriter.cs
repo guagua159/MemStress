@@ -30,6 +30,11 @@ public static class ReportWriter
         public long DedupedErrorCount { get; init; }
         /// <summary>因每 (块, 模式) 超过 200 条上限而未逐条记录的条数。</summary>
         public long TruncatedErrorCount { get; init; }
+        /// <summary>
+        /// 真正写进 errors.csv 的条数。**-1 表示调用方给不出真值**（旧调用方），此时不渲染这一行，
+        /// 行为与加这个字段之前完全一致。>=0 且与 ReportedErrorCount 不等时，报告多印一行差额。
+        /// </summary>
+        public long WrittenErrorCount { get; init; } = -1;
         /// <summary>最慢 worker 完成的整轮数（0 = 没有 worker 跑完一整轮）。</summary>
         public int SlowestWorkerPasses { get; init; }
         public required string AllocationNote { get; init; }
@@ -91,6 +96,10 @@ public static class ReportWriter
                 // 进行中与待执行都是非终态：此刻导出的报告不能给「通过」。
                 if (CrossCheck.State is CrossCheckState.Running or CrossCheckState.Pending)
                     return "Verdict.CrossCheckRunning";
+                // 勾了交叉验证却没找到工具：那不是「没问题」，是「没测」。
+                // 这一支落到最后的 Pass 会让顶部写「通过」、正文写「未找到」，
+                // 用户带走的正是顶部那行——与本方法上面几处同一原则。
+                if (CrossCheck.State == CrossCheckState.ToolNotFound) return "Verdict.NoCrossCheck";
                 // WHEA 读不到时不能给「通过」：内存校验零错误只证明压测没抓到，
                 // 而 WHEA 那一半（硬件是否报过错）根本没看。给「通过」等于把「没看」说成「没问题」。
                 if (!WheaQueryable) return "Verdict.NoWhea";
@@ -142,7 +151,14 @@ public static class ReportWriter
         // 而去重与 200 条上限会让明细少于 N。差额在这里说清楚，完整记录在 CSV/JSONL。
         if (d.ReportedErrorCount > 0 || d.DedupedErrorCount > 0 || d.TruncatedErrorCount > 0)
             sb.AppendLine(L("Rpt.ErrorsScope", d.ReportedErrorCount, d.DedupedErrorCount, d.TruncatedErrorCount));
-        sb.AppendLine(L("Rpt.WheaCount", d.Whea.Count));
+        // 「逐条记录 N 条」里的 N 是交给写盘链路的次数，写盘失败时会大于真实行数。
+        // 只有调用方能给出真值（>=0）且两者不等时才多印一行——旧调用方行为不变。
+        if (d.WrittenErrorCount >= 0 && d.WrittenErrorCount != d.ReportedErrorCount)
+            sb.AppendLine(L("Rpt.ErrorsWritten", d.WrittenErrorCount, d.ReportedErrorCount));
+        // 摘要行按「可读性」分两态：读不到时写「未监控」，不能写「WHEA 事件：0」——
+        // 那正是把「没看」读成「看过且没有」。正文的 WHEA 段与本行必须同一口径。
+        if (!d.WheaQueryable) sb.AppendLine(L("Rpt.WheaUnmonitored"));
+        else sb.AppendLine(L("Rpt.WheaCount", d.Whea.Count));
         sb.AppendLine(L("Rpt.LogDir", d.SessionDir));
         sb.AppendLine();
 
@@ -216,9 +232,13 @@ public static class ReportWriter
         sb.AppendLine();
         sb.AppendLine(L("Rpt.SecWhea"));
         sb.AppendLine();
-        if (!d.WheaQueryable)
-            sb.AppendLine(L("Rpt.WheaUnmonitored"));
-        else if (d.Whea.Count == 0) sb.AppendLine(L("Rpt.WheaNone"));
+        // 事件优先于「可读性」：已经有事件时，把它印出来才是证据。监控若曾间断，
+        // 在事件表之后补一行「未监控」，而不是把事件表整段藏掉——旧写法会让顶部判
+        // 「不通过（WHEA）」而正文只剩「未监控」，用户拿不到支撑结论的事件 ID 与时间。
+        if (d.Whea.Count == 0)
+        {
+            sb.AppendLine(L(d.WheaQueryable ? "Rpt.WheaNone" : "Rpt.WheaUnmonitored"));
+        }
         else
         {
             sb.AppendLine(L("Rpt.TblWhea"));
@@ -232,6 +252,7 @@ public static class ReportWriter
             sb.AppendLine(L("Rpt.WheaId18"));
             sb.AppendLine(L("Rpt.WheaId47"));
             sb.AppendLine(L("Rpt.WheaEvidence"));
+            if (!d.WheaQueryable) sb.AppendLine(L("Rpt.WheaUnmonitored"));
         }
 
         sb.AppendLine();

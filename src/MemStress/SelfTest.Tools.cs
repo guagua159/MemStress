@@ -178,6 +178,40 @@ public static partial class SelfTest
         Console.WriteLine($"[wheaselftest] 判定（0 错误 + 2 条 WHEA）: {(verdictOk ? "不通过 ✓" : "错误 ✗")}");
         if (!verdictOk) ok = false;
 
+        // 三态夹具：同一个构造点换参数，避免三份 12 行的重复初始化。
+        ReportWriter.ReportData Make(List<WheaMonitor.WheaEvent> evs, bool queryable,
+            CrossCheckState cc = CrossCheckState.NotRequested) => new()
+        {
+            SystemInfo = report.SystemInfo, Options = report.Options, SessionDir = report.SessionDir,
+            Elapsed = report.Elapsed, TotalBytes = 1, BytesDone = 1, ErrorCount = 0,
+            AllocationKind = "Test", AllocationNote = "",
+            Errors = new List<MemoryError>(),
+            Whea = evs, WheaQueryable = queryable,
+            Completed = true, StopReason = "wheaselftest",
+            CrossCheck = new CrossCheckResult { State = cc }
+        };
+
+        // 勾了交叉验证却找不到工具：也不能给「通过」。这是「没测」不是「没问题」，
+        // 与上面 WHEA 那条同一原则；断言键值而不是文案，与界面语言无关。
+        var noTool = Make(new List<WheaMonitor.WheaEvent>(), true, CrossCheckState.ToolNotFound);
+        bool noToolOk = noTool.VerdictKey == "Verdict.NoCrossCheck" && !noTool.IsPass;
+        Console.WriteLine($"[wheaselftest] 判定（交叉验证未找到工具）: {(noToolOk ? "不给通过 ✓" : "错误 ✗")} key={noTool.VerdictKey}");
+        if (!noToolOk) ok = false;
+
+        // WHEA 两态必须口径一致：不可读时摘要行不能写「事件：0 条」。
+        string unmonText = UiLanguage.L("Rpt.WheaUnmonitored");
+        string zeroText = UiLanguage.L("Rpt.WheaCount", 0);
+        string unmonMd = ReportWriter.BuildMarkdown(Make(new List<WheaMonitor.WheaEvent>(), false));
+        bool unmonOk = unmonMd.Contains(unmonText) && !unmonMd.Contains(zeroText);
+        Console.WriteLine($"[wheaselftest] 摘要（不可读）: {(unmonOk ? "写未监控、不写 0 条 ✓" : "错误 ✗")}");
+        if (!unmonOk) ok = false;
+
+        // 有事件但监控不可读：事件表必须仍然出现（证据不能被「未监控」顶掉）。
+        string mixedMd = ReportWriter.BuildMarkdown(Make(events.ToList(), false));
+        bool mixedOk = mixedMd.Contains(UiLanguage.L("Rpt.TblWhea")) && mixedMd.Contains(unmonText);
+        Console.WriteLine($"[wheaselftest] 正文（有事件且不可读）: {(mixedOk ? "事件表与未监控并存 ✓" : "错误 ✗")}");
+        if (!mixedOk) ok = false;
+
         string path = Path.Combine(log.SessionDir, "report.md");
         File.WriteAllText(path, md);
         Console.WriteLine($"[wheaselftest] 报告: {path}");

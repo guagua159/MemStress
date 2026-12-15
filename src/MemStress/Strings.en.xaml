@@ -196,6 +196,7 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Rpt.ThroughputNote">- Throughput basis: cumulative bytes read+written divided by wall-clock time. It is a logical rate, **not** measured DRAM bandwidth; cache behaviour, non-temporal stores and memory-controller traffic are not included. Physical figures need hardware counters.</s:String>
   <s:String x:Key="Rpt.SlowestWorker">- Passes completed by the slowest worker: {0} (cumulative throughput can be piled up by a few fast threads; this figure is not masked by them)</s:String>
   <s:String x:Key="Rpt.ErrorsScope">- Scope: {0} recorded one by one, {1} de-duplicated (same block/pattern/address in the same pass), {2} beyond the 200-per-(block, pattern) cap; the complete record is in errors.csv / errors.jsonl.</s:String>
+  <s:String x:Key="Rpt.ErrorsWritten">- Written: {0} of {1} records actually reached disk. Errors hit while writing was failing exist only in memory and in the total above — errors.csv / errors.jsonl will have fewer rows than the "recorded one by one" number, by exactly this difference.</s:String>
   <s:String x:Key="Rpt.WheaCount">- WHEA 事件：{0}</s:String>
   <s:String x:Key="Rpt.LogDir">- 日志目录：`{0}`</s:String>
   <s:String x:Key="Rpt.RoundsPercent">{0}% of one pass (less than a full pass)</s:String>
@@ -206,6 +207,7 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Verdict.Errors">FAIL (memory verification found errors)</s:String>
   <s:String x:Key="Verdict.Incomplete">INCOMPLETE (test was aborted; this result is not a stability verdict)</s:String>
   <s:String x:Key="Verdict.NoWhea">Memory verification passed, but WHEA was NOT monitored (the event log was unreadable, so the hardware-error half has no verdict)</s:String>
+  <s:String x:Key="Verdict.NoCrossCheck">PASS, but the cross-check did NOT run (y-cruncher.exe not found) — the second tool's half has no verdict</s:String>
   <s:String x:Key="Verdict.Pass">PASS (no errors found in this configuration; still worth cross-checking with another tool)</s:String>
   <s:String x:Key="Verdict.CrossCheckFailed">FAIL (the y-cruncher cross-check did not pass; zero errors from the built-in patterns do not override it)</s:String>
         <s:String x:Key="Verdict.CrossCheckRunning">PENDING (the cross-check had not finished when this report was written; it was still queued or running)</s:String>

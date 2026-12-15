@@ -31,6 +31,9 @@ public sealed unsafe partial class StressEngine
         Fill(p, bytes, 0xA5, nonTemporal: true);
         owner.ApplyFault(p, bytes);   // 注入自检：写完、校验前篡改（正向段）
         WalkInvert(p, bytes, 0xA5, forward: true, block, pass, ct, owner);   // 校验 0xA5 → 写 0x5A
+        // 第二段（反向遍历）的注入点：上一段已把整块写成 0x5A，这里再破坏一次，
+        // 反向遍历自己的校验逻辑才被真正验证到（--inject-segment 2）。
+        owner.ApplyFault(p, bytes);
         WalkInvert(p, bytes, 0x5A, forward: false, block, pass, ct, owner);  // 校验 0x5A → 写 0xA5
     }
 
@@ -207,6 +210,8 @@ public sealed unsafe partial class StressEngine
         // 反向：把后半搬到前半，检查控制器双向一致性
         Fill(p + half, half, 0xC3, nonTemporal: true);
         Buffer.MemoryCopy(p + half, p, half, half);
+        // 第二段（反向搬运后的校验）的注入点：此时 p[0..half) 刚被写成 0xC3。
+        owner.ApplyFault(p, half);
         VerifyUniform(p, half, 0xC3, block, pass, "BlockCopy", ct, owner);
     }
 

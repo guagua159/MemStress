@@ -182,16 +182,38 @@ public sealed unsafe partial class StressEngine : IDisposable
         // 在这里读一次，异常就同步抛给调用方，调用方能给出准确的提示并正常退出。
         var plannedPatterns = _opt.Patterns.Select(Patterns.Parse).ToArray();
 
+        long availBytes = (long)Native.AvailablePhysicalBytes();
+        // 探针失败返回 0，被下面的 256 MiB 下限夹住后就「正常开跑」了——用户以为按 85%
+        // 可用内存压，实际只压了 256 MiB。这里是 CLI --percent 路径才会遇到的情况
+        // （GUI 走 FixedMiB），所以只补一条状态，不改返回值语义。
+        if (_opt.FixedMiB <= 0 && availBytes <= 0)
+            StatusChanged?.Invoke("内存探针失败（GlobalMemoryStatusEx 返回 0），将按 256 MiB 下限开跑——本次覆盖率不具代表性");
         long target = _opt.FixedMiB > 0
             ? (long)_opt.FixedMiB * 1024 * 1024
-            : (long)(Native.AvailablePhysicalBytes() * _opt.MemoryPercent);
+            : (long)(availBytes * _opt.MemoryPercent);
         if (target < 256L * 1024 * 1024) target = 256L * 1024 * 1024;
 
         int threads = _opt.Threads > 0 ? _opt.Threads : Native.PhysicalCoreCount();
         int numa = Native.NumaNodeCount();
+        // 块大小必须先按 long 算：int 乘法在 2048 MiB 以上溢出，4097 MiB 会回绕成
+        // 1 MiB 并恰好通过 MemoryArena 的契约检查，于是「块 4097 MiB」被静默执行成
+        // 1 MiB 块——SliceBytes 被 Math.Min 夹到 1 MiB，写读间隔全在 L2/L3 内，
+        // 测的是缓存不是 DRAM（CHANGELOG 1.11）。宁可报错，不静默降级。
+        if (_opt.ChunkMiB > TestOptions.MaxChunkMiB)
+            throw new ArgumentOutOfRangeException(nameof(_opt.ChunkMiB), _opt.ChunkMiB,
+                $"块大小上限 {TestOptions.MaxChunkMiB} MiB，收到 {_opt.ChunkMiB} MiB");
+        long chunkBytes = (long)_opt.ChunkMiB * 1024 * 1024;
+        // 块不能大于本次分配目标：否则 chunkCount 会被下限夹成 1，实际分配量超过请求量，
+        // 报告里的「块 N MiB」与实际不符。
+        if (chunkBytes > target)
+            throw new ArgumentOutOfRangeException(nameof(_opt.ChunkMiB), _opt.ChunkMiB,
+                $"块大小 {_opt.ChunkMiB} MiB 超过本次分配目标 {target / 1048576} MiB");
+
+        // 参数校验放状态行之前：先报「正在分配 …」再抛参数错误，读日志的人会以为
+        // 分配已经开始过一次（实测 CLI 输出就是这个观感）。
         StatusChanged?.Invoke($"正在分配 {target / 1048576} MiB（4 KB 页，{numa} 个 NUMA 节点）…");
 
-        _arena = MemoryArena.Allocate(target, _opt.ChunkMiB * 1024 * 1024, numa,
+        _arena = MemoryArena.Allocate(target, (int)chunkBytes, numa,
             done => StatusChanged?.Invoke($"已分配 {done / 1048576} MiB / {target / 1048576} MiB…"), _cts.Token);
         // 分配器只在**每块之前**查取消：最后一块分配完之后到达的取消不会让它抛出。
         // 这里补一道闸——否则调用方已经按「停止」收尾，引擎却接着启动 worker 继续压内存。
@@ -402,9 +424,9 @@ public sealed unsafe partial class StressEngine : IDisposable
             bool covered;
             if (corrupt)
             {
-                // 回归到基线：每段各武装一次的原方案让 ModuloX/BusLane 二次注入把故障
-                // 翻回原值、Intermittent 跳过节奏被打乱（矩阵 2/64 未检出）。
-                ArmFault(1);
+                // 注入落在第 InjectSegment 段（默认第 1 段）。段号由 SegmentCount 夹取，
+                // 每个模式的其余段由 --segmenttest 单独武装验证。
+                ArmFault(kind);
                 try { covered = Retention(p, len, block, pass, workerIndex, ct, this); }
                 finally { DisarmFault(); }
             }
@@ -427,14 +449,15 @@ public sealed unsafe partial class StressEngine : IDisposable
         // 现在改为：置待注入标志，由各模式在写完数据后调用 ApplyFault() 落地。
         // 若某个模式的校验范围漏了、比较写错了，这里就会检出 0 条，当场露馅。
         //
-        // 实现上只是让本 (模式, 块) 跑两遍：第一遍置标志、模式写完即注入、校验必然检出；
-        // 第二遍不注入，让块回到干净状态。Retention 分支同样跑两遍（见上）。
+        // 只跑一遍：置标志 → 模式写完即注入 → 校验必然检出。不跑「第二遍写回干净状态」，
+        // 那会把同一 (模式, 块) 的读写量记两次，挤占限时自检里其余块的覆盖（见下方 return）。
         if (corrupt)
         {
-            // 每段校验前各注入一次：Checkerboard / ModuloX 各有 2 段极性、
-            // MovingInversion 有正向与反向 2 段、WalkingOnes 有 1 段链式 + 1 段收尾校验。
-            // 一次只武装 1 段的话，其余段看到的都是干净数据，注入矩阵证明不了它们的检出能力。
-            ArmFault(FaultSegments(kind));
+            // 默认注入落在第 1 段（与矩阵历史行为一致）；--inject-segment k 指定其它段。
+            // 「每段都验过」由 --segmenttest 保证：它按 SegmentCount 遍历每个模式的每一段。
+            // 早先的「武装 N 次 = 每段各注入一次」不可取——某段漏检时别的段照样报错，
+            // 矩阵会误以为这格通过，分不清是哪一段坏了。
+            ArmFault(kind);
             try { RunPattern(kind, p, len, block, pass, workerIndex, ct); }
             finally { DisarmFault(); }
             // 注入分支只跑一遍：第二遍既不注入也不校验，只是把块写回干净状态，
@@ -444,12 +467,6 @@ public sealed unsafe partial class StressEngine : IDisposable
         RunPattern(kind, p, len, block, pass, workerIndex, ct);
         return true;
     }
-
-    /// <summary>
-    /// 一个模式里「写完 → 校验」分段的数量，即它调用 ApplyFault 的次数。
-    /// 注入必须覆盖每一段，否则矩阵只验证了第一段的检出能力。
-    /// </summary>
-    private static int FaultSegments(PatternKind kind) => 1;
 
     /// <summary>
     /// 测试专用入口：对任意一段内存直接跑一个模式（不分配、不切片、不记进度）。
@@ -476,6 +493,24 @@ public sealed unsafe partial class StressEngine : IDisposable
             return;
         }
         RunPattern(kind, p, len, block, pass, workerIndex: 1, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// 测试专用：对一个块跑一次「写入 → 注入 → 校验」，返回本次检出的错误条数。
+    /// 注入落在第 <paramref name="segment"/> 段（1 起），由 --segmenttest 遍历每个模式的每一段。
+    ///
+    /// 与生产路径共用 <see cref="RunPattern"/>，不另写一套校验——否则测的就不是生产逻辑了。
+    /// 每个单元格用一个新建的引擎：Report 的跨轮去重字典按实例存，复用会让第二次同地址
+    /// 注入被当成「重复」而报 0 条。
+    /// </summary>
+    internal long RunInjectedForTest(PatternKind kind, MemoryBlock block, int segment)
+    {
+        _opt.InjectSegment = segment;
+        long before = Errors;
+        ArmFault(kind);
+        try { RunPattern(kind, block.Base, block.Size, block, pass: 1, workerIndex: 1, CancellationToken.None); }
+        finally { DisarmFault(); }
+        return Errors - before;
     }
 
     /// <summary>切片循环本体。注入置位在 <see cref="RunOne"/>，这里只管按切片分发。</summary>
@@ -517,9 +552,21 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// 而且心跳的意义是「最后跑到哪」，一个流就够。
     /// worker 0 的进度可代表整体（各 worker 按块号交错分片，速度接近）。
     /// </summary>
-    private void Beat(int workerIndex, int pass, PatternKind pat, int blockIndex, CancellationToken ct)
+    private void Beat(int workerIndex, int pass, PatternKind pat, int blockIndex, CancellationToken ct, bool force = false)
     {
         if (workerIndex != 0 || _heartbeatDir.Length == 0) return;
+        // 节流到每秒最多一次：块切换在快机器上一秒能发生十来次，每次都是
+        // 「写临时文件（WriteThrough，真落盘）+ Move」两次文件系统操作，而心跳的
+        // 价值只到「最后停在哪个块」。最坏丢 1 秒进度，换 worker 0 不被文件系统拖慢
+        // ——它慢了会直接污染 SlowestWorkerPasses 这个口径。
+        // force=true 给状态切换用（静置/校验）：那是「是不是卡住了」的判据，一条都不能丢。
+        if (!force)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long last = Volatile.Read(ref _lastBeatTicks);
+            if (now - last < System.Diagnostics.Stopwatch.Frequency) return;
+            Volatile.Write(ref _lastBeatTicks, now);
+        }
         Heartbeat.Write(_heartbeatDir, new Heartbeat.Beat(
             DateTime.Now, pass, Patterns.Name(pat), blockIndex, 0, _beatState));
     }
@@ -537,6 +584,8 @@ public sealed unsafe partial class StressEngine : IDisposable
 
     /// <summary>当前阶段，由 Retention 模式在静置/校验前后切换。</summary>
     private Heartbeat.State _beatState = Heartbeat.State.Running;
+    /// <summary>上一次通过节流写出心跳的 Stopwatch 时间戳。只有 worker 0 读写，不需要同步。</summary>
+    private long _lastBeatTicks;
 
     internal void SetBeatState(Heartbeat.State s) => _beatState = s;
 
@@ -678,11 +727,18 @@ public sealed unsafe partial class StressEngine : IDisposable
         }
         if (_arena != null)
         {
-            foreach (var b in _arena.Blocks) b.Release();
-            _arena.Blocks.Clear();
-            // 置空而不是只清列表：清空后 TotalBytes 变成 0，报告里会出现
-            // 「已分配 0 MiB」却同时有几十 GiB 读写量的自相矛盾记录。
+            // 先换出引用再动列表：UI 线程的 Snapshot() 会走 _arena?.TotalBytes 枚举
+            // Blocks，而这里是后台线程。若先 Clear 再置空，那次枚举可能撞上
+            // 「集合已修改」——DispatcherTimer 回调里没人接这个异常，进程直接崩。
+            // 先置空后，并发读者只会看到 null（0 字节），看不到半清空的列表；
+            // 置空也正是必须的：清空后 TotalBytes 变 0，报告会出现「已分配 0 MiB」
+            // 却同时有几十 GiB 读写量的自相矛盾记录。
+            var arena = _arena;
             _arena = null;
+            foreach (var b in arena.Blocks)
+                if (!b.Release())
+                    StatusChanged?.Invoke($"块 {b.Index} 的 VirtualFree 失败，内存未归还（进程退出时回收）");
+            arena.Blocks.Clear();
         }
         _cts?.Dispose();
         _cts = null;

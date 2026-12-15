@@ -49,6 +49,15 @@ public enum YcKillDecision
 public sealed class YcSessionOwnership
 {
     private readonly Dictionary<int, DateTime> _owned = new();
+    /// <summary>
+    /// 账本锁。<see cref="Observe"/> 由轮询线程每秒调用一次（ExternalTool.Yc.cs:71），
+    /// 而 <see cref="YcRunner.StopAll"/> 在另一个线程上 calling 同一本账（用户点停止 /
+    /// 关窗清理）。Dictionary 不是线程安全的：并发写会抛「集合已修改」或损坏桶链。
+    /// 而 StopAll 里那次 Observe 不在任何 try 内，异常会跳过后面杀进程的循环，
+    /// 留下继续吃内存的 y-cruncher 负载进程（本机约 21 GB），或直接穿出
+    /// RunYcPresetAsync 的 catch 块。
+    /// </summary>
+    private readonly object _gate = new();
 
     /// <summary>本轮启动器进程 PID。</summary>
     public int LauncherPid { get; }
@@ -86,13 +95,17 @@ public sealed class YcSessionOwnership
     /// </summary>
     public YcKillDecision Decide(YcProcessInfo p)
     {
-        if (!IsWorkerImage(p.ImagePath)) return YcKillDecision.SkipNotWorker;
-        if (p.StartTimeUtc < SessionStartUtc) return YcKillDecision.SkipStartedBeforeSession;
-        // PID 复用：登记过的 PID 现在指向另一个启动时刻的进程 → 不是我们那个。
-        if (_owned.TryGetValue(p.Pid, out DateTime known) && known != p.StartTimeUtc)
-            return YcKillDecision.SkipPidReused;
-        bool descends = p.ParentPid == LauncherPid || _owned.ContainsKey(p.ParentPid);
-        return descends ? YcKillDecision.Kill : YcKillDecision.SkipForeignOwner;
+        // 读 _owned 必须持锁：Observe 可能正在另一线程里写同一本字典。
+        lock (_gate)
+        {
+            if (!IsWorkerImage(p.ImagePath)) return YcKillDecision.SkipNotWorker;
+            if (p.StartTimeUtc < SessionStartUtc) return YcKillDecision.SkipStartedBeforeSession;
+            // PID 复用：登记过的 PID 现在指向另一个启动时刻的进程 → 不是我们那个。
+            if (_owned.TryGetValue(p.Pid, out DateTime known) && known != p.StartTimeUtc)
+                return YcKillDecision.SkipPidReused;
+            bool descends = p.ParentPid == LauncherPid || _owned.ContainsKey(p.ParentPid);
+            return descends ? YcKillDecision.Kill : YcKillDecision.SkipForeignOwner;
+        }
     }
 
     /// <summary>
@@ -101,9 +114,14 @@ public sealed class YcSessionOwnership
     /// </summary>
     public void Observe(IEnumerable<YcProcessInfo> processes)
     {
-        foreach (var p in processes)
-            if (Decide(p) == YcKillDecision.Kill && !_owned.ContainsKey(p.Pid))
-                _owned[p.Pid] = p.StartTimeUtc;
+        // Decide 内部也持同一把锁（Monitor 可重入），所以这里整段锁住的只是
+        // 「判定 + 登记」这一对操作，不会被轮询线程插进来改到一半。
+        lock (_gate)
+        {
+            foreach (var p in processes)
+                if (Decide(p) == YcKillDecision.Kill && !_owned.ContainsKey(p.Pid))
+                    _owned[p.Pid] = p.StartTimeUtc;
+        }
     }
 }
 
@@ -181,14 +199,20 @@ public static class YcRunner
     /// <param name="ownership">本轮归属账本。</param>
     /// <param name="parent">本轮启动器进程；已退出时可为 null。</param>
     /// <param name="provider">进程清单来源。默认走真实枚举；传入模拟清单即可做纯逻辑验证。</param>
+    /// <param name="confirmBudget">
+    /// 等进程真正消失的预算，默认 20 秒。<see cref="Process.Kill(bool)"/> 早就发出去了，
+    /// 这一段只是在等「确认」——所以在 UI 线程（关窗清理）上要传更短的值：
+    /// 等 20 秒不会多杀一个进程，只会让窗口卡住 20 秒。
+    /// </param>
     public static YcCleanupResult StopAll(YcSessionOwnership ownership, Process? parent,
-        Func<IEnumerable<YcProcessInfo>>? provider = null)
+        Func<IEnumerable<YcProcessInfo>>? provider = null, TimeSpan? confirmBudget = null)
     {
         var result = new YcCleanupResult();
         var processes = (provider ?? Enumerate)().ToList();
 
-        // 登记顺序很重要：先记账再判定，子进程的子进程才能沿父链被证明归属。
-        ownership.Observe(processes);
+        // 先记账再判定，子进程的子进程才能沿父链被证明归属。
+        // 这里只调用一次：同一份快照连续 Observe 两遍不会把「隔代子进程」登记进来
+        // （第二遍读到的还是同一批 ParentPid），只是把无锁竞争的窗口白白翻倍。
         ownership.Observe(processes);
 
         foreach (var p in processes)
@@ -224,7 +248,7 @@ public static class YcRunner
         catch { }
 
         // 等本轮进程真正消失。只按已知 PID 查，不再全量枚举。
-        var deadline = DateTime.UtcNow.AddSeconds(20);
+        var deadline = DateTime.UtcNow + (confirmBudget ?? TimeSpan.FromSeconds(20));
         while (DateTime.UtcNow < deadline)
         {
             var left = new List<int>();

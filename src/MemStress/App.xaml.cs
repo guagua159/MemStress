@@ -81,6 +81,12 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Any(a => a is "--segmenttest"))
+        {
+            Shutdown(SelfTest.RunSegmentTest());
+            return;
+        }
+
         if (e.Args.Any(a => a is "--chunksizingtest"))
         {
             Shutdown(SelfTest.RunChunkSizingTest());
