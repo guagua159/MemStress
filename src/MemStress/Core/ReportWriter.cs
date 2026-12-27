@@ -85,6 +85,9 @@ public static class ReportWriter
             {
                 if (Whea.Count > 0) return "Verdict.Whea";
                 if (ErrorCount > 0) return "Verdict.Errors";
+                // 日志写失败是工具自身故障，不能被「未完成」或监控不可用等泛化结论盖掉：
+                // 覆盖不全（如短时长自检未跑完首轮）时同样必须明示证据未完整落盘。
+                if (!string.IsNullOrEmpty(LogWriteError) || !string.IsNullOrEmpty(RunLogError)) return "Verdict.LogWriteFailed";
                 if (!Completed) return "Verdict.Incomplete";
                 // 已抓到失败证据（Outcome=Failed）优先于 Cancelled：取消/超时前的真实报错不能被洗成「用户取消」。
                 if (CrossCheck.State == CrossCheckState.Completed && CrossCheck.Outcome == YcOutcome.Failed)
@@ -107,7 +110,6 @@ public static class ReportWriter
                 if (CrossCheck.State == CrossCheckState.ToolNotFound) return "Verdict.NoCrossCheck";
                 // WHEA 读不到时不能给「通过」：内存校验零错误只证明压测没抓到，
                 // 而 WHEA 那一半（硬件是否报过错）根本没看。给「通过」等于把「没看」说成「没问题」。
-                if (!string.IsNullOrEmpty(LogWriteError) || !string.IsNullOrEmpty(RunLogError)) return "Verdict.LogWriteFailed";
                 if (WheaMonitoringGap) return "Verdict.WheaGap";
                 if (!WheaQueryable) return "Verdict.NoWhea";
                 return "Verdict.Pass";

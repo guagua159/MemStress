@@ -13,7 +13,7 @@ namespace MemStress.Tests;
 /// </summary>
 public sealed class VerdictAndInputGuardTests
 {
-    private static ReportWriter.ReportData BaseReport(string logError = "", bool wheaGap = false) => new()
+    private static ReportWriter.ReportData BaseReport(string logError = "", bool wheaGap = false, bool completed = true, string runLogError = "") => new()
     {
         SystemInfo = new JsonObject(),
         Options = "test",
@@ -26,11 +26,12 @@ public sealed class VerdictAndInputGuardTests
         AllocationKind = "test",
         Errors = new List<MemoryError>(),
         Whea = new List<WheaMonitor.WheaEvent>(),
-        Completed = true,
+        Completed = completed,
         StopReason = "selftest 时长到",
         WheaQueryable = true,
         CrossCheck = new CrossCheckResult(),
         LogWriteError = logError,
+        RunLogError = runLogError,
         WheaMonitoringGap = wheaGap
     };
 
@@ -57,6 +58,15 @@ public sealed class VerdictAndInputGuardTests
         var r = BaseReport(wheaGap: true);
         r.Whea.Add(new WheaMonitor.WheaEvent());
         Assert.Equal("Verdict.Whea", r.VerdictKey);
+    }
+
+    [Fact]
+    public void Verdict_LogWriteFailureOutranksIncompleteCoverage()
+    {
+        Assert.Equal("Verdict.Incomplete", BaseReport(completed: false).VerdictKey);
+        Assert.Equal("Verdict.LogWriteFailed", BaseReport(logError: "disk full", completed: false).VerdictKey);
+        Assert.Equal("Verdict.LogWriteFailed", BaseReport(runLogError: "locked", completed: false).VerdictKey);
+        Assert.False(BaseReport(logError: "disk full", completed: false).IsPass);
     }
 
     [Fact]
