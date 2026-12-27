@@ -104,39 +104,7 @@ internal static class Native
     /// 依据 Chipress《How to avoid cache interference in SoC DRAM testing》：
     /// 测试区间必须大于缓存容量，否则缓存会代替 DRAM 供数。
     /// </summary>
-    public static long[] LastLevelCacheInstances()
-    {
-        try
-        {
-            uint len = 0;
-            GetLogicalProcessorInformationEx(RelationCache, IntPtr.Zero, ref len);
-            if (len == 0) return Array.Empty<long>();
-            IntPtr buf = Marshal.AllocHGlobal((int)len);
-            try
-            {
-                if (!GetLogicalProcessorInformationEx(RelationCache, buf, ref len)) return Array.Empty<long>();
-                var sizes = new List<long>();
-                int offset = 0;
-                while (offset < len)
-                {
-                    int rel = Marshal.ReadInt32(buf, offset);
-                    int size = Marshal.ReadInt32(buf, offset + 4);
-                    if (size <= 0) break;
-                    if (rel == RelationCache)
-                    {
-                        // CACHE_DESCRIPTOR：Level(1B) @+8, Associativity @+9, LineSize(2B) @+10, CacheSize(4B) @+12
-                        byte level = Marshal.ReadByte(buf, offset + 8);
-                        int cacheSize = Marshal.ReadInt32(buf, offset + 12);
-                        if (level >= 3 && cacheSize > 0) sizes.Add(cacheSize);
-                    }
-                    offset += size;
-                }
-                return sizes.ToArray();
-            }
-            finally { Marshal.FreeHGlobal(buf); }
-        }
-        catch { return Array.Empty<long>(); }
-    }
+    public static long[] LastLevelCacheInstances() => L3Domains().Select(d => d.Size).ToArray();
 
     /// <summary>
     /// 最后一级缓存（L3）大小，字节。取**最小实例**，取不到时返回 0。
@@ -189,8 +157,8 @@ internal static class Native
     /// <summary>
     /// 枚举所有 L3 实例及其覆盖的逻辑处理器。读不到返回空数组。
     ///
-    /// 与 <see cref="LastLevelCacheInstances"/> 同源（同一个 API、同一次解析），
-    /// 区别是它保留了 <c>GroupMask</c>：那个方法只要容量，把掩码丢了。
+    /// 与 <see cref="LastLevelCacheInstances"/> 同源（后者直接取本方法结果的 Size），
+    /// 统一在这里解析 <c>GroupMask</c> 与各缓存字段偏移。
     ///
     /// 结构布局（本机实测逐字节核对过，见 tmp/topo-probe）：
     /// <code>
@@ -215,8 +183,7 @@ internal static class Native
         {
             uint len = 0;
             // 首次调用**必然失败**：传 null 缓冲区只为探测所需长度，
-            // 返回 ERROR_INSUFFICIENT_BUFFER。所以这里不能检查返回值
-            //（LastLevelCacheInstances 也是这么写的）。
+            // 返回 ERROR_INSUFFICIENT_BUFFER。所以这里不能检查返回值。
             GetLogicalProcessorInformationEx(RelationCache, IntPtr.Zero, ref len);
             if (len == 0) return Array.Empty<CacheDomain>();
             IntPtr buf = Marshal.AllocHGlobal((int)len);

@@ -160,14 +160,7 @@ public sealed class WheaMonitor : IDisposable
                         NoteGap($"唤醒后回查 WHEA 候选事件超过 {MaxBackfillRecords} 条上限，余下部分未读完");
                         return;
                     }
-                    var ev = new WheaEvent
-                    {
-                        Time = rec.TimeCreated?.ToLocalTime() ?? DateTime.Now,
-                        EventId = rec.Id,
-                        Level = rec.LevelDisplayName ?? "",
-                        Message = Truncate(SafeMessage(rec)),
-                        RecordId = rec.RecordId ?? 0
-                    };
+                    var ev = ParseEvent(rec);
                     lock (_lock) { if (ev.Time < _since) continue; }
                     if (!_stopping) _pending.Enqueue(ev);
                 }
@@ -391,14 +384,7 @@ public sealed class WheaMonitor : IDisposable
             if (rec == null) return;
             try
             {
-                var ev = new WheaEvent
-                {
-                    Time = rec.TimeCreated?.ToLocalTime() ?? DateTime.Now,
-                    EventId = rec.Id,
-                    Level = rec.LevelDisplayName ?? "",
-                    Message = Truncate(SafeMessage(rec)),
-                    RecordId = rec.RecordId ?? 0
-                };
+                var ev = ParseEvent(rec);
                 // 时间过滤放这里而不是入队之后：订阅推送的是「订阅之后」的事件，
                 // 正常都晚于 _since；睡眠唤醒后的边界才需要这道闸。
                 lock (_lock) { if (ev.Time < _since) return; }
@@ -419,6 +405,17 @@ public sealed class WheaMonitor : IDisposable
         }
         finally { Interlocked.Decrement(ref _inFlight); }
     }
+
+    /// <summary>
+    /// <summary>把事件日志记录映射成 WHEA 事件对象，两个入口共用同一份字段解析。</summary>
+    private static WheaEvent ParseEvent(EventRecord rec) => new()
+    {
+        Time = rec.TimeCreated?.ToLocalTime() ?? DateTime.Now,
+        EventId = rec.Id,
+        Level = rec.LevelDisplayName ?? "",
+        Message = Truncate(SafeMessage(rec)),
+        RecordId = rec.RecordId ?? 0
+    };
 
     /// <summary>
     /// 取事件消息文本。格式化可能抛（事件描述依赖的注册表项缺失时），

@@ -71,9 +71,6 @@ public sealed class YcSessionOwnership
         SessionStartUtc = sessionStartUtc;
     }
 
-    /// <summary>本轮已证明归属的进程：PID → 启动时刻（UTC）。</summary>
-    public IReadOnlyDictionary<int, DateTime> Owned => _owned;
-
     /// <summary>
     /// 判断一个映像路径是不是 y-cruncher 的负载子进程。特征是 Binaries 目录下的
     /// 「型号 ~ 代号.exe」或名字含 y-cruncher。

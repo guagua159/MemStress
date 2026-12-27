@@ -29,9 +29,6 @@ public static class AppPaths
     /// <summary>第三方工具的固定投放点：<c>&lt;安装根&gt;\tools\</c>。</summary>
     public static string ToolsRoot => Path.Combine(Root, "tools");
 
-    /// <summary>WER 崩溃转储目录。它不是会话目录，清理时必须跳过。</summary>
-    public const string DumpsDirName = "dumps";
-
     /// <summary>
     /// 各类会话目录的保留数量。分批设限，不用一个全局数字——
     /// 跑一次 CI 矩阵就产生 63 个 selftest，若混在一起算，用户的 GUI 测试报告
