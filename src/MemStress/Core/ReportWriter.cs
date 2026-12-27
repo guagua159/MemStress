@@ -48,10 +48,12 @@ public static class ReportWriter
         /// 默认 **false**：任何新增调用方忘了传值时得到的是「未监控」而不是「通过」，
         /// 方向上安全（宁可少给通过，不可把没看过说成没问题）。</summary>
         public bool WheaQueryable { get; init; } = false;
+        /// <summary>WHEA 监控中途是否出现过间断（未排空回调、事件解析失败等）。为 true 时本轮并非全程受控，不能给通过结论。</summary>
+        public bool WheaMonitoringGap { get; init; }
         public required bool Completed { get; init; }
         public required string StopReason { get; init; }
 
-        /// <summary>run.log 路径。空串表示本次没有过程日志（命令行自检不写它）。</summary>
+        /// <summary>run.log 路径。空串表示调用方未提供过程日志路径。</summary>
         public string RunLogPath { get; init; } = "";
         /// <summary>run.log 写入失败的原因。非空即在报告里提示。</summary>
         public string RunLogError { get; init; } = "";
@@ -84,7 +86,10 @@ public static class ReportWriter
                 if (Whea.Count > 0) return "Verdict.Whea";
                 if (ErrorCount > 0) return "Verdict.Errors";
                 if (!Completed) return "Verdict.Incomplete";
-                // 用户取消：什么都没验，不能写成「第二工具判定不通过」。
+                // 已抓到失败证据（Outcome=Failed）优先于 Cancelled：取消/超时前的真实报错不能被洗成「用户取消」。
+                if (CrossCheck.State == CrossCheckState.Completed && CrossCheck.Outcome == YcOutcome.Failed)
+                    return "Verdict.CrossCheckFailed";
+                // 用户取消（无失败证据）：什么都没验，不能写成「第二工具判定不通过」。
                 if (CrossCheck.State == CrossCheckState.Completed && CrossCheck.Cancelled)
                     return "Verdict.CrossCheckCancelled";
                 // 交叉验证判不通过时，顶部不能写「通过」：自研算法零错误只说明这一半没抓到，
@@ -102,6 +107,8 @@ public static class ReportWriter
                 if (CrossCheck.State == CrossCheckState.ToolNotFound) return "Verdict.NoCrossCheck";
                 // WHEA 读不到时不能给「通过」：内存校验零错误只证明压测没抓到，
                 // 而 WHEA 那一半（硬件是否报过错）根本没看。给「通过」等于把「没看」说成「没问题」。
+                if (!string.IsNullOrEmpty(LogWriteError) || !string.IsNullOrEmpty(RunLogError)) return "Verdict.LogWriteFailed";
+                if (WheaMonitoringGap) return "Verdict.WheaGap";
                 if (!WheaQueryable) return "Verdict.NoWhea";
                 return "Verdict.Pass";
             }

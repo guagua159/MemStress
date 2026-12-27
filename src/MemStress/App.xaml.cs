@@ -5,6 +5,8 @@ namespace MemStress;
 
 public partial class App : Application
 {
+    private bool _cliMode;
+
     /// <summary>
     /// 全局异常兜底（P0-2）。此前 UI 线程任一回调抛异常，进程直接消失——
     /// 测试白跑、无报告、错误日志停在半行，用户还以为测完了。
@@ -20,7 +22,9 @@ public partial class App : Application
 
         DispatcherUnhandledException += (s, args) =>
         {
-            args.Handled = TryRecordCrash("UI", args.Exception);
+            // CLI 自检下绝不能把未处理异常标成已处理：OnStartup 中断后 Shutdown(code) 不会执行、
+            // 窗口也没创建，进程会在无窗口状态下永远空转。让异常走默认处理使进程退出。
+            args.Handled = TryRecordCrash("UI", args.Exception) && !_cliMode;
         };
         AppDomain.CurrentDomain.UnhandledException += (s, args) =>
         {
@@ -62,53 +66,67 @@ public partial class App : Application
 
         // --help / -h / /? / --h 也必须在这里拦下：早先没有这个分支，参数被当成「开窗」忽略，
         // 于是脚本里跑 `MemStress.exe --help` 会打开一个 GUI 并挂住，等到超时才失败。
-        if (e.Args.Any(a => a is "--help" or "-h" or "/?" or "--h"))
+        // 只在帮助旗标是唯一的命令行参数时当帮助处理：避免 `--pattern --help`、
+        // `--report --help` 把作为选项值传入的 "--help" 误判成「打印帮助并退出 0」。
+        if (e.Args.Length == 1 && (e.Args[0] is "--help" or "-h" or "/?" or "--h"))
         {
             SelfTest.PrintUsage();
             Shutdown(0);
             return;
         }
 
-        if (e.Args.Any(a => a is "--p0test"))
+        try
         {
-            Shutdown(SelfTest.RunP0SelfTest());
-            return;
-        }
+            _cliMode = true;
+            if (e.Args.Any(a => a is "--p0test"))
+            {
+                Shutdown(SelfTest.RunP0SelfTest());
+                return;
+            }
 
-        if (e.Args.Any(a => a is "--yctailtest"))
-        {
-            Shutdown(SelfTest.RunYcTailTest());
-            return;
-        }
+            if (e.Args.Any(a => a is "--yctailtest"))
+            {
+                Shutdown(SelfTest.RunYcTailTest());
+                return;
+            }
 
-        if (e.Args.Any(a => a is "--segmenttest"))
-        {
-            Shutdown(SelfTest.RunSegmentTest());
-            return;
-        }
+            if (e.Args.Any(a => a is "--segmenttest"))
+            {
+                Shutdown(SelfTest.RunSegmentTest());
+                return;
+            }
 
-        if (e.Args.Any(a => a is "--chunksizingtest"))
-        {
-            Shutdown(SelfTest.RunChunkSizingTest());
-            return;
-        }
+            if (e.Args.Any(a => a is "--chunksizingtest"))
+            {
+                Shutdown(SelfTest.RunChunkSizingTest());
+                return;
+            }
 
-        if (e.Args.Any(a => a is "--arena-guard"))
-        {
-            Shutdown(SelfTest.RunArenaGuardTest());
-            return;
-        }
+            if (e.Args.Any(a => a is "--arena-guard"))
+            {
+                Shutdown(SelfTest.RunArenaGuardTest());
+                return;
+            }
 
-        if (e.Args.Any(a => a is "--langpacktest"))
-        {
-            Shutdown(SelfTest.RunLangPackTest());
-            return;
-        }
+            if (e.Args.Any(a => a is "--langpacktest"))
+            {
+                Shutdown(SelfTest.RunLangPackTest());
+                return;
+            }
 
-        if (e.Args.Any(a => a is "--selftest" or "--inject-error" or "--toolselftest" or "--wheaselftest" or "--toolscan"))
+            if (e.Args.Any(a => a is "--selftest" or "--inject-error" or "--toolselftest" or "--wheaselftest" or "--toolscan"))
+            {
+                int code = SelfTest.Run(e.Args);
+                Shutdown(code);
+                return;
+            }
+        }
+        catch (Exception ex)
         {
-            int code = SelfTest.Run(e.Args);
-            Shutdown(code);
+            // 兜底防线：任何 CLI 分支漏出的未处理异常都转成退出码 2，绝不无窗口挂起。
+            TryRecordCrash("CLI", ex);
+            Console.Error.WriteLine($"[cli] 未处理异常：{ex}");
+            Shutdown(2);
             return;
         }
 

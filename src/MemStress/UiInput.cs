@@ -14,14 +14,6 @@ namespace MemStress;
 /// </summary>
 internal static class UiInput
 {
-    /// <summary>解析失败回退默认值，不做任何夹取。</summary>
-    public static int ParseInt(TextBox box, int fallback) =>
-        int.TryParse(box.Text.Trim(), out int v) ? v : fallback;
-
-    /// <summary>只夹下限（轮数这类没有上限语义的框）。回退值同样过下限。</summary>
-    public static int ParseInt(TextBox box, int fallback, int min) =>
-        Math.Max(min, ParseInt(box, fallback));
-
     /// <summary>夹到 [min, max]。范围外的回退值同样被夹住，与旧 Math.Clamp 行为一致。</summary>
     public static int ParseInt(TextBox box, int fallback, int min, int max)
     {

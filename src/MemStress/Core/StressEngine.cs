@@ -24,7 +24,6 @@ public sealed unsafe partial class StressEngine : IDisposable
     private long _truncatedErrors;
     /// <summary>还在跑的 worker 数。最后一个退出的负责收尾，让「自然跑完」与「手动停止」走同一套结束逻辑。</summary>
     private int _workersAlive;
-    private DateTime _startedAt;
     private readonly System.Diagnostics.Stopwatch _clock = new();
     private TimeSpan _finalElapsed;
     /// <summary>
@@ -157,7 +156,6 @@ public sealed unsafe partial class StressEngine : IDisposable
     {
         if (_running) throw new InvalidOperationException("已在运行中");
         _cts = new CancellationTokenSource();
-        _startedAt = DateTime.Now;
         _clock.Restart();
         _finalElapsed = TimeSpan.Zero;
         Interlocked.Exchange(ref _bytesDone, 0);
@@ -264,9 +262,9 @@ public sealed unsafe partial class StressEngine : IDisposable
 
     private void WorkerLoop(int workerIndex, PatternKind[] plannedPatterns)
     {
+        var ct = _cts!.Token;
         try
         {
-            var ct = _cts!.Token;
             var mine = new List<MemoryBlock>();
             for (int i = workerIndex; i < _arena!.Blocks.Count; i += _threads.Length)
                 mine.Add(_arena.Blocks[i]);
@@ -316,7 +314,8 @@ public sealed unsafe partial class StressEngine : IDisposable
                 if (DurationReached()) return;
             }
         }
-        catch (OperationCanceledException) { }
+        // 只把本引擎取消令牌引发的 OCE 视为正常取消；其它来源的 OCE 属于异常，走下面的通用异常分支。
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
             // worker 异常必须让整轮测试失败退出：只打一行状态而继续跑，
@@ -358,7 +357,8 @@ public sealed unsafe partial class StressEngine : IDisposable
         //
         // 例外：worker 异常中止时**不清**。那次运行并没有跑完，心跳留着正是
         // 「最后跑到哪一块」的取证材料；清了等于把一次异常结束伪装成正常结束。
-        if (_heartbeatDir.Length > 0 && Volatile.Read(ref _stoppedByWorkerFault) == 0)
+        if (_heartbeatDir.Length > 0 && Volatile.Read(ref _stoppedByWorkerFault) == 0
+            && Volatile.Read(ref _workersAlive) == 0)
             Heartbeat.Clear(_heartbeatDir);
     }
 
@@ -505,11 +505,15 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// </summary>
     internal long RunInjectedForTest(PatternKind kind, MemoryBlock block, int segment)
     {
+        int prevSegment = _opt.InjectSegment;
         _opt.InjectSegment = segment;
         long before = Errors;
-        ArmFault(kind);
-        try { RunPattern(kind, block.Base, block.Size, block, pass: 1, workerIndex: 1, CancellationToken.None); }
-        finally { DisarmFault(); }
+        try
+        {
+            ArmFault(kind);
+            RunPattern(kind, block.Base, block.Size, block, pass: 1, workerIndex: 1, CancellationToken.None);
+        }
+        finally { DisarmFault(); _opt.InjectSegment = prevSegment; }
         return Errors - before;
     }
 
@@ -539,6 +543,11 @@ public sealed unsafe partial class StressEngine : IDisposable
                 case PatternKind.WalkingOnes: WalkingOnes(p + done, n, block, pass, ct, this); break;
                 case PatternKind.Checkerboard: Checkerboard(p + done, n, block, pass, ct, this); break;
                 case PatternKind.ModuloX: ModuloX(p + done, n, block, pass, ct, this); break;
+                // 未知枚举值或需整块分发的 Retention 绝不能落进空 switch 后继续 done += n：
+                // 那等于一个字节不碰却计满读写量与覆盖轮次。
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(kind), kind,
+                        $"未定义或不能走切片 RunPattern 的模式：{kind}");
             }
             done += n;
             Interlocked.Add(ref _bytesDone, n);
@@ -687,11 +696,21 @@ public sealed unsafe partial class StressEngine : IDisposable
             t.Join(TimeSpan.FromSeconds((double)remaining / System.Diagnostics.Stopwatch.Frequency));
         }
         // 若 worker 已全部自然退出，Finish() 已经停过表，这里再停会把时长清零，故用同一套收尾。
-        Finish();
+        // 超时仍有 worker 存活时**不能** Finish()：那会把 _running 提前置否、停掉时钟并清掉心跳，
+        // 而后台 worker 仍在读写测试内存。保持 IsRunning=true，最后一个退出的 worker 在 finally 里调 Finish()。
+        if (AllWorkersExited()) Finish();
+        else
+        {
+            Interlocked.Exchange(ref _stopJoinTimedOut, 1);
+            StatusChanged?.Invoke("部分 worker 未在停止预算内退出：保持计时与心跳，待其退出后收尾，测试内存暂不释放");
+        }
     }
 
     /// <summary>Stop() 等待全部 worker 退出的总预算（所有线程共用，不是每个线程各一份）。</summary>
     private static readonly TimeSpan StopJoinBudget = TimeSpan.FromSeconds(5);
+    private int _stopJoinTimedOut;
+    /// <summary>Stop() 等待超时后是否仍有 worker 未退出。为 true 时引擎尚未真正收尾，不能判为通过。</summary>
+    public bool StopTimedOut => Volatile.Read(ref _stopJoinTimedOut) == 1;
 
     /// <summary>
     /// 只请求取消，不等待。分配阶段用：调用方（界面）不能在 UI 线程上等分配退出，

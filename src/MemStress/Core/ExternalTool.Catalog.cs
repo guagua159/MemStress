@@ -21,23 +21,14 @@ public sealed partial class ExternalTool
     /// </summary>
     public string[] ExeNames { get; init; } = Array.Empty<string>();
 
-    /// <summary>主文件名，用于界面提示与说明文件。</summary>
-    public string ExeName => ExeNames.Length > 0 ? ExeNames[0] : "";
-
-
     /// <summary>工具自己写的日志文件（相对其工作目录），运行结束后归档到会话目录。</summary>
     public string[] ArtifactGlobs { get; init; } = Array.Empty<string>();
 
     /// <summary>可选预设档位。只有 y-cruncher 有，其它工具为空。</summary>
     public IReadOnlyList<YcPreset> Presets { get; init; } = Array.Empty<YcPreset>();
 
-    public bool HasPresets => Presets.Count > 0;
-
     /// <summary>程序自带投放点：<c>tools\&lt;id&gt;\</c>（锚定程序自身目录，随文件夹一起分发）。</summary>
     public string DropInDir => AppPaths.ToolDir(Id);
-
-    /// <summary>兼容旧称呼。</summary>
-    public string SuggestedDir => DropInDir;
 
     /// <summary>
     /// 按优先级解析可执行文件：

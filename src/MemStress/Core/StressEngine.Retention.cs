@@ -1,4 +1,5 @@
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace MemStress.Core;
 
@@ -106,6 +107,8 @@ public sealed unsafe partial class StressEngine
         // 尾部不足 8 字节：逐字节补齐。块来自 VirtualAlloc，len 是 8 的倍数，
         // 但这里仍然处理，避免将来有人改块大小时静默漏写。
         for (long i = count * 8; i < len; i++) p[i] = ((i & 1) == 0) ? even : odd;
+        // NT 写必须在静置计时开始前全部排出写合并缓冲，否则「静置时长」里混着仍在落盘的前序写入。
+        Sse.StoreFence();
     }
 
     /// <summary>回读校验。向量整体相等则跳过逐字节比较——与其它模式同一套做法。</summary>

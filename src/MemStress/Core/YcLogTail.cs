@@ -30,26 +30,48 @@ public sealed class YcLogTail
     public YcLogTail(string path) { _path = path; }
 
     /// <summary>读新增内容并更新状态。返回本次新出现的完整行，供界面显示。</summary>
-    public List<string> Poll()
+    public List<string> Poll(bool flushPartial = false)
     {
         var fresh = new List<string>();
         try
         {
             if (!File.Exists(_path)) return fresh;
             using var fs = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (fs.Length <= _offset) return fresh;
-            fs.Seek(_offset, SeekOrigin.Begin);
-            using var sr = new StreamReader(fs, Encoding.UTF8);
-            string chunk = sr.ReadToEnd();
-            _offset = fs.Position;
-            _partial.Append(chunk);
+            // 同名日志被重建/截断后长度倒退：重置偏移重新读，避免永久停读。
+            if (fs.Length < _offset) { _offset = 0; _partial.Clear(); }
+            if (fs.Length <= _offset)
+            {
+                // 没有新增字节（轮询线程已把字节读进 _offset，只差半行没遇换行）：
+                // 只有 flushPartial 且 _partial 里确有残余时才继续往下冲刷，否则照旧直接返回。
+                if (!flushPartial || _partial.Length == 0) return fresh;
+            }
+            else
+            {
+                fs.Seek(_offset, SeekOrigin.Begin);
+                using var sr = new StreamReader(fs, Encoding.UTF8);
+                string chunk = sr.ReadToEnd();
+                // 用实际读到的字节数推进偏移：UTF-8 BOM/多字节边界下 fs.Position 在 StreamReader 缓冲后不可信。
+                _offset += Encoding.UTF8.GetByteCount(chunk);
+                _partial.Append(chunk);
+            }
 
             string all = _partial.ToString();
-            int lastNl = all.LastIndexOf('\n');
-            if (lastNl < 0) return fresh;   // 还没有完整行
-            string complete = all.Substring(0, lastNl);
-            _partial.Clear();
-            _partial.Append(all.Substring(lastNl + 1));
+            string complete;
+            if (flushPartial)
+            {
+                // 进程退出后的末次读取：没有换行收尾的最后一行也必须解析，
+                // 否则末行 Mismatch/Failed 被丢弃、SawFailure=false 而误判通过。
+                complete = all;
+                _partial.Clear();
+            }
+            else
+            {
+                int lastNl = all.LastIndexOf('\n');
+                if (lastNl < 0) return fresh;   // 还没有完整行
+                complete = all.Substring(0, lastNl);
+                _partial.Clear();
+                _partial.Append(all.Substring(lastNl + 1));
+            }
 
             foreach (var raw in complete.Split('\n'))
             {
@@ -121,9 +143,15 @@ public sealed class YcLogTail
     /// </summary>
     private static bool LooksFailed(string line)
     {
-        // 先排除误伤：Test Finished 本身含 "Finished" 不含这些词，不受影响
+        // 排除已证实的正常回显误伤：y-cruncher 启动菜单固定打印「6   Stop on Error:      Enabled」，
+        // 子串含 "Error" 会在每一轮正常启动时把 SawFailure 永久置 true（23/23 真实日志全中）。
+        // 只剔除配置项字样本身而不是整行跳过：同一行若另有真实失败措辞仍能抓到。
+        string scan = line.Replace("Stop on Error:", "", StringComparison.OrdinalIgnoreCase);
+        if (scan.Contains("Errors:", StringComparison.OrdinalIgnoreCase))
+            scan = System.Text.RegularExpressions.Regex.Replace(
+                scan, @"\bErrors:\s*0\b", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         foreach (var bad in FailedWords)
-            if (line.Contains(bad, StringComparison.OrdinalIgnoreCase)) return true;
+            if (scan.Contains(bad, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
 

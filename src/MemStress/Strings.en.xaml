@@ -199,7 +199,7 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Rpt.ErrorsWritten">- Written: {0} of {1} records actually reached disk. Errors hit while writing was failing exist only in memory and in the total above — errors.csv / errors.jsonl will have fewer rows than the "recorded one by one" number, by exactly this difference.</s:String>
   <s:String x:Key="Rpt.WheaCount">- WHEA 事件：{0}</s:String>
   <s:String x:Key="Rpt.LogDir">- 日志目录：`{0}`</s:String>
-  <s:String x:Key="Rpt.RoundsPercent">{0}% of one pass (less than a full pass)</s:String>
+  <s:String x:Key="Rpt.RoundsPercent">{0}% of one pass (cumulative)</s:String>
   <s:String x:Key="Rpt.NoIO">no I/O performed</s:String>
 
   <!-- Verdict states -->
@@ -207,6 +207,8 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Verdict.Errors">FAIL (memory verification found errors)</s:String>
   <s:String x:Key="Verdict.Incomplete">INCOMPLETE (test was aborted; this result is not a stability verdict)</s:String>
   <s:String x:Key="Verdict.NoWhea">Memory verification passed, but WHEA was NOT monitored (the event log was unreadable, so the hardware-error half has no verdict)</s:String>
+  <s:String x:Key="Verdict.LogWriteFailed">FAIL (log write failed; error evidence was not fully persisted, so this run cannot be marked as passed)</s:String>
+  <s:String x:Key="Verdict.WheaGap">FAIL (WHEA monitoring experienced an interruption mid-run; hardware-error evidence is incomplete)</s:String>
   <s:String x:Key="Verdict.NoCrossCheck">PASS, but the cross-check did NOT run (y-cruncher.exe not found) — the second tool's half has no verdict</s:String>
   <s:String x:Key="Verdict.Pass">PASS (no errors found in this configuration; still worth cross-checking with another tool)</s:String>
   <s:String x:Key="Verdict.CrossCheckFailed">FAIL (the y-cruncher cross-check did not pass; zero errors from the built-in patterns do not override it)</s:String>
@@ -277,6 +279,7 @@ Memory {1} · {2} cores · {3}
   <!-- Parameter description (TestOptions.DescribeLocalized, report only) -->
   <s:String x:Key="Opt.SizePercent">{0} of available RAM</s:String>
   <s:String x:Key="Opt.Minutes">{0} min</s:String>
+  <s:String x:Key="Opt.Seconds">{0} s</s:String>
   <s:String x:Key="Opt.Page4K">4 KB pages</s:String>
   <s:String x:Key="Opt.StopOnErrors"> | stop after {0} errors</s:String>
   <s:String x:Key="Opt.Line">{0} | {1} | {2} threads | chunk {3} MiB | {4} | {5}</s:String>

@@ -194,7 +194,7 @@
   <s:String x:Key="Rpt.ErrorsWritten">- 写盘：实际写入 {0} 条（尝试 {1} 条）。写盘失败期间的错误只存在于内存与上面的总数里，errors.csv / errors.jsonl 会比「逐条记录」那个数字少——差额就是这个数。</s:String>
   <s:String x:Key="Rpt.WheaCount">- WHEA 事件：{0}</s:String>
   <s:String x:Key="Rpt.LogDir">- 日志目录：`{0}`</s:String>
-  <s:String x:Key="Rpt.RoundsPercent">完成 {0}% 的单轮（未满 1 轮）</s:String>
+  <s:String x:Key="Rpt.RoundsPercent">累计约完成 {0}% 的单轮工作量</s:String>
   <s:String x:Key="Rpt.NoIO">未产生读写</s:String>
 
   <!-- 结论四态 -->
@@ -202,6 +202,8 @@
   <s:String x:Key="Verdict.Errors">不通过（内存校验发现错误）</s:String>
   <s:String x:Key="Verdict.Incomplete">未完成（测试被中止，结果不作为稳定性结论）</s:String>
   <s:String x:Key="Verdict.NoWhea">内存校验通过，但 WHEA 未监控（无法读取事件日志，硬件错误这一半没有结论）</s:String>
+  <s:String x:Key="Verdict.LogWriteFailed">不通过（日志写入失败，错误证据未完整落盘，本次结果不作为通过结论）</s:String>
+  <s:String x:Key="Verdict.WheaGap">不通过（WHEA 监控中途出现间断，硬件错误这一半证据不完整，不能给通过结论）</s:String>
   <s:String x:Key="Verdict.NoCrossCheck">内存校验通过，但交叉验证未执行（未找到 y-cruncher.exe），第二工具这一半没有结论</s:String>
   <s:String x:Key="Verdict.Pass">通过（本次配置下未发现错误，仍需结合其他工具交叉验证）</s:String>
   <s:String x:Key="Verdict.CrossCheckFailed">不通过（交叉验证工具 y-cruncher 判定不通过，自研算法零错误不足以推翻它）</s:String>
@@ -272,6 +274,7 @@
   <!-- 参数描述（TestOptions.DescribeLocalized，仅报告用） -->
   <s:String x:Key="Opt.SizePercent">{0} 可用内存</s:String>
   <s:String x:Key="Opt.Minutes">{0} 分钟</s:String>
+  <s:String x:Key="Opt.Seconds">{0} 秒</s:String>
   <s:String x:Key="Opt.Page4K">4 KB 页</s:String>
   <s:String x:Key="Opt.StopOnErrors"> | 错误达 {0} 自动停</s:String>
   <s:String x:Key="Opt.Line">{0} | {1} | 线程 {2} | 块 {3} MiB | {4} | {5}</s:String>

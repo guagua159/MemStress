@@ -105,7 +105,7 @@ public sealed class SessionOutcome
     /// <param name="wheaQueryable">事件日志是否可读。</param>
     /// <param name="wheaEventCount">本轮捕获的 WHEA 事件条数。</param>
     /// <param name="crossCheck">交叉验证结果。</param>
-    /// <param name="interruptedEarly">是否被参数主动提前打断（GUI 手动停止时为 false，由调用方另行标记）。</param>
+    /// <param name="interruptedEarly">是否被参数主动提前打断。引擎停止等待超时（worker 未退完）也会并入此项，保证不会误判跑满。</param>
     public static SessionOutcome Capture(StressEngine engine, bool wheaQueryable, int wheaEventCount,
         CrossCheckResult? crossCheck = null, bool interruptedEarly = false)
     {
@@ -125,7 +125,7 @@ public sealed class SessionOutcome
             CrossCheck = crossCheck ?? new CrossCheckResult(),
             StoppedByErrorLimit = engine.StoppedByErrorLimit,
             WorkerFaulted = engine.StoppedByWorkerFault,
-            InterruptedEarly = interruptedEarly
+            InterruptedEarly = interruptedEarly || engine.StopTimedOut
         };
     }
 }

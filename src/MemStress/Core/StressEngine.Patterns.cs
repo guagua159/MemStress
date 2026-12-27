@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace MemStress.Core;
 
@@ -101,7 +102,10 @@ public sealed unsafe partial class StressEngine
 
     private static void RandomFill(byte* p, long len, MemoryBlock block, int pass, CancellationToken ct, StressEngine owner)
     {
-        ulong seed = 0x243F6A8885A308D3UL ^ (ulong)(block.Index * 0x100000001B3L) ^ (ulong)pass;
+        // 混入切片相对块首的字节偏移：同一块切多片时，旧种子只含 (块号, 轮次)，各片随机流逐字节同相，
+        // 抓不到「偏移 A 的数据被串到偏移 B 的同相位置」这类地址混叠/别名故障。
+        long sliceOffset = p - block.Base;
+        ulong seed = ComputeRandomSeed(block.Index, pass, sliceOffset);
         ulong* q = (ulong*)p;
         long count = len / 8;
 
@@ -123,6 +127,8 @@ public sealed unsafe partial class StressEngine
                 if ((i & 0x3FFFF) == 0) ct.ThrowIfCancellationRequested();
             }
         }
+        // 先对 NT 写执行 SFENCE，再做标量尾写：保证非临时写先于后续普通写对校验核可见。
+        Sse.StoreFence();
         for (; i < count; i++) q[i] = XorShift(ref s0);
 
         owner.ApplyFault(p, len);   // 注入自检：写完、校验前篡改
@@ -165,6 +171,10 @@ public sealed unsafe partial class StressEngine
         }
     }
 
+    internal static ulong ComputeRandomSeed(long blockIndex, int pass, long sliceOffset) =>
+        0x243F6A8885A308D3UL ^ (ulong)(blockIndex * 0x100000001B3L) ^ (ulong)pass
+        ^ ((ulong)sliceOffset * 0x9E3779B97F4A7C15UL);
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong XorShift(ref ulong s)
     {
@@ -199,7 +209,7 @@ public sealed unsafe partial class StressEngine
         // 恒为 64 的倍数，half 必然已是 32 对齐，所以这个改动对生产是 no-op，
         // 只是把「换个块大小就崩」这个潜伏缺陷去掉。
         //
-        // 代价：尾部最多 31 字节不进拷贝/校验。生产长度下尾部为 0，无覆盖损失。
+        // 对齐余下的尾部（0..63 字节，非 64 倍数长度时非零）在下方逐字节补齐覆盖，不再留盲区。
         long half = len / 2 & ~31L;
         Fill(p, half, 0x3C, nonTemporal: true);
         Buffer.MemoryCopy(p, p + half, half, half);
@@ -213,6 +223,13 @@ public sealed unsafe partial class StressEngine
         // 第二段（反向搬运后的校验）的注入点：此时 p[0..half) 刚被写成 0xC3。
         owner.ApplyFault(p, half);
         VerifyUniform(p, half, 0xC3, block, pass, "BlockCopy", ct, owner);
+        // 尾部 [2*half, len) 同样写入并校验（用末段的 0xC3 保持全块终态一致），不额外增加注入点。
+        for (long i = half * 2; i < len; i++) p[i] = 0xC3;
+        for (long i = half * 2; i < len; i++)
+        {
+            if (p[i] != 0xC3) owner.Report(Mk("BlockCopy", block, p + i, pass, 0xC3UL, p[i]));
+            if ((i & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
+        }
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Numerics;
 
 namespace MemStress.Core;
@@ -40,6 +41,9 @@ public sealed unsafe partial class StressEngine
                     Vector256.StoreAlignedNonTemporal(v, p + i + 64);
                     Vector256.StoreAlignedNonTemporal(v, p + i + 96);
                 }
+                // NT 写先进入写合并缓冲（WC buffer），仅靠编程顺序不保证对后续普通读全局可见；
+                // 写段结束统一 SFENCE，确保回读阶段看到的数据都已落到内存。
+                Sse.StoreFence();
             }
             else
             {

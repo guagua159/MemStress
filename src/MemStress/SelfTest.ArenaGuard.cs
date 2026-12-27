@@ -36,7 +36,8 @@ public static partial class SelfTest
             var r = MemoryArena.Allocate(1 << 20, 1 << 20, 1);
             bool ok = r.Blocks.Count == 1 && r.Blocks[0].Size == (1 << 20);
             foreach (var b in r.Blocks) b.Release();
-            Console.WriteLine($"[arena-guard]   {(ok ? "OK  " : "FAIL")} 分配到 {r.Blocks.Count} 块，首块 {r.Blocks[0].Size / 1024} KiB");
+            string firstInfo = r.Blocks.Count > 0 ? $"{r.Blocks[0].Size / 1024} KiB" : "块列表为空";
+            Console.WriteLine($"[arena-guard]   {(ok ? "OK  " : "FAIL")} 分配到 {r.Blocks.Count} 块，首块 {firstInfo}");
             if (!ok) fail++;
         }
         catch (Exception ex)

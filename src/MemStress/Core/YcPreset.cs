@@ -50,14 +50,18 @@ public sealed class YcPreset
     /// 按物理内存总量算出 -M 的 GiB 值。向下取整，最小 4 GiB，且不超过总量的 90%。
     /// 上限用 Math.Min 再夹一次，是为了让 Deep 的 90% 不会因取整而越界。
     /// </summary>
-    public long MemoryGiB()
+    public long MemoryGiB() => ComputeMemoryGiB(MemoryPercent, Native.TotalPhysicalBytes());
+
+    /// <summary>可单测的纯计算：默认最小 4 GiB，但硬封顶物理总量 90%，小内存机绝不强塞 4 GiB。</summary>
+    internal static long ComputeMemoryGiB(double memoryPercent, ulong totalBytes)
     {
         const long GiB = 1024L * 1024 * 1024;
-        ulong total = Native.TotalPhysicalBytes();
-        if (total == 0) return 4;
-        double pct = Math.Min(MemoryPercent, 0.90);
-        long gib = (long)(total * pct / GiB);
-        return Math.Max(4, gib);
+        if (totalBytes == 0) return 4;
+        double pct = Math.Min(memoryPercent, 0.90);
+        long gib = (long)(totalBytes * pct / GiB);
+        long want = Math.Max(4L, gib);
+        long capGiB = Math.Max(1L, (long)(totalBytes * 0.90 / GiB));
+        return Math.Min(want, capGiB);
     }
 
     public string MemoryArg() => $"-M:{MemoryGiB()}G";

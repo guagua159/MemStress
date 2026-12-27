@@ -147,6 +147,8 @@ public partial class MainWindow
             logPath = result.LogPath ?? "";
             iterations = result.Iterations;
             bool cancelled = ct.IsCancellationRequested;
+            var ycOutcome = YcVerdict.Classify(result);
+            bool sawFailure = ycOutcome == YcOutcome.Failed;
             _crossCheck = new CrossCheckResult
             {
                 State = CrossCheckState.Completed,
@@ -154,13 +156,15 @@ public partial class MainWindow
                 Iterations = iterations,
                 // 通过条件只写在 YcVerdict 一处，独立工具页用的是同一个入口，
                 // 两边不会再对同一组输入给出不同结论。
-                Passed = !cancelled && YcVerdict.Classify(result) == YcOutcome.Pass,
-                // 用户取消：什么都没验，不能记成「第二工具判定不通过」。
-                Cancelled = cancelled,
+                Passed = !cancelled && ycOutcome == YcOutcome.Pass,
+                // 纯取消什么都没验完，不能记成「第二工具判定不通过」；
+                // 但取消前已经抓到失败措辞时必须按失败处理，Cancelled 不能再把失败盖掉。
+                Cancelled = cancelled && !sawFailure,
+                Outcome = ycOutcome,
                 ElapsedSeconds = sw.Elapsed.TotalSeconds,
                 LogPath = logPath
             };
-            AppendLog($"[交叉验证] {(cancelled ? "已取消" : "完成")}：{_crossCheck.Describe()}");
+            AppendLog($"[交叉验证] {(_crossCheck.Cancelled ? "已取消" : "完成")}：{_crossCheck.Describe()}");
         }
         catch (OperationCanceledException)
         {

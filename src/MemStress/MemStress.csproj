@@ -29,7 +29,7 @@
 
     <!--
       版本号单一事实源。改版本只改这一处。
-      CHANGELOG 首节标题必须与这里一致（CI 的「版本号与 CHANGELOG 一致性」步骤会校验）。
+      CHANGELOG.md 是本地维护记录（已被 .gitignore 忽略、不入库），CI 不校验它；CI 校验的是 git tag 与这里的 <Version> 一致。
       Version 属性同时驱动 AssemblyVersion / FileVersion / ProductVersion（本机实测：
       -p:Version=9.9.9 → AssemblyVersion=9.9.9.0），而 SystemInfo.cs 读的是
       AssemblyVersion，所以 session.json 与报告里的版本会自动跟随，无需改代码。

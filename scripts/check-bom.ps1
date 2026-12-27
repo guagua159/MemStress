@@ -12,10 +12,13 @@
 # 只检查「Windows 上会被按代码页读」的扩展名：.ps1 .manifest .bat .cmd。
 # .cs/.md/.yml/.sh/.json 的消费者全默认 UTF-8，给它们加 BOM 反而有害（bash 首行会报错）。
 #
+# 非 -Staged 模式检查范围：git 已跟踪文件 + 未跟踪但未忽略文件（新增脚本忘了 git add 也能被本地/CI 抓到；
+# 注意 CI 检出不含未跟踪文件，未提交的新增脚本要在本地靠这一段兜底）。
+#
 # 用法：
-#   powershell -File scripts/check-bom.ps1            只检查，有违规 exit 2（CI 用）
-#   powershell -File scripts/check-bom.ps1 -Fix       发现即修：加 BOM 并 git add（pre-commit 用）
-#   powershell -File scripts/check-bom.ps1 -Staged     只查暂存区文件（pre-commit 用，快）
+#   pwsh -File scripts/check-bom.ps1            只检查，有违规 exit 2（CI 用）
+#   pwsh -File scripts/check-bom.ps1 -Fix       发现即修：给工作区文件加 BOM；仅当无未暂存改动时才顺带 git add
+#   pwsh -File scripts/check-bom.ps1 -Staged    只查暂存区文件（pre-commit 用，快）
 param([switch]$Fix, [switch]$Staged)
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -23,12 +26,15 @@ Push-Location $root
 try {
   $pattern = '\.(ps1|manifest|bat|cmd)$'
   if ($Staged) {
-    $files = (git diff --cached --name-only --diff-filter=ACMR) | Where-Object { $_ -match $pattern }
+    $files = @(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | Where-Object { $_ -match $pattern })
   } else {
-    $files = (git ls-files) | Where-Object { $_ -match $pattern }
+    $tracked = @(git -c core.quotePath=false ls-files | Where-Object { $_ -match $pattern })
+    $others = @(git -c core.quotePath=false ls-files --others --exclude-standard | Where-Object { $_ -match $pattern })
+    $files = @($tracked + $others | Sort-Object -Unique)
   }
   $bad = @()
   foreach ($f in $files) {
+    if ([string]::IsNullOrWhiteSpace($f)) { continue }
     if (-not (Test-Path -LiteralPath $f)) { continue }
     $b = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $f).Path)
     if ($b.Length -eq 0) { continue }
@@ -47,14 +53,23 @@ try {
       $out[0] = 0xEF; $out[1] = 0xBB; $out[2] = 0xBF
       [Array]::Copy($b, 0, $out, 3, $b.Length)
       [IO.File]::WriteAllBytes((Resolve-Path -LiteralPath $f).Path, $out)
-      if ($Staged) { git add -- $f | Out-Null }
-      Write-Output ('[bom] 已加 BOM：' + $f)
+      # 只在「工作区相对暂存区没有其它未暂存改动」时才 git add，避免把局部暂存文件里的其它未提交改动一起扫进暂存区。
+      git diff --quiet -- $f
+      $cleanVsIndex = ($LASTEXITCODE -eq 0)
+      if ($Staged -and $cleanVsIndex) {
+        git add -- $f | Out-Null
+        Write-Output ('[bom] 已加 BOM 并重新暂存：' + $f)
+      } elseif ($Staged -and -not $cleanVsIndex) {
+        Write-Output ('[bom] 已给工作区加 BOM（该文件存在未暂存改动，未自动 git add，请人工审查后自行 git add）：' + $f)
+      } else {
+        Write-Output ('[bom] 已给工作区加 BOM（未自动 git add）：' + $f)
+      }
     }
     Write-Output ('[bom] FIX 修了 {0} 个文件' -f $bad.Count)
     exit 0
   }
 
   foreach ($f in $bad) { Write-Output ('[bom] FAIL 含非 ASCII 但无 UTF-8 BOM：' + $f) }
-  Write-Output '[bom] 修法：powershell -File scripts/check-bom.ps1 -Fix'
+  Write-Output '[bom] 修法：pwsh -File scripts/check-bom.ps1 -Fix'
   exit 2
 } finally { Pop-Location }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 63 格故障注入矩阵：7 模式 × 9 故障，断言每格都能检出错误。
-# 加第 64 格：Intermittent 第 3 轮不注入（间歇的另一半）。
+# 故障注入矩阵共 64 格 = 63 格确定性（7 模式 × 9 故障，断言每格都能检出）+ 1 格 Intermittent 间歇格。
+# 第 64 格：Intermittent 的另一半——时有时无（既验证有实际注入，也验证有周期跳过，拒绝持续故障或假间歇）。
 #
 # 为什么需要：这是检测力的回归。引擎、去重逻辑、注入路径任一改动都可能让某个
 # 组合从「能检出」变成「静默不报」，而普通自检只跑默认模式，覆盖不到。
@@ -34,6 +34,14 @@ PCT=${MATRIX_PERCENT:-0.02}
 # 只跑一个模式（ci.yml 的 strategy.matrix 传进来）；为空则跑全部 7 个。
 PATTERN_FILTER=${MATRIX_PATTERN:-}
 
+# 第 64 格间歇判据阈值（可用环境变量覆盖，供调参与负向自测）。
+# 实测 6s（--percent 0.02 MovingInversion）：applied≈114、skipped≈57、skipPct=33.33%。
+# 阈值窗口 [15%, 50%] 同时抓住「几乎不跳过（变成持续故障）」与「几乎全跳过（等于没测）」两种退化。
+INTERMITTENT_MIN_APPLIED=${MATRIX_INTERMITTENT_MIN_APPLIED:-10}
+INTERMITTENT_MIN_SKIPPED=${MATRIX_INTERMITTENT_MIN_SKIPPED:-5}
+INTERMITTENT_MIN_SKIP_PCT=${MATRIX_INTERMITTENT_MIN_SKIP_PCT:-15}
+INTERMITTENT_MAX_SKIP_PCT=${MATRIX_INTERMITTENT_MAX_SKIP_PCT:-50}
+
 if [ -n "$PATTERN_FILTER" ]; then
   PATTERNS="$PATTERN_FILTER"
   echo "[matrix] 只跑模式：$PATTERN_FILTER"
@@ -43,6 +51,7 @@ fi
 
 fail=0
 total=0
+int_total=0
 t0=$(date +%s)
 
 for p in $PATTERNS; do
@@ -68,13 +77,16 @@ for p in $PATTERNS; do
 done
 
 # 第 64 格：Intermittent 的另一半——「间歇」的定义是时有时无，上面只验了「有」。
-# _faultSerial 从 0 起，每次 ApplyFault ++；DoIntermittent 在 serial % 3 == 0 时跳过注入。
-# 压测已改为纯时长模式（无 --passes），所以跑一段足够长的时间（默认 6s，实测 2% 内存
-# 下 6s 能跑满 5 个 pass），验证错误 CSV 里「有的 pass 有错、有的 pass 完全没错」——
-# 这正是间歇故障「时有时无」的证据。不加 --stop-on-first-error，否则第 1 条就停。
-# 判据：至少有一个 pass 有错误，且至少有一个 pass 错误数为 0。
+# 为什么不按 CSV 行缺行判：SelfTest/引擎对同一 (块, 模式) 最多逐条记录 200 条，超过即截断。
+# 实测 6s 内 Intermittent 真实报错数千条，CSV 却只有 200 行且集中在头几轮，后续轮次全被 200 条上限吞掉，
+# 于是旧判据「找缺行 pass」把「持续不断的故障」误判成「间歇正常」，必然假通过！
+# 新判据：直接读引擎输出的真实计数行「间歇注入 实际 A / 周期跳过 S」（在错误输出段直接打印，不受 CSV 截断影响），
+# 同时要求：① exit=0 且确有检出；② A >= MIN_APPLIED；③ S >= MIN_SKIPPED；
+# ④ 跳过占比 skipPct = S/(A+S) 落在 [MIN_SKIP_PCT, MAX_SKIP_PCT]（默认 [15%, 50%]）窗口内。
+# 不加 --stop-on-first-error，否则第 1 条就停。
 if [ -z "$PATTERN_FILTER" ] || [ "$PATTERN_FILTER" = "MovingInversion" ]; then
   total=$((total + 1))
+  int_total=1
   ts=$(date +%s)
   out=$("$EXE" --selftest --seconds "${MATRIX_INTERMITTENT_SECONDS:-6}" --percent "$PCT" --chunk 64 \
           --pattern MovingInversion --inject-error --inject-fault Intermittent --skip-sysinfo 2>&1)
@@ -82,29 +94,30 @@ if [ -z "$PATTERN_FILTER" ] || [ "$PATTERN_FILTER" = "MovingInversion" ]; then
   cell=$(( $(date +%s) - ts ))
   n=$(echo "$out" | grep -oE "内存中 [0-9]+" | grep -oE "[0-9]+" | head -1)
   n=${n:-0}
-  csvdir=$(echo "$out" | grep -oE '日志: .*' | sed 's/日志: //')
-  with_err=0; without_err=0
-  if [ -n "$csvdir" ] && [ -f "$csvdir/errors.csv" ]; then
-    # 统计「出现过的 pass」里有多少有错误、有多少完全没有错误行。
-    with_err=$(awk -F, 'NR>1 {print $3}' "$csvdir/errors.csv" | sort -u | wc -l | tr -d ' ')
-    # 从第 1 轮到最大轮次，找完全缺行的 pass。
-    maxpass=$(awk -F, 'NR>1 {if ($3>m) m=$3} END {print m+0}' "$csvdir/errors.csv")
-    for ((k=1; k<=maxpass; k++)); do
-      if ! awk -F, -v k="$k" 'NR>1 && $3==k {found=1} END {exit !found}' "$csvdir/errors.csv"; then
-        without_err=$((without_err + 1))
-      fi
-    done
-  fi
-  if [ "$rc" -ne 0 ] || [ "$n" -eq 0 ] || [ "$with_err" -eq 0 ] || [ "$without_err" -eq 0 ]; then
-    echo "FAIL Intermittent/gap exit=$rc errors=$n passesWithErr=$with_err passesWithoutErr=$without_err（期望两者都>0）"
-    echo "$out" | tail -5
+  # 取最后一行「间歇注入 实际 A / 周期跳过 S」计数；解析不到一律按 0 处理（fail-closed，绝不默认放行）。
+  pair=$(echo "$out" | grep -oE '间歇注入 实际 [0-9]+ / 周期跳过 [0-9]+' | tail -1)
+  applied=$(echo "$pair" | grep -oE '实际 [0-9]+' | grep -oE '[0-9]+')
+  skipped=$(echo "$pair" | grep -oE '周期跳过 [0-9]+' | grep -oE '[0-9]+')
+  applied=${applied:-0}; skipped=${skipped:-0}
+  denom=$((applied + skipped))
+  skip_pct=0
+  if [ "$denom" -gt 0 ]; then skip_pct=$((skipped * 100 / denom)); fi
+  if [ "$rc" -ne 0 ] || [ "$n" -eq 0 ] \
+     || [ "$applied" -lt "$INTERMITTENT_MIN_APPLIED" ] \
+     || [ "$skipped" -lt "$INTERMITTENT_MIN_SKIPPED" ] \
+     || [ "$skip_pct" -lt "$INTERMITTENT_MIN_SKIP_PCT" ] \
+     || [ "$skip_pct" -gt "$INTERMITTENT_MAX_SKIP_PCT" ]; then
+    echo "FAIL Intermittent/gap exit=$rc errors=$n applied=$applied skipped=$skipped skipPct=${skip_pct}%（要求 applied>=$INTERMITTENT_MIN_APPLIED、skipped>=$INTERMITTENT_MIN_SKIPPED、skipPct 在 ${INTERMITTENT_MIN_SKIP_PCT}~${INTERMITTENT_MAX_SKIP_PCT}%）"
+    echo "$out" | tail -8
     fail=$((fail + 1))
   else
-    printf 'ok   %-16s %-12s %4ss  errors=%s passesWithErr=%s passesWithoutErr=%s\n' "Intermittent" "gap" "$cell" "$n" "$with_err" "$without_err"
+    printf 'ok   %-16s %-12s %4ss  errors=%s applied=%s skipped=%s skipPct=%s%%\n' "Intermittent" "gap" "$cell" "$n" "$applied" "$skipped" "$skip_pct"
   fi
 fi
 
 elapsed=$(( $(date +%s) - t0 ))
+det_total=$((total - int_total))
+echo "[matrix] 分类：确定性格 $det_total，间歇格 $int_total（合计 $total；间歇判据 applied/skipped/skipPct）"
 if [ "$fail" -eq 0 ]; then
   echo "[matrix] PASS $total/$total  ${elapsed}s"
   exit 0

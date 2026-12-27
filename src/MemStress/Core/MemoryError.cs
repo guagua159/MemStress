@@ -54,8 +54,13 @@ public sealed class Metrics
     /// 这个数说明「最慢的那个线程跑到第几轮」，与 <see cref="GigaBytesPerSecond"/> 一起读。
     /// </summary>
     public int SlowestWorkerPasses { get; init; }
-    /// <summary>单轮内进度：BytesDone 跨轮累加，取模避免第二轮起一直显示 100%。</summary>
-    public double Percent => BytesTotal > 0 ? Math.Min(100, BytesDone % BytesTotal * 100.0 / BytesTotal) : 0;
+    /// <summary>
+    /// 当前轮内进度（0 到 &lt;100 之间，进入新一轮回绕到 0 重新开始）。
+    /// BytesDone 跨轮累加而 BytesTotal 是「块总量 × 模式数」的单轮工作量，故取模表示轮内进度；
+    /// 余数天然小于 BytesTotal，外层 Math.Min(100, …) 永远不起作用，已去掉。
+    /// 界面文案已写明「当前轮进度」，整轮完成数请看 <see cref="SlowestWorkerPasses"/>。
+    /// </summary>
+    public double Percent => BytesTotal > 0 ? BytesDone % BytesTotal * 100.0 / BytesTotal : 0;
     public string[] ActivePatterns { get; init; } = Array.Empty<string>();
 
     /// <summary>

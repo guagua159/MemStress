@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       force_matrix:
-        description: '强制跑 63 格故障注入矩阵（即使改动看起来与检测力无关）'
+        description: '强制跑故障注入矩阵（63 确定性 + 1 间歇 = 64 格，即使改动看起来与检测力无关）'
         type: boolean
         default: false
   # 每周一 03:00 UTC 全量跑一次。路径过滤难免有判断不到的情况，
@@ -60,7 +60,7 @@ jobs:
       # 判存在性再跑：测试工程依赖主工程的 internal 成员（InternalsVisibleTo），
       # 是后加的一层。仓库里还没有它时跳过这一步，而不是让 CI 因为「找不到项目」而红。
       #
-      # 测试依赖（xunit / coverlet）只在测试工程里，主工程仍是零 NuGet。
+      # 测试依赖（xunit / coverlet）只在测试工程里；主工程当前也未引用第三方 NuGet 包（策略见 MAINTENANCE.md）。
       # --collect 顺带产出覆盖率报告；门禁阈值刻意不设：
       # 覆盖率满不代表断言有效（ModuloX 那个「声称 1/20、实际全块同值」的缺陷
       # 出现时覆盖率就是满的），设阈值只会逼着给 LogWriter/MemoryArena 这类
@@ -177,17 +177,18 @@ jobs:
         if: steps.matrix-gate.outputs.run != 'true'
         shell: bash
         run: |
-          echo "::notice::本次未运行 63 格故障注入矩阵——改动不涉及检测力。"
+          echo "::notice::本次未运行故障注入矩阵（63 确定性 + 1 间歇 = 64 格）——改动不涉及检测力。"
           echo "这不等于「矩阵通过」：检测力在本提交上未经校验。"
           echo "需要校验时在 Actions 页手动触发并勾选 force_matrix。"
 
-  # 63 格矩阵拆成 7 个 job（每模式一个、各 9 格串行）并行跑在不同 runner 上。
+  # 矩阵共 64 格（63 确定性 + 1 间歇）拆成 7 个 job（每模式一个，各跑 9 个确定性格；
+  # MovingInversion 所在 job 额外多跑第 64 格间歇格，故为 10 格）并行跑在不同 runner 上。
   #
   # 为什么能并行：strategy.matrix 的每个 job 是独立虚拟机，不抢内存带宽。
   # （同机多进程并行不行，见 matrix-test.sh 头部注释。）
   #
   # 代价与收益：每个 job 各付 ~21s 固定开销（checkout + setup-dotnet + build），
-  # 7 个合计 ~150s 计费时间；但 wall time 从单 job 串行 63 格的 ~35s + 固定开销，
+  # 7 个合计 ~150s 计费时间；但 wall time 从单 job 串行 64 格的 ~40s + 固定开销，
   # 降到 ~21s + 9 格 × ~0.6s ≈ 27s。公开仓库 runner 分钟免费，取 wall time。
   #
   # 每个 matrix job 重新 build 而不是传 artifact：exe 250 KB + 依赖 ~1 MB，
@@ -206,14 +207,14 @@ jobs:
     name: 矩阵 ${{ matrix.pattern }}
     steps:
       # 同上：Node 24 运行时。矩阵 job 里的 checkout 不需要 fetch-depth: 0
-      # （门控在主 job 里做，这里只跑单模式的 9 格）。
+      # （门控在主 job 里做，这里只跑单模式的 9 个确定性格；MovingInversion 额外 1 格间歇）。
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.x'
       - name: 构建
         run: dotnet build src/MemStress/MemStress.csproj -v q --nologo
-      - name: 9 格故障注入（${{ matrix.pattern }}）
+      - name: 故障注入（${{ matrix.pattern }}）
         shell: bash
         env:
           MATRIX_PATTERN: ${{ matrix.pattern }}

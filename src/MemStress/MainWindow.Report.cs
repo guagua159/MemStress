@@ -73,7 +73,9 @@ public partial class MainWindow
         // 弹走是打断，不是帮忙——横幅已经告诉他报告在哪，让他自己决定看不看。
         // 跳转条件只看**判定状态**，不看结论文案：早先写的是 verdict.StartsWith("通过")，
         // 中文界面能匹配、英文界面（"PASS (…)"）永远不匹配，同一份结论两种行为。
-        bool userStopped = _stopReason == "手动停止";
+        // 与 StopInternal 的 interruptedEarly 共用同一个显式布尔：覆盖启动阶段取消，
+        // 且不会把「中止交叉验证」或「手动停止（启动阶段）」判错方向。
+        bool userStopped = _stopRequestedByUser;
         if (!userStopped && !data.IsPass)
         {
             ReportTab.IsSelected = true;

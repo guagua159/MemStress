@@ -35,6 +35,10 @@ public static partial class SelfTest
             // P2-1 新增：既无失败也无通过 = 无法判定，绝不能当「通过」
             ("空日志",        "", false, false, false),
             ("只有迭代数",    "Iteration: 1\nIteration: 2\n", false, false, false),
+            // 真实 y-cruncher 日志铁证（tools/ycruncher 下 23/23 份日志第 34 行）：
+            // 菜单配置回显含 "Error"，曾让每轮正常启动都被判失败。
+            ("菜单 Stop on Error 回显", "  6   Stop on Error:      Enabled\nIteration: 0  Total Elapsed Time: 2.4 seconds\nRunning N63: Passed\nTest Finished.\n", false, true, true),
+            ("Errors: 0 汇总回显",      "Errors: 0\nRunning N63: Passed\nTest Finished.\n", false, true, true),
         };
 
         int fail = 0;
@@ -53,6 +57,30 @@ public static partial class SelfTest
                 bool ok = tail.SawFailure == c.WantFail && tail.Finished == c.WantFinished && tail.SawPassed == c.WantPass;
                 if (!ok) fail++;
                 Console.WriteLine($"[yctailtest]   {(ok ? "OK  " : "FAIL")} {c.Name}：SawFailure={tail.SawFailure}/{c.WantFail} Finished={tail.Finished}/{c.WantFinished} SawPassed={tail.SawPassed}/{c.WantPass}");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, recursive: true); } catch { }
+            }
+        }
+
+        // 进程退出后的末次冲刷（Poll(flushPartial: true)）：末行不带换行符的 Mismatch 也必须检出，
+        // 否则实时 Poll 留着半行、末次 Poll 又把它丢掉，会出现 Mismatch 在日志里却判 Pass。
+        {
+            string dir = Path.Combine(AppPaths.LogsRoot, $"yctail-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, "sample.log");
+            try
+            {
+                File.WriteAllText(file, "Iteration: 1\nRunning N63: Passed\nTest Finished.\nMismatch at offset 0x1000", new UTF8Encoding(false));
+                var tail = new YcLogTail(file);
+                tail.Poll();
+                bool liveKeptPartial = !tail.SawFailure;
+                tail.Poll(flushPartial: true);
+                var verdict = YcVerdict.Classify(0, false, tail.SawFailure, tail.SawPassed, tail.Finished);
+                bool ok = liveKeptPartial && tail.SawFailure && verdict == YcOutcome.Failed;
+                if (!ok) fail++;
+                Console.WriteLine($"[yctailtest]   {(ok ? "OK  " : "FAIL")} 末行无换行冲刷：liveSawFailure={!liveKeptPartial} finalSawFailure={tail.SawFailure} Verdict={verdict}");
             }
             finally
             {

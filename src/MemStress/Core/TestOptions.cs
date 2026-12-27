@@ -50,8 +50,6 @@ public sealed class TestOptions
 
     public StressProfile Profile { get; set; } = StressProfile.Quick;
 
-    public int Seed { get; set; } = 0x5EED;
-
     /// <summary>验收用：在第 1 块的第 1 个模式里故意写坏一个字节，验证报错链路。</summary>
     public bool InjectError { get; set; }
 
@@ -97,8 +95,8 @@ public sealed class TestOptions
 
     /// <summary>
     /// 自定义模式下要跑的模式名（<see cref="StressProfile.Custom"/> 时生效）。
-    /// 空则回退到「彻底」的全部模式——自定义却一个都不选没有意义，
-    /// 那样用户会得到「什么都没跑却显示通过」的结果。
+    /// 空列表直接抛 <see cref="ArgumentException"/>（见 <see cref="Patterns"/>）：不静默回退到全部模式，
+    /// 避免用户一个都没勾却被迫跑含 Retention 的全部 8 种模式。
     /// </summary>
     public string[] CustomPatterns { get; set; } = Array.Empty<string>();
 
@@ -144,15 +142,6 @@ public sealed class TestOptions
     };
 
     /// <summary>
-    /// 冻结一份独立副本：值类型与引用类型都要断开。
-    ///
-    /// MemberwiseClone 只拷字段值，数组字段会与原对象**共享同一个数组**——
-    /// 之后任何对原数组元素的改写都会沿着引用漏进「冻结」的那一份，
-    /// 冻结就名存实亡。调用方若要真正冻结，必须再把数组拷一份。
-    /// </summary>
-    public TestOptions Clone() => (TestOptions)MemberwiseClone();
-
-    /// <summary>
     /// 冻结参数用的深拷贝：数组字段一并复制，改写原对象不再影响冻结值。
     /// 启动时调用一次，之后所有导出都读冻结值。
     /// </summary>
@@ -171,7 +160,7 @@ public sealed class TestOptions
     {
         string size = FixedMiB > 0 ? $"{FixedMiB} MiB" : $"{MemoryPercent:P0} 可用内存";
         // 给人看的描述用分钟（与界面输入单位一致）；引擎与命令行仍用秒。
-        string dur = $"{DurationSeconds / 60} 分钟";
+        string dur = DurationSeconds >= 60 ? $"{DurationSeconds / 60} 分钟" : $"{DurationSeconds} 秒";
         // 阈值停止为 0（默认）时不追加，保证既有日志与报告文本逐字不变。
         string stop = StopOnErrors > 0 ? $" | 错误达 {StopOnErrors} 自动停" : "";
         // Retention 的静置时长只在跑该模式时有意义，其余模式下不显示，避免噪音。
@@ -180,7 +169,10 @@ public sealed class TestOptions
         // 只有非默认时才出现：默认文案必须逐字不变，否则既有日志的 grep 断言会漂。
         // 有它才知道一次注入失败到底是哪一段——否则只能靠猜。
         string seg = InjectSegment > 1 ? $" | 注入第 {InjectSegment} 段" : "";
-        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 4 KB 页{stop}{settle}{seg}";
+        string actual = OnlyPattern != null || Profile == StressProfile.Custom || CustomPatterns.Length > 0
+            ? $" | 实际模式 {string.Join(",", Patterns)}"
+            : "";
+        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 4 KB 页{stop}{settle}{seg}{actual}";
     }
 
     /// <summary>
@@ -194,11 +186,30 @@ public sealed class TestOptions
         string size = FixedMiB > 0
             ? $"{FixedMiB} MiB"
             : UiLanguage.L("Opt.SizePercent", $"{MemoryPercent:P0}");
-        string dur = UiLanguage.L("Opt.Minutes", DurationSeconds / 60);
+        string dur = DurationSeconds >= 60
+            ? UiLanguage.L("Opt.Minutes", DurationSeconds / 60)
+            : UiLanguage.L("Opt.Seconds", DurationSeconds);
         string stop = StopOnErrors > 0 ? UiLanguage.L("Opt.StopOnErrors", StopOnErrors) : "";
         string settle = OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
             ? UiLanguage.L("Opt.Settle", RetentionSeconds) : "";
+        string actual = OnlyPattern != null || Profile == StressProfile.Custom || CustomPatterns.Length > 0
+            ? $" | {string.Join(",", Patterns)}"
+            : "";
         return UiLanguage.L("Opt.Line", Profile, size, Threads, ChunkMiB, dur,
-            UiLanguage.L("Opt.Page4K")) + stop + settle;
+            UiLanguage.L("Opt.Page4K")) + stop + settle + actual;
+    }
+
+    /// <summary>
+    /// Retention 首轮完整覆盖（每 worker 分到块 × 2 个极性都静置满）所需的最小时长（秒）。
+    /// CLI 自检与 GUI 共用同一份纯计算，避免「自检自动加长、界面按原分钟数跑成静置不足」两套标准。
+    /// </summary>
+    public static int ComputeRetentionMinimumBudget(int requestedSeconds, int settleSeconds, long estimatedBlocks, int threads)
+    {
+        threads = Math.Max(1, threads);
+        long blocksPerWorker = Math.Max(1, (Math.Max(1, estimatedBlocks) + threads - 1) / threads);
+        long perSettleBudget = (long)settleSeconds + Math.Max(30, settleSeconds / 4);
+        long needed = blocksPerWorker * 2 * perSettleBudget + 60;
+        long result = Math.Max(Math.Max(1, requestedSeconds), needed);
+        return (int)Math.Clamp(result, 1, 2_592_000L);
     }
 }

@@ -56,7 +56,8 @@ public partial class MainWindow : Window
     /// 界面队列每批只搬 200 条，事件风暴时报告会把末批写成「无事件」。</summary>
     private List<WheaMonitor.WheaEvent> _finalWheaEvents = new();
     /// <summary>停止那一刻的「事件日志是否可读」。监视器释放后报告仍要如实写出本轮结论。</summary>
-    private bool _finalWheaQueryable;
+private bool _finalWheaQueryable;
+private bool _finalWheaMonitoringGap;
     /// <summary>
     /// 本轮终态快照（内存/监控/外部/执行完整性四维度）。收尾时由
     /// <see cref="SessionOutcome.Capture"/> 一次性取齐，之后所有导出都读它，
@@ -67,6 +68,12 @@ public partial class MainWindow : Window
     /// <summary>本次是否跑满预定轮次/时长。只有它为 true 时报告才敢给「通过」结论。</summary>
     private bool _completedNaturally;
     private string _stopReason = "手动停止";
+    /// <summary>
+    /// 用户是否主动要求停止本次自研压测（含启动阶段点停止）。只由停止按钮置位、新测试开始时清零，
+    /// 不能用 <c>_stopReason</c> 字符串前缀判断：既会漏掉「手动停止（启动阶段）」与 Report 页的精确相等不一致，
+    /// 也会把「手动停止交叉验证」误判成手动停止压测。
+    /// </summary>
+    private bool _stopRequestedByUser;
     /// <summary>本轮启动时生效的错误阈值。收尾文案要用它而不是重新 BuildOptions()——
     /// 用户可能在跑测试期间改了输入框，那样写出的「达到上限 N」会与引擎实际用的 N 不一致。</summary>
     private int _startedStopOnErrors;
@@ -366,6 +373,12 @@ public partial class MainWindow : Window
     private async void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (_running) return;
+        if (_engine != null && _engine.IsRunning && _engine.StopTimedOut)
+        {
+            StatusText.Text = "上一轮压测线程尚未完全退出，请稍候再开始";
+            AppendLog("[启动拦截] 上一轮 worker 未在停止预算内退出，拒绝叠加新会话");
+            return;
+        }
         // 交叉验证在等内存释放（Pending）或正在跑（Running）时，本轮会话还没结束：
         // 允许开始会把新一轮的引擎、日志与交叉验证结果混进同一个会话目录。
         if (_crossCheck.State is CrossCheckState.Running or CrossCheckState.Pending) return;
@@ -395,12 +408,36 @@ public partial class MainWindow : Window
         _wheaEvents.Clear();
         _finalWheaEvents = new List<WheaMonitor.WheaEvent>();
         _finalWheaQueryable = false;
+        _finalWheaMonitoringGap = false;
         _finalOutcome = null;
+        _stopRequestedByUser = false;
         while (_pendingWhea.TryDequeue(out _)) { }   // 上一轮没上屏的 WHEA 事件不能串到这一轮
         WheaBanner.Visibility = Visibility.Collapsed;
         ReportBanner.Visibility = Visibility.Collapsed;   // 上一轮的报告提示不能串到这一轮
         ErrorValue.Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32));
-        _stopReason = $"{SecondsToMinutesText(opt.DurationSeconds)} 分钟到";
+        // GUI 原先不跑 Retention 最小预算保护：用户选 5~10 分钟跑含 Retention 的组合时，
+        // 每块两趟静置必然超出时长而「静置不足 → 覆盖不完整」，白跑一场才发现。
+        // 这里与 CLI 自检共用同一个预算纯函数，不足时自动抬升时长并写醒目日志（不改用户勾选的静置时长）。
+        if (opt.Patterns.Any(p => p.Equals("Retention", StringComparison.OrdinalIgnoreCase)))
+        {
+            long targetBytes = opt.FixedMiB > 0
+                ? (long)opt.FixedMiB * 1048576L
+                : (long)(Native.AvailablePhysicalBytes() * opt.MemoryPercent);
+            long chunkBytes = (long)Math.Max(1, opt.ChunkMiB) * 1048576L;
+            long estBlocks = Math.Max(1, (targetBytes + chunkBytes - 1) / chunkBytes);
+            int budget = TestOptions.ComputeRetentionMinimumBudget(opt.DurationSeconds, opt.RetentionSeconds,
+                estBlocks, opt.Threads > 0 ? opt.Threads : Native.PhysicalCoreCount());
+            if (budget > opt.DurationSeconds)
+            {
+                int requestedSec = opt.DurationSeconds;
+                opt.DurationSeconds = budget;
+                AppendLog($"[预算] 已勾选 Retention（每块 2 趟 × 静置 {opt.RetentionSeconds}s），首轮完整覆盖预计最少需要 {budget}s（约 {budget / 60} 分钟）；"
+                          + $"原设定 {requestedSec}s 不足以跑完静置，已自动上调压测时长至 {budget}s。若不想要长静置可取消勾选 Retention。");
+            }
+        }
+        _stopReason = opt.DurationSeconds % 60 == 0
+            ? $"{SecondsToMinutesText(opt.DurationSeconds)} 分钟到"
+            : $"{opt.DurationSeconds} 秒到";
         _completedNaturally = false;
         _startedStopOnErrors = opt.StopOnErrors;
         // 参数只在这里冻结一次：存一份**深拷贝**，之后所有导出（自动报告、手工导出、
@@ -524,6 +561,7 @@ public partial class MainWindow : Window
             if (_stopRequestedDuringStart)
             {
                 _stopReason = "手动停止（启动阶段）";
+                _stopRequestedByUser = true;
                 _completedNaturally = false;
                 if (_running) _ = StopInternal();
                 return;
@@ -562,9 +600,25 @@ public partial class MainWindow : Window
             {
                 _finalWheaEvents = failedWhea.Events.ToList();
                 _finalWheaQueryable = failedWhea.Queryable;
+                _finalWheaMonitoringGap = failedWhea.MonitoringGap;
             }
             try { failedWhea?.Dispose(); } catch { }
             try { failedEngine?.Stop(); } catch { }
+            // 引擎字段即将置空：先固化快照与计数，供随后的终态快照与报告使用（否则 ErrorCount 会退回旧轮值）。
+            if (failedEngine != null)
+            {
+                try
+                {
+                    var s = failedEngine.Snapshot();
+                    _lastSnapshot = s; _lastElapsed = s.Elapsed; _lastErrorCount = s.Errors;
+                    _lastAllocatedBytes = failedEngine.TotalBytes;
+                    _lastAllocationKind = failedEngine.Arena?.Kind.ToString() ?? "已释放";
+                    _lastAllocationNote = failedEngine.Arena?.Note ?? "";
+                    _finalOutcome = SessionOutcome.Capture(failedEngine, _finalWheaQueryable, _finalWheaEvents.Count,
+                        crossCheck: _crossCheck, interruptedEarly: true);
+                }
+                catch { }
+            }
             _ = Task.Run(() => { try { failedEngine?.Dispose(); } catch { } });
             StartButton.IsEnabled = true;
             StopButton.IsEnabled = false;
@@ -572,6 +626,8 @@ public partial class MainWindow : Window
             // 不记成「启动失败」——那会让一次正常的停止在日志与报告里看起来像故障。
             if (_stopRequestedDuringStart)
             {
+                _stopRequestedByUser = true;
+                _stopReason = "手动停止（启动阶段）";
                 StatusText.Text = UiLanguage.L("Status.Stopped");
                 AppendLog("[停止] 启动阶段已取消，未开始压测。");
                 // 取消也要留下结论：会话目录已经建了，不能只留一个没有 report.md 的空目录。
@@ -580,9 +636,15 @@ public partial class MainWindow : Window
             }
             else
             {
+                // 启动真失败：原先只弹框和写一行日志，_finalOutcome 留空、会话目录里没有 report.md，
+                // StopReason 还残留旧值。现在明确写成非通过的启动失败终态，并尽力把报告落到会话目录。
+                _stopReason = $"启动失败：{ex.Message}";
+                _completedNaturally = false;
+                _stopRequestedByUser = false;
                 StatusText.Text = UiLanguage.L("Status.StartFailed", ex.Message);
                 AppendLog($"[错误] 启动失败：{ex.Message}");
                 _softwareFailures.Add($"启动失败：{ex.Message}");
+                try { if (_systemInfo != null) AutoGenerateReport(); } catch (Exception repEx) { try { AppendLog($"[错误] 启动失败后写出报告失败：{repEx.Message}"); } catch { } }
                 MessageBox.Show(this, UiLanguage.L("Dialog.StartFailedBody", ex.Message),
                     UiLanguage.L("Dialog.StartFailedTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
             }
@@ -599,12 +661,14 @@ public partial class MainWindow : Window
         // 取消 _crossCheckCts，让 RunYcPresetAsync 走用户停止分支并清理进程树。
         if (!_running)
         {
-            _stopReason = "手动停止交叉验证";
+            // 只中止交叉验证，不能改写 _stopReason（它是自研压测报告的停止原因字段）；
+            // 交叉验证自身的取消已由 _crossCheck.Cancelled / Verdict.CrossCheckCancelled 如实表达。
             AppendLog("[停止] 中止交叉验证…");
             try { _crossCheckCts.Cancel(); } catch { }
             return;
         }
         _stopReason = "手动停止";
+        _stopRequestedByUser = true;
         // 启动阶段（分配中）引擎还没置 _running：Stop() 那时只能取消令牌。
         // 这里只发取消并记账，等启动任务退出后由它自己走统一的停止路径，
         // 避免在 UI 线程上等一次可能很长的分配。
@@ -649,13 +713,16 @@ public partial class MainWindow : Window
         // Stop() 现在自己停生产、等在途回调并全量排空（见 WheaMonitor.Stop），
         // 这里不再额外 Flush——那只会重复排空，且仍受 200 条上限。
         whea?.Stop();
-        DrainPendingWhea();
+        // WheaMonitor.Stop() 已全量排空它内部的 _pending 并触发 WheaFound（入 _pendingWhea），
+        // 这里必须把 UI 队列剩余项循环搬空，否则超过一批 200 条的尾部事件不会写进 run.log。
+        while (!_pendingWhea.IsEmpty) DrainPendingWhea();
         // 固化监视器终态：事件与「是否可读」都取 Stop 之后的值（Stop 已全量排空并冻结）。
         // 之后监视器会被释放，报告仍必须如实写出本轮结论，不能退回界面队列或默认值。
         if (whea != null)
         {
             _finalWheaEvents = whea.Events.ToList();
             _finalWheaQueryable = whea.Queryable;
+            _finalWheaMonitoringGap = whea.MonitoringGap;
         }
         // 终态只在这里取一次。手动停止时引擎可能还没跑满，
         // 所以「是否完成」由快照的四个维度算，而不是由 _completedNaturally 单独决定。
@@ -670,7 +737,7 @@ public partial class MainWindow : Window
                 // 判 _stopReason 而不是看 _completedNaturally：后者只是界面旧状态，
                 // 自然收尾那条路径把原因写成「时长到」，手动停止写「手动停止」，
                 // 启动阶段取消写「手动停止（启动阶段）」。
-                interruptedEarly: _stopReason.StartsWith("手动停止", StringComparison.Ordinal));
+                interruptedEarly: _stopRequestedByUser);
         }
         _lastElapsed = engine?.Snapshot().Elapsed ?? DateTime.Now - _startedAt;
         _lastAllocatedBytes = engine?.TotalBytes ?? 0;
@@ -817,9 +884,8 @@ public partial class MainWindow : Window
         var selected = CheckedPatterns();
         if (selected.Length == 0)
         {
-            // 界面不能只写「未选择任何模式」：TestOptions 对空 CustomPatterns 会回退到
-            // AllPatterns（8 种，含 Retention 每块 2×RetentionSeconds 静置），
-            // 用户看到的「未选择」与实际会跑的东西相反——界面说一套，日志的 [模式] 行说另一套。
+            // 界面不能只写「未选择任何模式」：TestOptions 对空 CustomPatterns 直接抛 ArgumentException，
+            // 若不在这里禁用开始按钮，用户只能在点开始后吃一个弹窗——界面提示必须与引擎行为一致。
             // 空选择时直接禁用「开始」，让「未选择」真的等于不跑。
             PatternText.Text = UiLanguage.L("Pattern.NoneSelected");
             PatternSummary.Text = UiLanguage.L("Pattern.NoneSelected");
@@ -839,7 +905,7 @@ public partial class MainWindow : Window
         var sb = new StringBuilder();
         foreach (var p in selected)
         {
-            var k = Patterns.Parse(p);
+            if (!Patterns.TryParse(p, out var k)) continue;
             sb.AppendLine($"• {Patterns.ShortName(k)}（{Patterns.Name(k)}）");
             sb.AppendLine($"  {Patterns.Description(k)}");
         }
@@ -847,7 +913,8 @@ public partial class MainWindow : Window
 
         // 摘要：非自定义档时勾选区是折叠的，这里用一行告诉用户跑的是哪几种。
         var names = new List<string>();
-        foreach (var p in selected) names.Add(Patterns.ShortName(Patterns.Parse(p)));
+        foreach (var p in selected)
+            if (Patterns.TryParse(p, out var k)) names.Add(Patterns.ShortName(k));
         PatternSummary.Text = UiLanguage.L("Pattern.Summary", string.Join("、", names));
     }
 }

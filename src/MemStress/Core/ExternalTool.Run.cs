@@ -50,32 +50,6 @@ public sealed partial class ExternalTool
     }
 
     /// <summary>
-    /// 停掉指定工具。y-cruncher 走差集清理（父启动器死了子进程还占着内存），
-    /// 其它工具直接杀进程树。返回是否确实找到并处理了进程。
-    ///
-    /// 「工具在不在跑」原先由 <c>IsToolRunning(id)</c> 从这张表回答，但界面实际用的是
-    /// <c>_ycCts != null</c>（MainWindow.Shutdown.cs），那个查询从未被调用，已删除；
-    /// 本表现在只承担「退出时把子进程带走」这一件事。
-    /// </summary>
-    public static bool StopTool(string id)
-    {
-        ToolHandle? h;
-        lock (_handles) { if (!_handles.TryGetValue(id, out h)) return false; }
-        if (h.IsYc)
-        {
-            // 只清理能证明属于本轮的进程；归属不明的报告为残留（见 YcSessionOwnership）。
-            if (h.Ownership != null) YcRunner.StopAll(h.Ownership, h.Proc);
-            return true;
-        }
-        try
-        {
-            if (h.Proc is { HasExited: false }) { h.Proc.Kill(entireProcessTree: true); return true; }
-        }
-        catch { }
-        return false;
-    }
-
-    /// <summary>
     /// 终止所有仍在运行的外部工具（含其子进程树）。主程序退出时调用。
     ///
     /// 注释顺序说明：下面那段「尽力终止整棵进程树」是 KillQuietly 的文档，

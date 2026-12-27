@@ -10,6 +10,9 @@ namespace MemStress;
 /// </summary>
 public static partial class SelfTest
 {
+    /// <summary>测试专用日志根目录覆盖；默认 null 时与原先完全一致（AppPaths.LogsRoot）。</summary>
+    internal static string? LogRootOverrideForTests;
+
     public static int Run(string[] args)
     {
         // 自检的控制台输出固定中文（面向 CI 日志与开发者，grep 断言依赖它），
@@ -24,32 +27,87 @@ public static partial class SelfTest
         // WHEA 解析链路自检：用合成事件验证「查询 → JSON → 解析 → 过滤 → 判定 → 报告」，
         // 真实机器上未必有 WHEA 事件可测（本机就是零事件）
         if (args.Contains("--wheaselftest")) return RunWheaSelfTest();
-        var opt = new TestOptions
+        TestOptions opt;
+        try
         {
-            MemoryPercent = GetDouble(args, "--percent", 0.2),
-            // 压测总是按时长跑，固定时长便于自检；不再有 --passes。
-            DurationSeconds = (int)GetDouble(args, "--seconds", 8),
-            InjectError = args.Contains("--inject-error"),
-            Threads = (int)GetDouble(args, "--threads", 0),
-            ChunkMiB = (int)GetDouble(args, "--chunk", 64),
-            Profile = ParseProfile(args),
-            // 维护用：--pattern MovingInversion 只跑这一个模式，用于单独量化它的吞吐与检测力。
-            OnlyPattern = GetString(args, "--pattern", "") is { Length: > 0 } op ? op : null,
-            // 维护用：--patterns MovingInversion,Checkerboard 给自定义档指定要跑哪些模式。
-            // 配合 --profile Custom 使用。早先 --profile Custom 没有配套参数，
-            // CustomPatterns 恒为空 → 引擎按「空 = 全跑」静默跑全部 8 种（含 Retention）。
-            // 2026-12-06 起「空 = 报错」，所以这里必须把参数接上，否则该档位无法使用。
-            CustomPatterns = ParseCustomPatterns(args),
-            // 维护用：--inject-fault <类型> 指定注入的故障类型（默认 ByteFlip，保持 --inject-error 原语义）。
-            FaultKind = ParseFaultKind(GetString(args, "--inject-fault", "")),
-            // 维护用：--inject-segment N 指定注入落在第几段校验（默认 1）。
-            // 一个模式有几段见 StressEngine.SegmentCount；逐段验证走 --segmenttest。
-            InjectSegment = (int)GetDouble(args, "--inject-segment", 1),
-            // 保留时间测试的静置秒数。只在 --pattern Retention 时有意义。
-            RetentionSeconds = (int)GetDouble(args, "--retention-seconds", 300),
-            // 错误数达到 N 即自动停止；0 = 不自动停止（默认）。负数按 0 处理并在下面留痕。
-            StopOnErrors = ParseStopOnErrors(args)
-        };
+            opt = new TestOptions
+            {
+                MemoryPercent = GetDouble(args, "--percent", 0.2),
+                // 压测总是按时长跑，固定时长便于自检；不再有 --passes。
+                DurationSeconds = (int)GetDouble(args, "--seconds", 8),
+                InjectError = args.Contains("--inject-error"),
+                Threads = (int)GetDouble(args, "--threads", 0),
+                ChunkMiB = (int)GetDouble(args, "--chunk", 64),
+                Profile = ParseProfile(args),
+                // 维护用：--pattern MovingInversion 只跑这一个模式，用于单独量化它的吞吐与检测力。
+                OnlyPattern = GetString(args, "--pattern", "") is { Length: > 0 } op ? op : null,
+                // 维护用：--patterns MovingInversion,Checkerboard 给自定义档指定要跑哪些模式。
+                // 配合 --profile Custom 使用。早先 --profile Custom 没有配套参数，
+                // CustomPatterns 恒为空 → 引擎按「空 = 全跑」静默跑全部 8 种（含 Retention）。
+                // 2026-12-06 起「空 = 报错」，所以这里必须把参数接上，否则该档位无法使用。
+                CustomPatterns = ParseCustomPatterns(args),
+                // 维护用：--inject-fault <类型> 指定注入的故障类型（默认 ByteFlip，保持 --inject-error 原语义）。
+                FaultKind = ParseFaultKind(GetString(args, "--inject-fault", "")),
+                // 维护用：--inject-segment N 指定注入落在第几段校验（默认 1）。
+                // 一个模式有几段见 StressEngine.SegmentCount；逐段验证走 --segmenttest。
+                InjectSegment = (int)GetDouble(args, "--inject-segment", 1),
+                // 保留时间测试的静置秒数。只在 --pattern Retention 时有意义。
+                RetentionSeconds = (int)GetDouble(args, "--retention-seconds", 300),
+                // 错误数达到 N 即自动停止；0 = 不自动停止（默认）。负数按 0 处理并在下面留痕。
+                StopOnErrors = ParseStopOnErrors(args)
+            };
+            if (opt.MemoryPercent <= 0 || opt.MemoryPercent > 1)
+                throw new ArgumentException($"--percent 需在 (0, 1] 区间内（0.2 表示 20% 可用内存），收到 {opt.MemoryPercent}");
+            if (opt.Threads < 0)
+                throw new ArgumentException($"--threads 不能为负数，收到 {opt.Threads}");
+            // 严格校验模式名（含 --pattern 99 这类未定义枚举值、拼错名、--patterns 未知项），
+            // 在分配内存与采集机器信息之前直接报错退出 2。
+            foreach (var p in opt.Patterns) _ = Patterns.Parse(p);
+        }
+        catch (ArgumentException ex)
+        {
+            Console.WriteLine($"[selftest] 参数错误：{ex.Message}");
+            return 2;
+        }
+        // 保留时间测试必须让引擎自己的 PlanSettle 预算（读 _opt.DurationSeconds）与监控窗口一起延长。
+        // 原先只延长局部变量 effectiveDuration、不改 opt.DurationSeconds，导致引擎仍按原始 --seconds
+        // （默认 8s）计算剩余预算 left < settle → 不写不校验、0 MiB 秒退并报「静置不足」FAIL（实测必现）。
+        // 必须在 engine.Start() 之前写入 opt.DurationSeconds，否则先起跑的 worker 已按旧预算判完。
+        int effectiveDuration = opt.DurationSeconds;
+        bool isRetention = opt.OnlyPattern != null
+            && opt.OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase);
+        var paramWarnings = new List<string>();
+        if (opt.InjectError && opt.InjectSegment < 1)
+        {
+            string w = $"--inject-segment {opt.InjectSegment} 小于 1，已夹取为第 1 段";
+            paramWarnings.Add(w);
+            Console.WriteLine($"[selftest] 警告: {w}");
+            opt.InjectSegment = 1;
+        }
+        foreach (var patName in opt.Patterns)
+        {
+            int segCount = StressEngine.SegmentCount(Patterns.Parse(patName));
+            if (opt.InjectSegment > segCount)
+            {
+                string w = $"--inject-segment {opt.InjectSegment} 超出模式 {patName} 的校验段数（共 {segCount} 段），将按第 {segCount} 段执行";
+                paramWarnings.Add(w);
+                Console.WriteLine($"[selftest] 警告: {w}");
+            }
+        }
+        if (isRetention)
+        {
+            int settle = Math.Clamp(opt.RetentionSeconds,
+                StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds);
+            int threads = opt.Threads > 0 ? opt.Threads : Native.PhysicalCoreCount();            long targetBytes = opt.FixedMiB > 0
+                ? (long)opt.FixedMiB * 1024 * 1024
+                : (long)(Native.AvailablePhysicalBytes() * opt.MemoryPercent);
+            long chunkBytes = (long)Math.Max(1, opt.ChunkMiB) * 1048576L;
+            long estBlocks = Math.Max(1, (targetBytes + chunkBytes - 1) / chunkBytes);
+            int budget = ComputeRetentionSelfTestBudget(opt.DurationSeconds, settle, estBlocks, threads);
+            opt.DurationSeconds = budget;
+            effectiveDuration = budget;
+            Console.WriteLine($"[selftest] Retention：静置 {settle}s，预算与监控时长调整为 {effectiveDuration}s（保证第一轮跑完）");
+        }
         // 矩阵用：检出第一条错误就结束，不等 --seconds 到。这是自检层的控制参数，
         // 不是压测参数——不进 TestOptions，免得 Describe() 把它写进报告。
         // 只对 --inject-error 有意义；--seconds 在这个模式下变成「上限」而不是「至少」。
@@ -62,7 +120,8 @@ public static partial class SelfTest
         var info = SystemInfo.Collect(skipSlow: args.Contains("--skip-sysinfo"));
         Console.WriteLine($"[selftest] 机器: {info["cpu"]} / {info["mainboard"]} / 物理核 {info["physicalCores"]} / 可用 {info["availablePhysicalMiB"]} MiB");
 
-        using var log = new LogWriter(AppPaths.LogsRoot, "selftest");
+        // 仅测试可注入隔离日志根目录（默认 null 走 AppPaths.LogsRoot，CLI 行为不变）。
+        using var log = new LogWriter(LogRootOverrideForTests ?? AppPaths.LogsRoot, "selftest");
         using var whea = new WheaMonitor();
         // 样本必须并发安全：ErrorFound 在锁外触发，多 worker 会同时进来。
         // 早先用 List<T> 裸 Add，并发写会丢条甚至抛异常，而它正是「内存中 N 条」的唯一来源。
@@ -87,6 +146,7 @@ public static partial class SelfTest
         header["options"] = opt.Describe();
         header["mode"] = "selftest";
         log.WriteSessionHeader(header);
+        foreach (var pw in paramWarnings) log.WriteRunLog("警告：");
 
         whea.Start();
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -105,25 +165,20 @@ public static partial class SelfTest
             whea.Stop();
             return 2;
         }
+        catch (Exception ex)
+        {
+            // OOM 等非参数异常也要让 CLI 正常拿到退出码 2；若漏进 WPF DispatcherUnhandledException
+            // 并被 Handled=true 吞掉，进程会无窗口空转挂死、CI 卡到超时。
+            Console.WriteLine($"[selftest] 启动失败：{ex.GetType().Name}: {ex.Message}");
+            log.WriteNote("startup", $"启动失败：{ex.GetType().Name}: {ex.Message}");
+            log.Flush();
+            whea.Stop();
+            return 2;
+        }
         Console.WriteLine($"[selftest] 分配 {engine.TotalBytes / 1048576} MiB，运行 {opt.DurationSeconds}s…");
         // 与 GUI 路径保持一致：分配方式必须落进日志，事后才能解释「两次结果为何不同」。
         log.WriteNote("allocation", $"{engine.Arena?.Kind} | {engine.TotalBytes / 1048576} MiB | {engine.Arena?.Note}");
         log.WriteNote("cache", $"L3={Native.LastLevelCacheBytes() / 1048576} MiB | 切片={StressEngine.SliceBytes / 1048576} MiB");
-
-        // 保留时间测试至少要让第一轮跑完：它含静置段，若按 DurationSeconds 硬切，
-        // 会在静置中途被杀掉——得到零信息，却看起来「跑过了」（实测踩过：
-        // --seconds 30 + 静置 180 会输出 0 MiB 读写、错误 0、FAIL，什么都没测到）。
-        // 这里把监控时长延长到「静置秒数 × 2 + 原时长」，给写入与校验也留出时间。
-        int effectiveDuration = opt.DurationSeconds;
-        bool isRetention = opt.OnlyPattern != null
-            && opt.OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase);
-        if (isRetention)
-        {
-            int settle = Math.Clamp(opt.RetentionSeconds,
-                StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds);
-            effectiveDuration = Math.Max(effectiveDuration, settle * 2 + 30);
-            Console.WriteLine($"[selftest] Retention：静置 {settle}s，监控时长延长至 {effectiveDuration}s（保证第一轮跑完）");
-        }
 
         // 轮询间隔 100ms：注入的错误在第 1 秒内就全部出现，1 秒轮询会在检出后多等近 1 秒。
         // 进度行仍每秒打一行（用 nextReport 控制），输出格式不变，CI 的 grep 不受影响。
@@ -171,7 +226,8 @@ public static partial class SelfTest
         var sample = errors.ToArray();
         Console.WriteLine($"[selftest] 错误口径: 原始 {errorTotal} 条，逐条记录 {engine.ReportedErrors} 条，"
                           + $"同轮同地址去重 {engine.DedupedErrors} 条，超每范围 200 条上限 {engine.TruncatedErrors} 条，"
-                          + $"内存样本 {sample.Length} 条（上限 {SelfTestSampleCap}）");
+                          + $"内存样本 {sample.Length} 条（上限 {SelfTestSampleCap}），"
+                          + $"间歇注入 实际 {engine.IntermittentApplied} / 周期跳过 {engine.IntermittentSkipped}");
         bool wheaQueryable = session.WheaQueryable;
 
         // 结束类别：五种以上处境必须分开表达，不能都压成「时长到」。
@@ -183,6 +239,7 @@ public static partial class SelfTest
         else if (retentionIncomplete) outcome = "静置不足";
         else if (coverageIncomplete) outcome = "覆盖不完整";
         else if (!opt.InjectError && !wheaQueryable) outcome = "监控不可用";
+        else if (!opt.InjectError && whea.MonitoringGap) outcome = "监控出现间断";
         else outcome = "正常完成";
 
         string stopReason = outcome switch
@@ -194,10 +251,14 @@ public static partial class SelfTest
             "静置不足" => $"Retention 有 {engine.RetentionIncompleteBlocks} 个块静置不足，未计入覆盖",
             "覆盖不完整" => $"有 {engine.WorkersWithoutFullPass} 个 worker 未跑完首轮全部（模式, 块）",
             "监控不可用" => "WHEA 事件日志不可读，硬件错误这一半没有结论",
-            _ => engineStillRunning ? "selftest 监控时长到（引擎在轮次边界前被停止）" : "selftest 时长到"
+            "监控出现间断" => $"WHEA 监控中途出现间断（{whea.GapReason}），本轮未全程受控",
+            _ => engineStillRunning ? "自检计时到，引擎在切片边界完成当前步骤后停止" : "selftest 时长到"
         };
         Console.WriteLine($"[selftest] 结束类别: {outcome}（{stopReason}）");
-        var report = new ReportWriter.ReportData
+        // 生成报告前先 Flush：若 Flush 触发落盘异常，log.WriteFailed / RunLogFailed 会置位，
+        // 报告装配与下方 CLI ok 判定都能拿到最终写盘状态，不出现「报告已出但 Flush 才失败」的漏判。
+        log.Flush();
+        var report = ReportBuilder.Build(new ReportBuilder.Inputs
         {
             SystemInfo = header,
             Options = opt.DescribeLocalized(),
@@ -214,9 +275,10 @@ public static partial class SelfTest
             ReportedErrorCount = session.ReportedErrorCount,
             DedupedErrorCount = session.DedupedErrorCount,
             TruncatedErrorCount = session.TruncatedErrorCount,
-            WrittenErrorCount = log.WrittenErrors,
-            Whea = whea.Events.ToList(),
+            WheaEvents = whea.Events.ToList(),
             WheaQueryable = session.WheaQueryable,
+            WheaMonitoringGap = whea.MonitoringGap,
+            Log = log,
             // Completed 只表达「真的跑完了且覆盖完整」，由 SessionOutcome 统一算：
             // 阈值停止、worker 异常、覆盖不完整、静置不足、参数提前停止都不算。
             Completed = session.Completed,
@@ -224,9 +286,9 @@ public static partial class SelfTest
             // 自检不写心跳（短时自动化，不需要崩溃取证），但报告里仍反映这台机器的
             // 上一次异常结束——它对判读有参考价值，且由 ReportWriter 明确标注
             // 「不影响本次判定」。注意要排除本次自己刚建的会话目录。
-            PreviousSession = FindPreviousSessionExcluding(log.SessionDir)
-        };
-
+            PreviousSession = FindPreviousSessionExcluding(log.SessionDir),
+            PreviousSessionDir = ""
+        });
         string reportPath = GetString(args, "--report", Path.Combine(log.SessionDir, "report.md"));
         // 写报告失败不能把进程带走：磁盘满、安装目录只读、会话目录没建出来，
         // 这时压测数据其实全都拿到了，直接崩会让已跑完的测试白费，
@@ -258,8 +320,13 @@ public static partial class SelfTest
             int csvRows = CountLines(log.CsvPath) - 1;
             int jsonlErrorRows = CountLines(log.JsonlPath, "\"pattern\"");
             Console.WriteLine($"[selftest] 注入校验: CSV 错误行 {csvRows}, JSONL 错误行 {jsonlErrorRows}, 内存中 {errorTotal}");
-            ok = csvRows > 0 && jsonlErrorRows > 0 && errorTotal > 0;
+            // 除了非零，还要核对 CSV 实际行数、JSONL 错误行数、写盘成功计数三者一致且不超过原始检出数，
+            // 并显式拒绝 log.WriteFailed（写盘中途异常后降级写 Null 不再抛异常，仅靠 >0 会漏掉后半段丢失）。
+            ok = csvRows > 0 && csvRows == jsonlErrorRows && csvRows == log.WrittenErrors
+                 && csvRows <= errorTotal && errorTotal > 0 && !log.WriteFailed && !log.RunLogFailed;
             if (!ok) Console.WriteLine("[selftest] 失败：注入的错误没有完整落盘");
+            if (log.WriteFailed) Console.WriteLine($"[selftest] 日志写入失败：{log.LastWriteError}");
+            if (log.RunLogFailed) Console.WriteLine($"[selftest] run.log 写入失败：{log.LastRunLogError}");
             // 注入模式里「检出错误」是预期结果，所以结束类别不能按普通模式判；
             // 但工具自身的执行故障（worker 异常、报告写不出）仍然必须失败。
             if (workerFaulted) { Console.WriteLine("[selftest] 失败：worker 异常中止，未跑满时长"); ok = false; }
@@ -275,9 +342,20 @@ public static partial class SelfTest
         if (snap.BytesDone <= 0) { Console.WriteLine("[selftest] 失败：没有产生任何读写量"); ok = false; }
         // 报告写不出来也算失败：报告是给用户看的唯一交付物，缺了它测试数据拿不到人手里。
         if (!reportWritten) { Console.WriteLine("[selftest] 失败：报告没有写入"); ok = false; }
+        if (log.WriteFailed) { Console.WriteLine($"[selftest] 失败：日志写入失败（{log.LastWriteError}）"); ok = false; }
+        if (log.RunLogFailed) { Console.WriteLine($"[selftest] 失败：run.log 写入失败（{log.LastRunLogError}）"); ok = false; }
         Console.WriteLine(ok ? "[selftest] PASS" : "[selftest] FAIL");
         return ok ? 0 : 2;
     }
+
+    /// <summary>
+    /// Retention 自检预算：每个 worker 首轮要把分到的每个块跑完「2 个极性」才算完整首轮覆盖，
+    /// 每次静置都要满足 <c>PlanSettle</c> 的 <c>left = DurationSeconds - elapsed >= settle</c>。
+    /// 按每 worker 块数 × 2 个极性累加，每次预留 settle + max(30, settle/4)（给写入/回读留余量），
+    /// 再加 60s 固定余量；结果夹在 [1, 2,592,000] 秒内防溢出。
+    /// </summary>
+    internal static int ComputeRetentionSelfTestBudget(int requestedSeconds, int settleSeconds, long estimatedBlocks, int threads) =>
+        TestOptions.ComputeRetentionMinimumBudget(requestedSeconds, settleSeconds, estimatedBlocks, threads);
 
     /// <summary>
     /// 找「上一次异常结束」的心跳，**排除本次会话目录**。

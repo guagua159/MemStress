@@ -28,9 +28,9 @@ public enum PatternKind
 public static class Patterns
 {
     /// <summary>
-    /// 「所有常规模式」。**刻意不含 Retention**：
-    /// 它会阻塞数分钟（静置），若被档位自动选中，任何一次普通测试都会变成
-    /// 「先空等 5 分钟」。Retention 必须是显式选择。
+    /// 「所有常规模式」（6 种）。**刻意不含 Retention，也不含 ModuloX**：
+    /// Retention 会阻塞数分钟（静置），ModuloX 是专项重模式；若被常规数组自动选中，
+    /// 普通测试会大幅变慢。需要包含全部 8 种模式的列表见 TestOptions.AllPatterns（Thorough 档）。
     /// </summary>
     public static readonly PatternKind[] All =
     {
@@ -90,6 +90,14 @@ public static class Patterns
         _ => ""
     };
 
+    /// <summary>严格解析：既要是合法枚举名（大小写不敏感），也必须落在已定义枚举值内。</summary>
+    public static bool TryParse(string? name, out PatternKind kind) =>
+        Enum.TryParse<PatternKind>(name, true, out kind) && Enum.IsDefined(kind);
+
+    /// <summary>
+    /// 严格解析模式名：未知名字或未定义枚举值（如 --pattern 99）抛 <see cref="ArgumentException"/>。
+    /// 原先静默回退 MovingInversion、且数字串可解析成未定义枚举值，导致 0 内存读写却计满字节 PASS。
+    /// </summary>
     public static PatternKind Parse(string name) =>
-        Enum.TryParse<PatternKind>(name, true, out var k) ? k : PatternKind.MovingInversion;
+        TryParse(name, out var k) ? k : throw new ArgumentException($"未知测试模式：{name}", nameof(name));
 }

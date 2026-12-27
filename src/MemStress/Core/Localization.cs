@@ -134,7 +134,7 @@ public static class UiLanguage
 
     /// <summary>
     /// 不依赖 WPF 资源系统，直接解析 Strings.{lang}.xaml。
-    /// 只在无 Application 时用（自检路径），启动时读一次并缓存。
+    /// 只在无 Application 时用（自检路径），按当前语言首次使用时读一次并缓存（切换语言后重读）。
     /// </summary>
     private static Dictionary<string, string>? _fileCache;
     private static string _fileCacheLang = "";
@@ -155,12 +155,21 @@ public static class UiLanguage
         try
         {
             string path = Path.Combine(AppContext.BaseDirectory, $"Strings.{lang}.xaml");
-            if (!File.Exists(path)) return map;
-
-            // 用 XamlReader 解析而不是手写 XML 正则：值里有 &#10; &#32; 这类实体，
-            // 自己解析容易漏掉转义（实测把「 (manual value)」的前导空格丢了）。
-            using var fs = File.OpenRead(path);
-            var dict = (System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Load(fs);
+            System.Windows.ResourceDictionary? dict;
+            if (File.Exists(path))
+            {
+                // 用 XamlReader 解析而不是手写 XML 正则：值里有 &#10; &#32; 这类实体，
+                // 自己解析容易漏掉转义（实测把「 (manual value)」的前导空格丢了）。
+                using var fs = File.OpenRead(path);
+                dict = (System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Load(fs);
+            }
+            else
+            {
+                // 生产默认形态下 Strings.*.xaml 是内嵌 Page 资源（编进 MemStress.dll），磁盘上没有独立 xaml。
+                // 无 Application 的宿主（如 xUnit testhost）直接按 pack URI 读内嵌字典，避免全部退化成 !key!。
+                var uri = new Uri($"pack://application:,,,/MemStress;component/Strings.{lang}.xaml", UriKind.Absolute);
+                dict = new System.Windows.ResourceDictionary { Source = uri };
+            }
             foreach (var k in dict.Keys)
             {
                 if (k is string ks && dict[k] is string vs) map[ks] = vs;

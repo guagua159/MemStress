@@ -83,16 +83,10 @@ public static partial class SelfTest
         // 只翻转这一个字段，其余维度全部取理想值：证明挡住「通过」的正是它，
         // 而不是别的维度碰巧为 false。反向再断言一次正常收尾仍能完成——
         // 只验一边的话，「把 Completed 恒置 false」也能通过测试。
-        var aborted = new SessionOutcome
-        {
-            ErrorCount = 0, CoverageIncomplete = false, RetentionIncomplete = false,
-            WheaQueryable = true, InterruptedEarly = true
-        };
-        var natural = new SessionOutcome
-        {
-            ErrorCount = 0, CoverageIncomplete = false, RetentionIncomplete = false,
-            WheaQueryable = true, InterruptedEarly = false
-        };
+        // 走真实工厂 SessionOutcome.Capture（不再手工 new），两个对象之间只差 interruptedEarly 一个输入。
+        using var freshEngine = new StressEngine(new TestOptions { InjectError = false });
+        var aborted = SessionOutcome.Capture(freshEngine, wheaQueryable: true, wheaEventCount: 0, interruptedEarly: true);
+        var natural = SessionOutcome.Capture(freshEngine, wheaQueryable: true, wheaEventCount: 0, interruptedEarly: false);
         bool stopOk = !aborted.ExecutionComplete && !aborted.Completed;
         bool naturalOk = natural.ExecutionComplete && natural.Completed;
         Console.WriteLine($"[p0test]   {(stopOk && naturalOk ? "OK  " : "FAIL")} 手动停止 Completed={aborted.Completed}；自然收尾 Completed={natural.Completed}");

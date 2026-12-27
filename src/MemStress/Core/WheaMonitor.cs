@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
-using System.Text.Json.Nodes;
 
 namespace MemStress.Core;
 
@@ -41,7 +40,12 @@ public sealed class WheaMonitor : IDisposable
     private const int StopWaitMs = 2000;
 
     private readonly List<WheaEvent> _events = new();
+    // O(1) 去重索引：原先 AddIfNew 每次都在锁内 _events.All(...) 全表线性扫，N 条风暴事件就是 O(N²) 次比较。
+    private readonly HashSet<long> _seenRecordIds = new();
+    private readonly HashSet<string> _seenFallbackKeys = new(StringComparer.Ordinal);
     private readonly object _lock = new();
+    /// <summary>唤醒回查单次最多读取的候选记录条数；超过即如实记间断，不无限跑下去。</summary>
+    private const int MaxBackfillRecords = 20000;
     /// <summary>
     /// 事件订阅回调产生、还没交给 <see cref="WheaFound"/> 的事件。
     /// 无锁入队：回调跑在 EventLog 基础设施的线程上，不能在里面加锁或做 IO。
@@ -87,7 +91,6 @@ public sealed class WheaMonitor : IDisposable
     public bool Queryable => _queryable;
     /// <summary>最近一次订阅错误（空表示无）。诊断用。</summary>
     public string LastError { get { lock (_lock) return _lastError; } }
-    public int NewEventCount { get { lock (_lock) return _events.Count; } }
     /// <summary>订阅建立后是否被主动回读确认过存活。诊断用。</summary>
     public bool AliveConfirmed => _aliveConfirmed;
     /// <summary>
@@ -115,11 +118,68 @@ public sealed class WheaMonitor : IDisposable
         }
         else if (e.Mode == Microsoft.Win32.PowerModes.Resume)
         {
-            // 把时间窗口拨回「挂起前 2 秒」
+            // 仅把 _since 下限往回拨是不够的：订阅是**推送式**的，挂起期间产生的事件不会补推过来，
+            // 唤醒后推送恢复也只会推新事件。必须对「挂起前 5 秒 → 唤醒现在」这一段做一次主动回查补齐窗口。
+            DateTime from;
             lock (_lock)
             {
-                if (_suspendAt != default && _suspendAt < _since) _since = _suspendAt.AddSeconds(-2);
+                from = _suspendAt != default ? _suspendAt.AddSeconds(-5) : DateTime.Now.AddSeconds(-30);
+                if (from < _since) _since = from;
             }
+            if (_watcher != null && !_stopping && !_disposed)
+            {
+                Interlocked.Increment(ref _inFlight);   // 纳入 Stop() 的在途等待计数，保证停机收尾不丢不回乱
+                _ = Task.Run(() =>
+                {
+                    try { BackfillWindow(from); }
+                    finally { Interlocked.Decrement(ref _inFlight); }
+                });
+            }
+        }
+    }
+
+    /// <summary>睡眠唤醒后主动回查指定时间段内的 WHEA 事件，经既有队列与 O(1) 去重链路合入本轮。</summary>
+    private void BackfillWindow(DateTime fromLocal)
+    {
+        try
+        {
+            string utc = fromLocal.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fff'Z'");
+            var query = new EventLogQuery(LogName, PathType.LogName,
+                $"*[System[Provider[@Name='{Provider}'] and TimeCreated[@SystemTime >= '{utc}']]]");
+            using var reader = new EventLogReader(query);
+            int read = 0;
+            while (!_stopping && !_disposed)
+            {
+                var rec = reader.ReadEvent();
+                if (rec == null) break;
+                try
+                {
+                    read++;
+                    if (read > MaxBackfillRecords)
+                    {
+                        NoteGap($"唤醒后回查 WHEA 候选事件超过 {MaxBackfillRecords} 条上限，余下部分未读完");
+                        return;
+                    }
+                    var ev = new WheaEvent
+                    {
+                        Time = rec.TimeCreated?.ToLocalTime() ?? DateTime.Now,
+                        EventId = rec.Id,
+                        Level = rec.LevelDisplayName ?? "",
+                        Message = Truncate(SafeMessage(rec)),
+                        RecordId = rec.RecordId ?? 0
+                    };
+                    lock (_lock) { if (ev.Time < _since) continue; }
+                    if (!_stopping) _pending.Enqueue(ev);
+                }
+                catch (Exception ex) { NoteGap($"唤醒回查单条 WHEA 解析失败：{ex.GetType().Name}"); }
+                finally { try { rec.Dispose(); } catch { } }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_stopping || _disposed) return;
+            NoteGap($"唤醒后回查 WHEA 失败：{ex.GetType().Name}: {ex.Message}");
+            ProbeLogReadable();   // 顺带刷新 _queryable 与 _lastError（不可读时内部也会 NoteGap）
         }
     }
 
@@ -148,7 +208,8 @@ public sealed class WheaMonitor : IDisposable
         _stopping = false;
         lock (_lock)
         {
-            _events.Clear(); _since = DateTime.Now.AddSeconds(-2); _lastError = "";
+            _events.Clear(); _seenRecordIds.Clear(); _seenFallbackKeys.Clear();
+            _since = DateTime.Now.AddSeconds(-2); _lastError = "";
             _monitoringGap = false; _gapReason = "";
         }
         while (_pending.TryDequeue(out _)) { }
@@ -341,12 +402,20 @@ public sealed class WheaMonitor : IDisposable
                 // 时间过滤放这里而不是入队之后：订阅推送的是「订阅之后」的事件，
                 // 正常都晚于 _since；睡眠唤醒后的边界才需要这道闸。
                 lock (_lock) { if (ev.Time < _since) return; }
-                // 入队前再确认一次门闩：Stop() 关闸后新开的这一轮不该收到上一轮的残余回调。
-                if (_stopping) return;
+                // 已通过上方入口门闩（_inFlight 已递增）的回调必须完成入队：
+                // Stop() 会 WaitForInFlight 等它退出后才无上限排空 _pending，这里早退反而丢停止窗口内的事件。
                 _pending.Enqueue(ev);
             }
-            catch { /* 单条解析失败不影响订阅继续工作 */ }
-            finally { rec.Dispose(); }
+            // 单条解析失败意味着可能有真实 WHEA 事件被漏掉：不置 _queryable=false（订阅本身仍活着），
+            // 但必须记 NoteGap 置 MonitoringGap=true，避免把「漏看过」当成「零事件」判通过。
+            catch (Exception ex) { NoteGap($"单条 WHEA 事件解析失败：{ex.GetType().Name}"); }
+            finally { try { rec.Dispose(); } catch { } }
+        }
+        catch (Exception ex)
+        {
+            // 回调绝不能向 EventLog 基础设施线程外溢异常（可能打挂订阅甚至进程）；
+            // 逃逸异常同样说明本轮监控不再完整受控，记间断。
+            NoteGap($"WHEA 事件回调异常：{ex.GetType().Name}");
         }
         finally { Interlocked.Decrement(ref _inFlight); }
     }
@@ -368,11 +437,18 @@ public sealed class WheaMonitor : IDisposable
     {
         lock (_lock)
         {
-            // 去重优先用事件日志记录号（唯一且稳定）。没有记录号时退回「时间+ID+消息前 80 字」，
-            // 因为同一秒内可能有多条同 ID 事件，只用「时间+ID」会误判成同一条而漏报。
-            bool isNew = ev.RecordId > 0
-                ? _events.All(x => x.RecordId != ev.RecordId)
-                : _events.All(x => x.Time != ev.Time || x.EventId != ev.EventId || !SameHead(x.Message, ev.Message));
+            // 去重口径与原先完全一致：优先用事件日志记录号（唯一且稳定）；
+            // 没有记录号时退回「时间 + ID + 消息前 80 字」。只是把锁内全表线性扫换成 HashSet O(1)。
+            bool isNew;
+            if (ev.RecordId > 0)
+            {
+                isNew = _seenRecordIds.Add(ev.RecordId);
+            }
+            else
+            {
+                string head = ev.Message.Length > 80 ? ev.Message[..80] : ev.Message;
+                isNew = _seenFallbackKeys.Add($"{ev.Time.Ticks}|{ev.EventId}|{head}");
+            }
             if (isNew) _events.Add(ev);
             return isNew;
         }
@@ -394,21 +470,10 @@ public sealed class WheaMonitor : IDisposable
         if (AddIfNew(ev)) WheaFound?.Invoke(ev);
     }
 
-    private static bool SameHead(string a, string b) =>
-        string.CompareOrdinal(a.Length > 80 ? a[..80] : a, b.Length > 80 ? b[..80] : b) == 0;
-
     private static string Truncate(string s)
     {
         s = s.Replace("\r", " ").Replace("\n", " ").Trim();
         return s.Length > 400 ? s[..400] + "…" : s;
-    }
-
-    public JsonArray ToJson()
-    {
-        var arr = new JsonArray();
-        foreach (var e in Events)
-            arr.Add(new JsonObject { ["time"] = e.Time.ToString("O"), ["eventId"] = e.EventId, ["level"] = e.Level, ["message"] = e.Message });
-        return arr;
     }
 
     public void Dispose()

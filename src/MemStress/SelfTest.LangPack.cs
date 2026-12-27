@@ -42,8 +42,9 @@ public static partial class SelfTest
         if (zh != null && FindDuplicates(zh).Count > 0) return true;
         if (en != null && FindDuplicates(en).Count > 0) return true;
 
-        // 键集合不一致不致命（少一个键只是那个元素显示 !key!），但仍要报出来。
-        return KeySetMismatch(zh, en) != null;
+        // 键集合不一致不致命（少一个键只是那个元素显示 !key!）：
+        // 不在启动守门拦死所有 CLI 与 GUI（--help 也打不开），由 --langpacktest 在 CI/仓库自检中判 FAIL。
+        return false;
     }
 
     /// <summary>打印问题明细。给启动期的守门用（此时不能加载语言包，只能打纯文本）。</summary>
@@ -84,21 +85,22 @@ public static partial class SelfTest
         return (onlyZh, onlyEn);
     }
 
-    internal static int RunLangPackTest()
+    internal static int RunLangPackTest(string? sourceDirOverride = null)
     {
         int fail = 0;
-        bool checkedAny = false;
+        int foundCount = 0;
 
         foreach (var lang in new[] { "zh", "en" })
         {
             Console.WriteLine($"[lang-pack] 检查 {lang} 语言包");
-            var keys = ReadSourceKeys(lang);
+            var keys = ReadSourceKeys(lang, sourceDirOverride);
             if (keys == null)
             {
-                Console.WriteLine($"[lang-pack]   SKIP 找不到源文件 Strings.{lang}.xaml（发布目录里没有，跳过）");
+                Console.WriteLine($"[lang-pack]   FAIL 找不到或无法解析源文件 Strings.{lang}.xaml");
+                fail++;
                 continue;
             }
-            checkedAny = true;
+            foundCount++;
 
             var dups = FindDuplicates(keys);
             if (dups.Count == 0)
@@ -116,10 +118,12 @@ public static partial class SelfTest
         }
 
         // 中英键集合必须一致——少一个键就意味着某个界面元素会显示 !key!。
-        if (checkedAny)
+        // 必须两个文件都真实读到才比较：原先只读到 zh 找不到 en 时 KeySetMismatch(zh, null)
+        // 返回 null，竟然打印「OK 两边键集合完全一致」并 PASS。
+        if (foundCount == 2)
         {
             Console.WriteLine("[lang-pack] 检查中英文键集合是否一致");
-            var mismatch = KeySetMismatch(ReadSourceKeys("zh"), ReadSourceKeys("en"));
+            var mismatch = KeySetMismatch(ReadSourceKeys("zh", sourceDirOverride), ReadSourceKeys("en", sourceDirOverride));
             if (mismatch == null)
             {
                 Console.WriteLine("[lang-pack]   OK   两边键集合完全一致");
@@ -133,10 +137,10 @@ public static partial class SelfTest
             }
         }
 
-        if (!checkedAny)
+        if (foundCount < 2)
         {
-            Console.WriteLine("[lang-pack] SKIP 未找到语言包源文件，本次未检查（不代表通过）");
-            return 0;
+            Console.WriteLine($"[lang-pack] FAIL 未凑齐两个语言包源文件（仅找到 {foundCount}/2），本次未完整检查（不代表通过）");
+            return 2;
         }
 
         Console.WriteLine(fail == 0 ? "[lang-pack] PASS" : $"[lang-pack] FAIL（{fail} 项）");
@@ -152,9 +156,9 @@ public static partial class SelfTest
     /// （此前就用正则踩过，把「 (manual value)」的前导空格丢了）。
     /// 返回 null 表示源文件不在（发布目录）。
     /// </summary>
-    private static List<string>? ReadSourceKeys(string lang)
+    private static List<string>? ReadSourceKeys(string lang, string? sourceDirOverride = null)
     {
-        foreach (var path in SourceCandidates(lang))
+        foreach (var path in SourceCandidates(lang, sourceDirOverride))
         {
             try
             {
@@ -176,8 +180,13 @@ public static partial class SelfTest
     }
 
     /// <summary>语言包源文件的可能位置。</summary>
-    private static IEnumerable<string> SourceCandidates(string lang)
+    private static IEnumerable<string> SourceCandidates(string lang, string? sourceDirOverride = null)
     {
+        if (sourceDirOverride != null)
+        {
+            yield return Path.Combine(sourceDirOverride, $"Strings.{lang}.xaml");
+            yield break;
+        }
         // 开发与 CI：仓库根下运行，源码在 src/MemStress/。
         yield return Path.Combine(AppContext.BaseDirectory, "src", "MemStress", $"Strings.{lang}.xaml");
         // 从 bin 目录跑（IDE 里直接运行自检的情形）。

@@ -1,0 +1,86 @@
+
+Checking processor/OS features...
+
+Required Features:
+    x64, ABM, BMI1, BMI2, ADX,
+    SSE, SSE2, SSE3, SSSE3, SSE4.1, SSE4.2,
+    AVX, FMA3, AVX2,
+    AVX512-(F/CD/VL/BW/DQ/IFMA/VBMI/VBMI2/GFNI)
+
+
+
+Reading Hardware Topology...
+
+Logical Cores:
+    0-15
+
+Physical Cores:
+    even{0-14}
+
+NUMA Node 0:
+    0-15
+
+Scheduling Group 0:
+    0-15
+
+
+
+Component Stress Tester
+
+  1   Logical Cores:      16
+  2   Memory:             21.2 GiB  ( 1.33 GiB per thread )
+  3   NUMA Mode:          Local - Memory allocated from local thread.
+  4/5 Time Limit:         60 seconds per test / 600 seconds total
+  6   Stop on Error:      Enabled
+
+ 7/8  Enable All Tests / Disable All Tests
+ 9/10 Load/Save Configuration File
+
+  #  Tag   Test Name                   Mem/Thread  Component      CPU------Mem
+ 11  BKT   Basecase + Karatsuba          Disabled  Scalar Integer  -|--------
+ 12  BBP   BBP Digit Extraction          Disabled  AVX512 Float    |---------
+ 13  SFTv4 Small In-Cache FFTv4          Disabled  AVX512 Float    -|--------
+ 14  SNT   Small In-Cache N63            Disabled  AVX512 Integer  --|-------
+ 15  SVT   Small In-Cache VT3            Disabled  AVX512 Integer  --|-------
+ 16  FFTv4 Fast Fourier Transform (v4)    246 MiB  AVX512 Float    ---------|
+ 17  N63   Classic NTT (v2)              Disabled  AVX512 Integer  ------|---
+ 18  VT3   Vector Transform (v3)         1.30 GiB  AVX512 Integer  -------|--
+
+  0   Start Stress-Testing!
+
+
+Allocating Memory...
+  Core  10:  1.30 GiB  node 0 (100%)
+  Core   3:  1.30 GiB  node 0 (100%)
+  Core   5:  1.30 GiB  node 0 (100%)
+  Core   8:  1.30 GiB  node 0 (100%)
+  Core   7:  1.30 GiB  node 0 (100%)
+  Core   4:  1.30 GiB  node 0 (100%)
+  Core   9:  1.30 GiB  node 0 (100%)
+  Core  11:  1.30 GiB  node 0 (100%)
+  Core  12:  1.30 GiB  node 0 (100%)
+  Core   2:  1.30 GiB  node 0 (100%)
+  Core   1:  1.30 GiB  node 0 (100%)
+  Core  13:  1.30 GiB  node 0 (100%)
+  Core  14:  1.30 GiB  node 0 (100%)
+  Core   0:  1.30 GiB  node 0 (100%)
+  Core  15:  1.30 GiB  node 0 (100%)
+  Core   6:  1.30 GiB  node 0 (100%)
+
+Iteration: 0  Total Elapsed Time: 2.292 seconds  ( 0.038 minutes )
+Running FFTv4: Passed  Test Speed:  2.63 * 10^09  bits / sec
+Running VT3: Passed  Test Speed:  1.01 * 10^10  bits / sec
+
+Iteration: 1  Total Elapsed Time: 123.044 seconds  ( 2.051 minutes )
+Running FFTv4: Passed  Test Speed:  2.62 * 10^09  bits / sec
+Running VT3: Passed  Test Speed:  1.01 * 10^10  bits / sec
+
+Iteration: 2  Total Elapsed Time: 243.994 seconds  ( 4.067 minutes )
+Running FFTv4: Passed  Test Speed:  2.6 * 10^09  bits / sec
+Running VT3: Passed  Test Speed:  1.01 * 10^10  bits / sec
+
+Iteration: 3  Total Elapsed Time: 364.913 seconds  ( 6.082 minutes )
+Running FFTv4: Passed  Test Speed:  2.61 * 10^09  bits / sec
+Running VT3: Passed  Test Speed:  9.67 * 10^09  bits / sec
+
+Iteration: 4  Total Elapsed Time: 485.879 seconds  ( 8.098 minutes )

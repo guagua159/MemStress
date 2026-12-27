@@ -28,33 +28,14 @@ internal static class Native
     public static extern IntPtr GetCurrentProcess();
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern bool CloseHandle(IntPtr hObject);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
     public static extern IntPtr VirtualAllocExNuma(IntPtr hProcess, IntPtr lpAddress, UIntPtr dwSize,
         uint flAllocationType, uint flProtect, uint nndPreferred);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern IntPtr VirtualAlloc(IntPtr lpAddress, UIntPtr dwSize, uint flAllocationType, uint flProtect);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool VirtualFree(IntPtr lpAddress, UIntPtr dwSize, uint dwFreeType);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool GetNumaHighestNodeNumber(out uint HighestNodeNumber);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern bool GetNumaNodeProcessorMaskEx(ushort Node, out GROUP_AFFINITY GroupMask);
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct GROUP_AFFINITY
-    {
-        public UIntPtr Mask;
-        public ushort Group;
-        public ushort Reserved0;
-        public ushort Reserved1;
-        public ushort Reserved2;
-    }
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
@@ -334,8 +315,6 @@ internal static class Native
         catch { return false; }
     }
 
-    /// <summary>当前持有防睡眠请求的静置者数量（诊断用）。</summary>
-    public static int SleepRequestCount => Volatile.Read(ref _sleepRequests);
     private static int _sleepRequests;
 }
 

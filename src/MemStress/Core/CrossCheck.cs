@@ -46,6 +46,12 @@ public sealed class CrossCheckResult
     /// </summary>
     public bool Cancelled { get; init; }
 
+    /// <summary>
+    /// 统一判定入口（YcVerdict.Classify）给出的原始结局，用于区分「纯取消」与「取消/超时前已检出失败」。
+    /// null 表示旧调用方未填，回退按 Passed/Cancelled 判。
+    /// </summary>
+    public YcOutcome? Outcome { get; init; }
+
     /// <summary>耗时秒数。</summary>
     public double ElapsedSeconds { get; init; }
 
@@ -63,7 +69,7 @@ public sealed class CrossCheckResult
             $"进行中（{PresetLabel}），本报告生成时尚未跑完，结论待定",
         CrossCheckState.Pending =>
             $"待执行（{PresetLabel}），本报告生成时正在等待压测内存释放，结论待定",
-        CrossCheckState.Completed when Cancelled =>
+        CrossCheckState.Completed when Cancelled && Outcome != YcOutcome.Failed =>
             $"已中止：{PresetLabel} 被用户取消（耗时 {ElapsedSeconds / 60:F1} 分钟）。本次未经第二工具验证，结论待定",
         CrossCheckState.Completed =>
             $"已执行：{PresetLabel}，{Iterations} 轮迭代，耗时 {ElapsedSeconds / 60:F1} 分钟，判定 {(Passed ? "通过" : "不通过")}",

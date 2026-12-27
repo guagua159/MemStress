@@ -65,6 +65,14 @@ public sealed unsafe partial class StressEngine
     [ThreadStatic]
     private static int _applyCalls;
     private int _faultSerial;   // 每次武装 +1，供间歇故障的「时有时无」
+    // 矩阵第 64 格的真实因果计数：旧判据数 errors.csv 里「没出现过的轮次号」，
+    // 但 CSV 受每 (块,模式) 200 条上报上限截断，第 2 轮起的大量轮次是被截断而非未注入（假通过）。
+    private long _intermittentApplied;
+    private long _intermittentSkipped;
+    /// <summary>间歇注入中实际落地写入故障的次数（不受 CSV 截断影响）。</summary>
+    public long IntermittentApplied => Interlocked.Read(ref _intermittentApplied);
+    /// <summary>间歇注入中因 serial % 3 == 0 按周期跳过的次数。</summary>
+    public long IntermittentSkipped => Interlocked.Read(ref _intermittentSkipped);
 
     /// <summary>块内均匀注入的错点数量。足够覆盖任何子采样模式（如 ModuloX 的 1/20 跨步）。</summary>
     private const int MultiPointCount = 64;
@@ -94,7 +102,12 @@ public sealed unsafe partial class StressEngine
     {
         _applyCalls = 0;
         _faultSerial++;
-        if (_faultKind == FaultKind.Intermittent && _faultSerial % 3 == 0) { _injectAtCall = 0; return; }
+        if (_faultKind == FaultKind.Intermittent && _faultSerial % 3 == 0)
+        {
+            Interlocked.Increment(ref _intermittentSkipped);
+            _injectAtCall = 0;
+            return;
+        }
         int want = _opt.InjectSegment <= 0 ? 1 : _opt.InjectSegment;
         _injectAtCall = Math.Clamp(want, 1, SegmentCount(kind));
     }
@@ -112,6 +125,7 @@ public sealed unsafe partial class StressEngine
     {
         if (_injectAtCall == 0) return;
         if (++_applyCalls != _injectAtCall) return;
+        if (_faultKind == FaultKind.Intermittent) Interlocked.Increment(ref _intermittentApplied);
 
         switch (_faultKind)
         {

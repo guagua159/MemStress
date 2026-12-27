@@ -266,7 +266,9 @@ public static partial class SelfTest
     private static StressProfile ParseProfile(string[] args)
     {
         string p = GetString(args, "--profile", "Quick");
-        return Enum.TryParse<StressProfile>(p, true, out var v) ? v : StressProfile.Quick;
+        return Enum.TryParse<StressProfile>(p, true, out var v) && Enum.IsDefined(v)
+            ? v
+            : throw new ArgumentException($"未知测试档位「{p}」（可用：Quick, Thorough, Custom）");
     }
 
     /// <summary>
@@ -285,8 +287,7 @@ public static partial class SelfTest
         {
             if (!TestOptions.AllPatterns.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
-                Console.WriteLine($"[selftest] 忽略未知模式「{name}」（可用：{string.Join(", ", TestOptions.AllPatterns)}）");
-                continue;
+                throw new ArgumentException($"--patterns 含未知模式「{name}」（可用：{string.Join(", ", TestOptions.AllPatterns)}）");
             }
             string canonical = TestOptions.AllPatterns.First(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (!result.Contains(canonical)) result.Add(canonical);
@@ -301,14 +302,22 @@ public static partial class SelfTest
     private static FaultKind ParseFaultKind(string name)
     {
         if (string.IsNullOrEmpty(name)) return FaultKind.ByteFlip;
-        return Enum.TryParse<FaultKind>(name, true, out var v) ? v : FaultKind.ByteFlip;
+        return Enum.TryParse<FaultKind>(name, true, out var v) && Enum.IsDefined(v)
+            ? v
+            : throw new ArgumentException($"未知故障类型「{name}」");
     }
 
     private static double GetDouble(string[] args, string name, double def)
     {
         int i = Array.IndexOf(args, name);
-        if (i >= 0 && i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) return v;
-        return def;
+        if (i < 0) return def;
+        if (i + 1 >= args.Length
+            || !double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+            || !double.IsFinite(v))
+        {
+            throw new ArgumentException($"参数 {name} 需要一个有限数值，收到「{(i + 1 < args.Length ? args[i + 1] : "<缺失>")}」");
+        }
+        return v;
     }
 
     private static string GetString(string[] args, string name, string def)
@@ -327,7 +336,8 @@ public static partial class SelfTest
         int i = Array.IndexOf(args, "--stop-on-errors");
         if (i < 0) return 0;   // 未指定：默认不自动停止，既有行为不变
         if (i + 1 >= args.Length || !double.TryParse(args[i + 1],
-                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v))
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v)
+            || !double.IsFinite(v))
         {
             Console.WriteLine("[selftest] --stop-on-errors 缺少数值，按 0（不自动停止）处理");
             return 0;

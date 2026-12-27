@@ -11,16 +11,6 @@ namespace MemStress.Core;
 /// </summary>
 public static class SystemInfo
 {
-    public sealed class MemModule
-    {
-        public string Locator { get; set; } = "";
-        public long CapacityBytes { get; set; }
-        public int Speed { get; set; }
-        public int ConfiguredSpeed { get; set; }
-        public string Manufacturer { get; set; } = "";
-        public string PartNumber { get; set; } = "";
-    }
-
     /// <summary>
     /// 采集机器信息。
     /// <para>

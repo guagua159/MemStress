@@ -38,6 +38,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="TestData\*.log" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!--
       用 ProjectReference 而不是把源码链接进来：这样测试测的就是**真正编译出的**
       那个程序集。链接源码会出现「测试通过但产物里不是这段代码」的错位。

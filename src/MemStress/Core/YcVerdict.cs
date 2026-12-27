@@ -38,9 +38,11 @@ public static class YcVerdict
     /// <param name="sawFinished">日志里出现过结束标记（Test Finished）。</param>
     public static YcOutcome Classify(int exitCode, bool timedOut, bool sawFailure, bool sawPassed, bool sawFinished)
     {
+        // 日志里已经出现过失败措辞，就是实打实的不通过证据：
+        // 随后进程被杀、超时强杀或被用户中止，都不能把「已经失败」洗成「只是中止」。
+        if (sawFailure) return YcOutcome.Failed;
         if (exitCode < 0) return YcOutcome.Aborted;
         if (timedOut) return YcOutcome.Aborted;
-        if (sawFailure) return YcOutcome.Failed;
         if (!sawFinished) return YcOutcome.Unknown;
         if (exitCode != 0) return YcOutcome.Unknown;
         if (!sawPassed) return YcOutcome.Unknown;

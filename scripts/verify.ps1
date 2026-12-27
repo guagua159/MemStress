@@ -1,19 +1,19 @@
 ﻿# verify.ps1 —— 本地一键自检（对应 CI 的 build-and-selftest + 矩阵门控）
 #
-# 为什么需要：MAINTENANCE §4 列了 9 条手敲命令，容易漏、容易跳过，
+# 为什么需要：MAINTENANCE §4 列了手敲命令，容易漏、容易跳过，
 # 而且 --arena-guard / --stop-on-first-error 这些新自检只进了 CI 没进本地。
-# 本脚本与 .github/workflows/ci.yml 做同一组检查，让「本地绿」≈「CI 绿」。
+# 本脚本覆盖 CI build-and-selftest 的全部检查项，让「本地绿」≈「CI 绿」。
 #
 # 从 CI 迁移过来的三条经验：
-#   1. 检出即停：矩阵用 --stop-on-first-error，本机 31s（修前 143s，没人愿意本地跑）。
-#   2. 门控：只在本轮改动涉及检测力时跑矩阵。与 CI 的区别——CI 看 BASE..HEAD
-#      提交范围，本地看工作树 + 暂存区（还没提交的东西），二者用同一个 SENSITIVE 正则。
+#   1. 检出即停：矩阵用 --stop-on-first-error，本机约 30s。
+#   2. 门控：只在本轮改动涉及检测力时跑矩阵。SENSITIVE 正则直接从 scripts/should-run-matrix.sh
+#      提取，本地与 CI 不再各写一份导致分叉；本地看工作树 + 暂存区 + 未跟踪未忽略文件。
 #   3. 跳过≠通过：跳过矩阵时显式打一行，不让人误以为跑过了。
 # 不迁移的：并行拆 job——那是跨 runner 的做法，同机并行已证实让吞吐数字失真。
 #
-# 用法：powershell -File scripts/verify.ps1 [-Full] [-NoMatrix] [-NoBuild]
+# 用法：pwsh -NoProfile -File scripts/verify.ps1 [-Full] [-NoMatrix] [-NoBuild]
 #   -Full     无视门控，强制跑矩阵（对应 CI 的 workflow_dispatch + force_matrix）
-#   -NoMatrix 跳过矩阵（只跑 13 项自检，~18s）
+#   -NoMatrix 跳过矩阵（只跑 14 项：12 条 CLI 自检 + dotnet test + BOM 守卫）
 #   -NoBuild  跳过构建（刚 build 过时用）
 # 退出码：0 全过；2 有失败；3 构建失败
 param(
@@ -29,22 +29,38 @@ $fail = 0
 $t0 = [Diagnostics.Stopwatch]::StartNew()
 
 # MemStress.exe 是 WinExe（GUI 子系统），用 & 调用启动后不等待就返回，$LASTEXITCODE 拿到的是
-# 上一个命令的——全部显示 0.01s 且 exit=0，全是假的。必须 Start-Process -Wait -PassThru 取真实退出码。
+# 上一个命令的。必须用 Process 启动并取真实退出码；同时异步读取 stdout/stderr 防止管道缓冲塞满死锁，
+# 并加 120s 墙钟超时，超时杀进程并记失败，绝不让 verify.ps1 无限挂起。
 function RunExe([string[]]$ArgList) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = $exe; $psi.Arguments = ($ArgList -join ' ')
+  $psi.FileName = $exe
+  $psi.Arguments = (($ArgList | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
   $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
   $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
   $psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
   $p = [System.Diagnostics.Process]::Start($psi)
-  $t = $p.StandardOutput.ReadToEnd(); $e = $p.StandardError.ReadToEnd(); $p.WaitForExit()
-  return [pscustomobject]@{ Code = $p.ExitCode; Text = ($t + $e) }
+  try {
+    $to = $p.StandardOutput.ReadToEndAsync()
+    $te = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit(120000)) {
+      try { $p.Kill() } catch {}
+      try { $p.WaitForExit(5000) | Out-Null } catch {}
+      $txt = ''
+      try { [System.Threading.Tasks.Task]::WaitAll(@($to, $te), 5000) | Out-Null; $txt = $to.Result + $te.Result } catch {}
+      return [pscustomobject]@{ Code = 2; Text = ("自检超过 120s 未退出，已强制终止进程。`n" + $txt) }
+    }
+    $outText = $to.GetAwaiter().GetResult()
+    $errText = $te.GetAwaiter().GetResult()
+    return [pscustomobject]@{ Code = $p.ExitCode; Text = ($outText + $errText) }
+  } finally {
+    $p.Dispose()
+  }
 }
 
 function Step([string]$Name, [scriptblock]$Body) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $r = & $Body
-  # $Body 返回 int（bash 脚本的 $LASTEXITCODE）或 RunExe 的对象
+  # $Body 返回 int（外部命令/脚本的退出码）或 RunExe 的对象
   $code = if ($r -is [int]) { $r } else { $r.Code }
   $out = if ($r -is [int]) { '' } else { $r.Text }
   $sw.Stop()
@@ -52,7 +68,7 @@ function Step([string]$Name, [scriptblock]$Body) {
   $tag = if ($ok) { 'ok  ' } else { 'FAIL' }
   Write-Output ('{0} {1,-32} {2,6:N2}s' -f $tag, $Name, $sw.Elapsed.TotalSeconds)
   if (-not $ok) {
-    Write-Output ($out -split '\r?\n' | Select-Object -Last 6 | ForEach-Object { '       ' + $_ })
+    Write-Output ($out -split '\r?\n' | Select-Object -Last 8 | ForEach-Object { '       ' + $_ })
     $script:fail++
   }
 }
@@ -71,7 +87,7 @@ if (-not $NoBuild) {
   if ($code -ne 0) { Write-Output $b; exit 3 }
 }
 
-# ---------- 2. 13 项自检（对应 CI 的 8 步 + 新增 5 项） ----------
+# ---------- 2. 14 项自检/测试/BOM（12 条 CLI，含 CI 的 8 条 + 本地额外 4 条；另加 dotnet test 与 BOM 守卫） ----------
 $common = @('--selftest','--seconds','5','--percent','0.04','--chunk','64','--skip-sysinfo')
 Step '自检 5s'                   { RunExe $common }
 Step '报错链路 --inject-error'   { RunExe ($common + '--inject-error') }
@@ -81,24 +97,51 @@ Step 'WHEA 解析'                 { RunExe '--wheaselftest' }
 Step '工具发现'                  { RunExe '--toolscan' }
 Step 'y-cruncher 日志解析'      { RunExe '--yctailtest' }
 Step 'CSV 转义 + 日志降级'      { RunExe '--p0test' }
+Step '语言包一致性'              { RunExe '--langpacktest' }
 Step '逐段注入 --segmenttest'    { RunExe '--segmenttest' }
 Step '块大小算法'                { RunExe '--chunksizingtest' }
 Step '块大小契约 --arena-guard'  { RunExe '--arena-guard' }
+Step 'xUnit 单元测试'            {
+  $o = & dotnet test (Join-Path $root 'tests/MemStress.Tests/MemStress.Tests.csproj') --nologo -v q 2>&1 | Out-String
+  [pscustomobject]@{ Code = $LASTEXITCODE; Text = $o }
+}
+Step 'BOM 守卫 check-bom'        {
+  $o = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'check-bom.ps1') 2>&1 | Out-String
+  [pscustomobject]@{ Code = $LASTEXITCODE; Text = $o }
+}
 
-# ---------- 3. 矩阵门控（看工作树 + 暂存区，不是提交范围） ----------
+# ---------- 3. 矩阵门控（看工作树 + 暂存区 + 未跟踪未忽略文件） ----------
 $runMatrix = $true
 $reason = ''
 if ($NoMatrix) {
   $runMatrix = $false; $reason = '-NoMatrix'
 } elseif (-not $Full) {
-  # 与 scripts/should-run-matrix.sh 的 SENSITIVE 保持一致。改一处必须改另一处。
-  # 本地多看一层：git status --porcelain 连未跟踪的新文件也列出来（CI 的 diff 不含未跟踪）。
-  $sensitive = '^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|scripts/matrix-test\.sh|\.github/workflows/ci\.yml)$'
+  # SENSITIVE 正则从 scripts/should-run-matrix.sh 实时提取，保证本地与 CI 永不各自维护分叉；
+  # 提取失败时回退内置副本并打印显式警告。
+  $sensitive = ''
+  $gateSh = Join-Path $root 'scripts/should-run-matrix.sh'
+  if (Test-Path -LiteralPath $gateSh) {
+    $m = [regex]::Match([IO.File]::ReadAllText($gateSh), "SENSITIVE='([^']+)'")
+    if ($m.Success) { $sensitive = $m.Groups[1].Value }
+  }
+  if ([string]::IsNullOrWhiteSpace($sensitive)) {
+    Write-Output 'WARN 未能从 scripts/should-run-matrix.sh 提取 SENSITIVE，回退内置正则'
+    $sensitive = '^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError|ErrorDistribution)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|tests/MemStress\.Tests/.*|scripts/matrix-test\.sh|\.github/workflows/ci\.yml)$'
+  }
   Push-Location $root
   try {
-    $changed = (git status --porcelain) | ForEach-Object { ($_ -replace '^..\s+','').Trim('"') }
+    $porcelain = @(git -c core.quotePath=false status --porcelain | ForEach-Object {
+      $line = $_.ToString()
+      if ($line.Length -gt 3) {
+        $p = $line.Substring(3)
+        if ($p.Contains(' -> ')) { $p = ($p -split ' -> ')[-1] }
+        $p.Trim('"')
+      }
+    })
+    $untracked = @(git -c core.quotePath=false ls-files --others --exclude-standard)
+    $changed = @($porcelain + $untracked | Where-Object { $_ -and -not $_.StartsWith('tmp/') -and -not $_.StartsWith('logs/') } | Sort-Object -Unique)
     # 工作树干净时看最近一次提交，刚 commit 完还没 push 的场景也能覆盖
-    if (-not $changed) { $changed = (git diff --name-only HEAD~1 HEAD) }
+    if (-not $changed) { $changed = @(git -c core.quotePath=false diff --name-only HEAD~1 HEAD 2>$null) }
   } finally { Pop-Location }
   $hits = @($changed | Where-Object { $_ -match $sensitive })
   if ($hits.Count -gt 0) {
@@ -115,10 +158,10 @@ if ($runMatrix) {
   $bash = @('C:\Program Files\Git\bin\bash.exe', 'C:\Program Files (x86)\Git\bin\bash.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
   if ($bash) {
     Push-Location $root
-    try { Step '63 格故障注入矩阵' { & $bash scripts/matrix-test.sh | Out-Host; $LASTEXITCODE } }
+    try { Step '故障注入矩阵（64 格：63 确定性 + 1 间歇）' { & $bash scripts/matrix-test.sh | Out-Host; $LASTEXITCODE } }
     finally { Pop-Location }
   } else {
-    Write-Output 'FAIL 63 格故障注入矩阵        找不到 Git Bash，无法跑 scripts/matrix-test.sh'
+    Write-Output 'FAIL 故障注入矩阵              找不到 Git Bash，无法跑 scripts/matrix-test.sh'
     $fail++
   }
 } else {

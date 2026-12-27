@@ -15,6 +15,9 @@ public sealed class LogWriter : IDisposable
     private readonly TextWriter _csv;
     private readonly TextWriter _jsonl;
     private readonly TextWriter _runLog;
+    private bool _csvOk;
+    private bool _jsonlOk;
+    private bool _runLogOk;
     private readonly object _lock = new();
     private bool _disposed;
 
@@ -61,49 +64,68 @@ public sealed class LogWriter : IDisposable
         MetaPath = Path.Combine(SessionDir, "session.json");
         RunLogPath = Path.Combine(SessionDir, "run.log");
 
-        // 先用局部变量按序打开，catch 里对已打开的那几个先 Dispose 再置 Null。
-        // 早先直接往 readonly 字段里赋值，中途失败（run.log 被别的进程以写方式打开、
-        // errors.csv 被 Excel 独占）时，已经打开的 csv/jsonl 既没关闭也没 Dispose，
-        // 句柄泄漏到进程结束；而且它们从此不再被写入，WriteFailed 却仍被置位——
-        // 报告会写「结构化日志写入失败」，而 CSV/JSONL 其实是好的（只是没人写了）。
-        TextWriter? csv = null, jsonl = null, runLog = null;
+        // 三个流各自独立打开、独立降级：任何一个打不开都不拖死另外两个真正落盘，
+        // 各自只更新自己的失败标志与原因（修掉 errors.csv 失败却连带报 RunLogError 的串台）。
         try
         {
             Directory.CreateDirectory(SessionDir);
-            csv = new StreamWriter(new FileStream(CsvPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(true)) { AutoFlush = true };
-            jsonl = new StreamWriter(new FileStream(JsonlPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
-            // run.log 用 FileShare.Read：用户可以在测试进行中用记事本/VS Code 打开跟读，
-            // 不共享会因句柄被占导致打不开。AutoFlush 与另两个文件一致——
-            // 压测会把机器压到蓝屏，缓冲区里的过程记录等于没记。
-            runLog = new StreamWriter(new FileStream(RunLogPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
-            // BOM 让 Excel 正确识别 UTF-8 中文
-            csv.Write("timestamp,thread,pass,pattern,block,offset,address,expected,actual,width_bytes\n");
-            csv.Flush();
-            _csv = csv;
-            _jsonl = jsonl;
-            _runLog = runLog;
         }
         catch (Exception ex)
         {
-            // 目录被删/盘写满/被占用：不能让「点开始」直接崩（P0-3）。
-            // 降级为「无日志继续跑」，WriteFailed 让界面去显示提示。
-            // 先把已经打开的句柄还掉，再全部置 Null：不能让半初始化的 FileStream 悬着。
-            foreach (var w in new[] { csv, jsonl, runLog })
-            {
-                try { w?.Dispose(); } catch { /* 句柄已失效 */ }
-            }
-            _csv = StreamWriter.Null;
-            _jsonl = StreamWriter.Null;
-            _runLog = StreamWriter.Null;
-            WriteFailed = true;
-            LastWriteError = ex.Message;
-            // 整个会话目录都建不出来时 run.log 当然也没写成功。不置这个标志的话，
-            // 报告会写「需查看运行日志：<路径>」，而那个文件根本不存在——
-            // 等于让用户去找一个不存在的东西。
-            RunLogFailed = true;
-            LastRunLogError = ex.Message;
+            _csv = StreamWriter.Null; _jsonl = StreamWriter.Null; _runLog = StreamWriter.Null;
+            _csvOk = false; _jsonlOk = false; _runLogOk = false;
+            WriteFailed = true; LastWriteError = ex.Message;
+            RunLogFailed = true; LastRunLogError = ex.Message;
+            PrunedCount = AppPaths.PruneOldSessions();
+            return;
         }
 
+        try
+        {
+            var w = new StreamWriter(new FileStream(CsvPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(true)) { AutoFlush = true };
+            try
+            {
+                w.Write("timestamp,thread,pass,pattern,block,offset,address,expected,actual,width_bytes\n");
+                w.Flush();
+            }
+            catch { try { w.Dispose(); } catch { } throw; }
+            _csv = w;
+            _csvOk = true;
+        }
+        catch (Exception ex)
+        {
+            _csv = StreamWriter.Null;
+            _csvOk = false;
+            WriteFailed = true;
+            LastWriteError ??= ex.Message;
+        }
+
+        try
+        {
+            _jsonl = new StreamWriter(new FileStream(JsonlPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
+            _jsonlOk = true;
+        }
+        catch (Exception ex)
+        {
+            _jsonl = StreamWriter.Null;
+            _jsonlOk = false;
+            WriteFailed = true;
+            LastWriteError ??= ex.Message;
+        }
+
+        try
+        {
+            // run.log 用 FileShare.Read 方便边压测边查看；单独降级，不污染 CSV/JSONL 的写入器与归因。
+            _runLog = new StreamWriter(new FileStream(RunLogPath, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
+            _runLogOk = true;
+        }
+        catch (Exception ex)
+        {
+            _runLog = StreamWriter.Null;
+            _runLogOk = false;
+            RunLogFailed = true;
+            LastRunLogError ??= ex.Message;
+        }
         // 淘汰超额的历史会话。挂在这里而不是各个入口：GUI 与四类自检都经由此构造函数，
         // 逐个入口调用迟早漏掉一个（自检是新增最多的一类，正是它们堆出了 2670 个目录）。
         // 放在文件句柄打开之后：此时本次会话目录已存在且不被算进待删列表。
@@ -132,19 +154,15 @@ public sealed class LogWriter : IDisposable
         if (_disposed) return;
         lock (_lock)
         {
+            if (!_runLogOk) return;
             try
             {
                 _runLog.WriteLine(line);
                 _runLog.Flush();
             }
-            catch (Exception ex)
-            {
-                RunLogFailed = true;
-                LastRunLogError ??= ex.Message;
-            }
+            catch (Exception ex) { MarkRunLogFailed(ex); }
         }
     }
-
     /// <param name="writeJsonl">是否同时向 errors.jsonl 追加 header 行。
     /// 会话头两阶段写时，快版只写 session.json，等完整信息就绪再写一次 JSONL——
     /// 否则同一个会话会在 JSONL 里留下两条 header，破坏按行解析的下游。</param>
@@ -160,7 +178,7 @@ public sealed class LogWriter : IDisposable
                 File.WriteAllText(MetaPath, text, new UTF8Encoding(false));
             }
             catch (Exception ex) { MarkFailed(ex); }
-            if (!writeJsonl || _disposed) return;
+            if (!writeJsonl || _disposed || !_jsonlOk) return;
             try
             {
                 _jsonl.WriteLine(meta.ToJsonString());
@@ -169,54 +187,59 @@ public sealed class LogWriter : IDisposable
             catch (Exception ex) { MarkFailed(ex); }
         }
     }
-
     public void WriteError(MemoryError e)
     {
         if (_disposed) return;
         lock (_lock)
         {
-            try
+            bool csvWritten = false;
+            if (_csvOk)
             {
-                _csv.WriteLine(e.ToCsvLine());
-                _csv.Flush();
+                try
+                {
+                    _csv.WriteLine(e.ToCsvLine());
+                    _csv.Flush();
+                    csvWritten = true;
+                }
+                catch (Exception ex) { MarkFailed(ex); }
             }
-            catch (Exception ex)
+            // CSV 写成功才算 CSV 写盘成功；即便 CSV 失败，仍尽力把证据写进 JSONL（fail-closed 由 WriteFailed 保证）。
+            if (csvWritten) Interlocked.Increment(ref _writtenErrors);
+            if (_jsonlOk)
             {
-                MarkFailed(ex);
-                return;
-            }
-            // CSV 写成功才算「写盘成功」：它是报告里「完整记录见 errors.csv」的指向。
-            Interlocked.Increment(ref _writtenErrors);
-            var obj = new JsonObject
-            {
-                ["ts"] = e.Timestamp.ToString("O"),
-                ["thread"] = e.ThreadId,
-                ["pass"] = e.Pass,
-                ["pattern"] = e.Pattern,
-                ["block"] = e.BlockIndex,
-                ["offset"] = e.OffsetInBlock,
-                ["address"] = $"0x{e.AbsoluteAddress:X16}",
-                ["expected"] = $"0x{e.Expected:X16}",
-                ["actual"] = $"0x{e.Actual:X16}",
-                ["widthBytes"] = e.WidthBytes
-            };
-            try
-            {
-                _jsonl.WriteLine(obj.ToJsonString());
-                _jsonl.Flush();
-            }
-            catch (Exception ex)
-            {
-                MarkFailed(ex);
+                var obj = new JsonObject
+                {
+                    ["ts"] = e.Timestamp.ToString("O"),
+                    ["thread"] = e.ThreadId,
+                    ["pass"] = e.Pass,
+                    ["pattern"] = e.Pattern,
+                    ["block"] = e.BlockIndex,
+                    ["offset"] = e.OffsetInBlock,
+                    ["address"] = $"0x{e.AbsoluteAddress:X16}",
+                    ["expected"] = $"0x{e.Expected:X16}",
+                    ["actual"] = $"0x{e.Actual:X16}",
+                    ["widthBytes"] = e.WidthBytes
+                };
+                try
+                {
+                    _jsonl.WriteLine(obj.ToJsonString());
+                    _jsonl.Flush();
+                }
+                catch (Exception ex) { MarkFailed(ex); }
             }
         }
     }
-
-    /// <summary>记一次失败。同一原因只记第一条（界面提示不闪烁）。</summary>
+    /// <summary>记一次结构化日志失败。同一原因只记第一条（界面提示不闪烁）。</summary>
     private void MarkFailed(Exception ex)
     {
         WriteFailed = true;
         LastWriteError ??= ex.Message;
+    }
+
+    private void MarkRunLogFailed(Exception ex)
+    {
+        RunLogFailed = true;
+        LastRunLogError ??= ex.Message;
     }
 
     public void WriteNote(string kind, string message, JsonObject? extra = null)
@@ -224,6 +247,7 @@ public sealed class LogWriter : IDisposable
         if (_disposed) return;
         lock (_lock)
         {
+            if (!_jsonlOk) return;
             var obj = new JsonObject
             {
                 ["ts"] = DateTime.Now.ToString("O"),
@@ -236,17 +260,19 @@ public sealed class LogWriter : IDisposable
                 _jsonl.WriteLine(obj.ToJsonString());
                 _jsonl.Flush();
             }
-            catch (Exception ex)
-            {
-                MarkFailed(ex);
-            }
+            catch (Exception ex) { MarkFailed(ex); }
         }
     }
 
-    /// <summary>立刻把缓冲刷到磁盘（自检要在仍持有句柄时核对行数）。</summary>
+    /// <summary>立刻把缓冲刷到磁盘（自检要在仍持有句柄时核对行数）。三个流各自独立，互不影响。</summary>
     public void Flush()
     {
-        lock (_lock) { _csv.Flush(); _jsonl.Flush(); _runLog.Flush(); }
+        lock (_lock)
+        {
+            if (_csvOk) { try { _csv.Flush(); } catch (Exception ex) { MarkFailed(ex); } }
+            if (_jsonlOk) { try { _jsonl.Flush(); } catch (Exception ex) { MarkFailed(ex); } }
+            if (_runLogOk) { try { _runLog.Flush(); } catch (Exception ex) { MarkRunLogFailed(ex); } }
+        }
     }
 
     public void Dispose()
@@ -255,9 +281,13 @@ public sealed class LogWriter : IDisposable
         _disposed = true;
         lock (_lock)
         {
-            _csv.Flush(); _csv.Dispose();
-            _jsonl.Flush(); _jsonl.Dispose();
-            try { _runLog.Flush(); _runLog.Dispose(); } catch { /* 已无内容可写 */ }
+            try { if (_csvOk) _csv.Flush(); } catch { }
+            try { _csv.Dispose(); } catch { }
+            try { if (_jsonlOk) _jsonl.Flush(); } catch { }
+            try { _jsonl.Dispose(); } catch { }
+            try { if (_runLogOk) _runLog.Flush(); } catch { }
+            try { _runLog.Dispose(); } catch { }
         }
     }
 }
+
