@@ -112,14 +112,6 @@ public partial class MainWindow
         SaveTiming(DurationBox.Text.Trim());
     }
 
-    /// <summary>
-    /// 编辑期不干预。判断留到 Enter / 失焦，避免退格删空立刻被补值。
-    /// </summary>
-    private void DurationBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        // 留空：编辑期不干预。
-    }
-
     /// <summary>Enter 键 = 确认。确认后释放焦点，蓝框与光标一起消失。</summary>
     private void DurationBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {

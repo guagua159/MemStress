@@ -173,7 +173,6 @@
                              Margin="0,8,0,0" ToolTip="{DynamicResource Tip.Duration}" />
                   <TextBox x:Name="DurationBox" Text="30" Margin="0,2,0,0"
                            KeyDown="DurationBox_KeyDown" LostFocus="DurationBox_LostFocus"
-                           TextChanged="DurationBox_TextChanged"
                            ToolTip="{DynamicResource Tip.Duration}"
                            InputMethod.IsInputMethodEnabled="False" />
 
@@ -308,7 +307,7 @@
                     <DataGridTextColumn Header="{DynamicResource Col.Pass}" Binding="{Binding Pass}" Width="60" />
                     <DataGridTextColumn Header="{DynamicResource Col.Pattern}" Binding="{Binding Pattern}" Width="140" />
                     <DataGridTextColumn Header="{DynamicResource Col.Block}" Binding="{Binding BlockIndex}" Width="64" />
-                    <DataGridTextColumn Header="{DynamicResource Col.Offset}" Binding="{Binding OffsetHex}" Width="120" />
+                    <DataGridTextColumn Header="{DynamicResource Col.Offset}" Binding="{Binding OffsetDec}" Width="120" />
                     <DataGridTextColumn Header="{DynamicResource Col.Address}" Binding="{Binding AddressHex}" Width="160" />
                     <DataGridTextColumn Header="{DynamicResource Col.Expected}" Binding="{Binding ExpectedHex}" Width="160" />
                     <DataGridTextColumn Header="{DynamicResource Col.Actual}" Binding="{Binding ActualHex}" Width="160" />

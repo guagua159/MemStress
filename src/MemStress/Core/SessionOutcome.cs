@@ -79,23 +79,28 @@ public sealed class SessionOutcome
     /// 快照本身不可变，所以用这个方法换一份外部维度已更新的副本，
     /// 其余三个维度原样保留——仍然只有这一处在算终态。
     /// </summary>
-    public SessionOutcome WithCrossCheck(CrossCheckResult crossCheck) => new()
+    public SessionOutcome WithCrossCheck(CrossCheckResult crossCheck) =>
+        new(this) { CrossCheck = crossCheck };
+
+    public SessionOutcome() { }
+
+    private SessionOutcome(SessionOutcome other)
     {
-        ErrorCount = ErrorCount,
-        ReportedErrorCount = ReportedErrorCount,
-        DedupedErrorCount = DedupedErrorCount,
-        TruncatedErrorCount = TruncatedErrorCount,
-        CoverageIncomplete = CoverageIncomplete,
-        RetentionIncomplete = RetentionIncomplete,
-        RetentionIncompleteBlocks = RetentionIncompleteBlocks,
-        SlowestWorkerPasses = SlowestWorkerPasses,
-        WheaQueryable = WheaQueryable,
-        WheaEventCount = WheaEventCount,
-        CrossCheck = crossCheck,
-        StoppedByErrorLimit = StoppedByErrorLimit,
-        WorkerFaulted = WorkerFaulted,
-        InterruptedEarly = InterruptedEarly
-    };
+        ErrorCount = other.ErrorCount;
+        ReportedErrorCount = other.ReportedErrorCount;
+        DedupedErrorCount = other.DedupedErrorCount;
+        TruncatedErrorCount = other.TruncatedErrorCount;
+        CoverageIncomplete = other.CoverageIncomplete;
+        RetentionIncomplete = other.RetentionIncomplete;
+        RetentionIncompleteBlocks = other.RetentionIncompleteBlocks;
+        SlowestWorkerPasses = other.SlowestWorkerPasses;
+        WheaQueryable = other.WheaQueryable;
+        WheaEventCount = other.WheaEventCount;
+        CrossCheck = other.CrossCheck;
+        StoppedByErrorLimit = other.StoppedByErrorLimit;
+        WorkerFaulted = other.WorkerFaulted;
+        InterruptedEarly = other.InterruptedEarly;
+    }
 
     /// <summary>
     /// 从引擎与调用方提供的外部事实一次性取齐终态。

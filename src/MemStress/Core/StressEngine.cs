@@ -568,6 +568,10 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// 只由 **worker 0** 写：多个 worker 同时覆写同一个文件会互相踩，
     /// 而且心跳的意义是「最后跑到哪」，一个流就够。
     /// worker 0 的进度可代表整体（各 worker 按块号交错分片，速度接近）。
+    ///
+    /// **已知取舍**：Retention 下每个 worker 各自静置自己的块，但心跳只记 worker 0
+    /// （见 Settle 里的 `if (workerIndex == 0)`）。因此非 0 worker 正卡在静置时，心跳文件
+    /// 里看不到它——这是为了不互踩而有意牺牲的信息，不是 bug，改多文件或加 worker 号前请先读这里。
     /// </summary>
     private void Beat(int workerIndex, int pass, PatternKind pat, int blockIndex, CancellationToken ct, bool force = false)
     {

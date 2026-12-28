@@ -161,19 +161,32 @@ public sealed class TestOptions
         string size = FixedMiB > 0 ? $"{FixedMiB} MiB" : $"{MemoryPercent:P0} 可用内存";
         // 给人看的描述用分钟（与界面输入单位一致）；引擎与命令行仍用秒。
         string dur = DurationSeconds >= 60 ? $"{DurationSeconds / 60} 分钟" : $"{DurationSeconds} 秒";
-        // 阈值停止为 0（默认）时不追加，保证既有日志与报告文本逐字不变。
-        string stop = StopOnErrors > 0 ? $" | 错误达 {StopOnErrors} 自动停" : "";
-        // Retention 的静置时长只在跑该模式时有意义，其余模式下不显示，避免噪音。
-        string settle = OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
-            ? $" | 静置 {RetentionSeconds}s" : "";
-        // 只有非默认时才出现：默认文案必须逐字不变，否则既有日志的 grep 断言会漂。
-        // 有它才知道一次注入失败到底是哪一段——否则只能靠猜。
-        string seg = InjectSegment > 1 ? $" | 注入第 {InjectSegment} 段" : "";
-        string actual = OnlyPattern != null || Profile == StressProfile.Custom || CustomPatterns.Length > 0
-            ? $" | 实际模式 {string.Join(",", Patterns)}"
-            : "";
-        return $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | 4 KB 页{stop}{settle}{seg}{actual}";
+        string page4K = "4 KB 页";
+        string actualSep = " | 实际模式 ";
+        return DescribeCore(size, dur, page4K, actualSep,
+            StopOnErrors > 0 ? $" | 错误达 {StopOnErrors} 自动停" : "",
+            OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
+                ? $" | 静置 {RetentionSeconds}s" : "",
+            InjectSegment > 1 ? $" | 注入第 {InjectSegment} 段" : "");
     }
+
+    /// <summary>
+    /// 与 <see cref="DescribeLocalized"/> 共用的骨架：只抽「何时追加哪一段」的判定条件与拼接顺序，
+    /// 文案仍由两个公开方法各自给出——这样日志那份的固定中文逐字不变（CI grep 断言），
+    /// 同时消除「改一处漏另一处」的平行分支。
+    /// </summary>
+    private string DescribeCore(string size, string dur, string page4K, string actualSep,
+        string stop, string settle, string seg)
+    {
+        // 阈值停止为 0（默认）时不追加，保证既有日志与报告文本逐字不变。
+        string actual = OnlyPattern != null || Profile == StressProfile.Custom || CustomPatterns.Length > 0
+            ? actualSep + string.Join(",", Patterns)
+            : "";
+        return DescribeLine(size, dur, page4K, stop + settle + seg + actual);
+    }
+
+    private string DescribeLine(string size, string dur, string page4K, string suffix) =>
+        $"{Profile} | {size} | 线程 {Threads} | 块 {ChunkMiB} MiB | {dur} | {page4K}{suffix}";
 
     /// <summary>
     /// 参数描述，**随界面语言**。只用于 report.md——报告是给用户看并往论坛/工单贴的，
@@ -192,12 +205,16 @@ public sealed class TestOptions
         string stop = StopOnErrors > 0 ? UiLanguage.L("Opt.StopOnErrors", StopOnErrors) : "";
         string settle = OnlyPattern != null && OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase)
             ? UiLanguage.L("Opt.Settle", RetentionSeconds) : "";
+        // 判定条件与拼接顺序复用 DescribeCore，文案走本地化的 Opt.* 键。
+        // 注意 Opt.Line 由语言包提供模板（可能含本地化字段名），这里不能复用写死的中文模板。
         string actual = OnlyPattern != null || Profile == StressProfile.Custom || CustomPatterns.Length > 0
             ? $" | {string.Join(",", Patterns)}"
             : "";
-        return UiLanguage.L("Opt.Line", Profile, size, Threads, ChunkMiB, dur,
-            UiLanguage.L("Opt.Page4K")) + stop + settle + actual;
+        return DescribeLocalizedLine(size, dur, stop + settle + actual);
     }
+
+    private string DescribeLocalizedLine(string size, string dur, string suffix) =>
+        UiLanguage.L("Opt.Line", Profile, size, Threads, ChunkMiB, dur, UiLanguage.L("Opt.Page4K")) + suffix;
 
     /// <summary>
     /// Retention 首轮完整覆盖（每 worker 分到块 × 2 个极性都静置满）所需的最小时长（秒）。

@@ -17,7 +17,9 @@ public sealed class ErrorRow
     public int Pass => _e.Pass;
     public string Pattern => _e.Pattern;
     public int BlockIndex => _e.BlockIndex;
-    public long OffsetHex => _e.OffsetInBlock;
+    /// <summary>块内偏移（十进制字节数）。命名不带 Hex：它与下方 :X16 的 AddressHex/ExpectedHex 口径不同，
+    /// 早先叫 OffsetHex 会让读代码的人以为也是十六进制。</summary>
+    public long OffsetDec => _e.OffsetInBlock;
     public string AddressHex => $"0x{_e.AbsoluteAddress:X16}";
     public string ExpectedHex => $"0x{_e.Expected:X16}";
     public string ActualHex => $"0x{_e.Actual:X16}";
