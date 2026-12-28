@@ -77,7 +77,14 @@ public partial class App : Application
 
         try
         {
-            _cliMode = true;
+            // _cliMode 表示「本次启动是命令行自检」，必须在**确认存在已识别的 CLI 旗标**后才置位。
+            // 早先写在 try 块顶部无条件置 true：GUI 启动（e.Args 为空）时下面所有 Any() 都为 false、
+            // 一个分支都不进，_cliMode 却已经是 true 了——于是 DispatcherUnhandledException 的
+            // Handled = TryRecordCrash(...) && !_cliMode 恒为 false，GUI 下任何 UI 线程未处理异常
+            // 直接崩进程、丢报告，P0-2 兜底被架空。
+            _cliMode = e.Args.Any(a => a is "--p0test" or "--yctailtest" or "--segmenttest"
+                or "--chunksizingtest" or "--arena-guard" or "--langpacktest"
+                or "--selftest" or "--inject-error" or "--toolselftest" or "--wheaselftest" or "--toolscan");
             if (e.Args.Any(a => a is "--p0test"))
             {
                 Shutdown(SelfTest.RunP0SelfTest());

@@ -120,8 +120,19 @@ $mem = @(Get-CimInstance Win32_PhysicalMemory | Select-Object BankLabel,DeviceLo
             };
             using var p = Process.Start(psi);
             if (p == null) return null;
+            // stderr 必须被持续排空：早先重定向了却从不读，子进程往 stderr 写满管道缓冲
+            // （约 4 KB）后会阻塞在写操作上，而本方法同步 ReadToEnd(stdout) 又在等 stdout EOF——
+            // 两边互等，ReadToEnd 永不返回（实测阻塞 88.8 秒）。WaitForExit(15000) 排在
+            // ReadToEnd 之后也永远执行不到，15 秒超时形同虚设。
+            // 这里用事件把 stderr 排掉（内容只用于诊断，不进报告），stdout 仍同步读到 EOF。
+            p.ErrorDataReceived += (_, e) => { /* 排空即可，内容不进报告 */ };
+            p.BeginErrorReadLine();
             string json = p.StandardOutput.ReadToEnd().Trim();
-            p.WaitForExit(15000);
+            if (!p.WaitForExit(15000))
+            {
+                try { p.Kill(entireProcessTree: true); } catch { }
+                return null;
+            }
             if (string.IsNullOrWhiteSpace(json) || !json.StartsWith('{') && !json.StartsWith('[')) return null;
             return JsonNode.Parse(json);
         }

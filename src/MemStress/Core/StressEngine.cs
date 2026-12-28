@@ -59,7 +59,9 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// 大面积真实故障下条目数上界 = 故障地址数（32 GiB arena 可达数十亿），
     /// 会把内存吃光并让每次 Report 的锁内工作持续变慢。到上限后不再登记新地址，
     /// 新地址按「首次」处理——宁可多记一条证据，也不漏记。
-    /// 100 万条约占 60 MiB，远大于正常故障场景，又远小于 OOM。
+    /// 100 万条约占 97 MiB（2026-12-28 实测：Dictionary&lt;(int,string,ulong),int&gt; 的 key 含
+    /// 字符串分配，每条目实际开销高于早期按值元组估的 60 MiB），远大于正常故障场景，
+    /// 又远小于 OOM。到上限后不再登记新地址，新地址按「首次」处理——宁可多记一条证据，也不漏记。
     /// </summary>
     private const int MaxTrackedAddrs = 1_000_000;
 
@@ -235,6 +237,12 @@ public sealed unsafe partial class StressEngine : IDisposable
         {
             for (int i = 0; i < threads; i++)
             {
+                // 启动循环必须响应取消：分配阶段用户点「停止」只取消令牌，若这里不检查，
+                // 已启动的 worker 会一直跑到 DurationSeconds 才收尾——GUI 在分配期间
+                // （数秒到数十秒）点停止会看起来完全失效，界面永远停在「运行中」。
+                // 取消后 break 走下方统一收尾：已启动的 worker 收到取消自行退出，
+                // _workersAlive 减到 0 时 Finish() 照常执行，调用方不会等不到收尾。
+                _cts.Token.ThrowIfCancellationRequested();
                 int idx = i;
                 // plannedPatterns 在 Start() 里已经校验过（见那里的说明），这里直接传下去，
                 // 不让 worker 再去读 _opt.Patterns —— 惰性属性在 worker 里抛异常会被误判成

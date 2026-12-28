@@ -779,6 +779,12 @@ private bool _finalWheaMonitoringGap;
         return Task.Run(() =>
         {
             try { engine?.Dispose(); } catch { }
+            // WheaMonitor 必须在这里 Dispose：它在构造函数里订阅**静态**事件
+            // SystemEvents.PowerModeChanged（只在 Dispose 退订），静态事件是 GC root。
+            // 早先这里只 Dispose engine、把 _whea 置 null——下一轮 StartButton_Click 的
+            // _whea?.Dispose() 面对 null 什么也不做，于是每轮 GUI 会话泄漏一个监视器实例，
+            // 其静态订阅永不解退。用捕获的局部变量 whea（不是字段），新一轮已开始也不误伤。
+            try { whea?.Dispose(); } catch { }
             // 只在「窗口上挂着的仍是本轮引擎」时才置空；新一轮已经开始就一根手指都不碰。
             Dispatcher.Invoke(() =>
             {

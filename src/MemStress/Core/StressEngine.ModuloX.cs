@@ -80,14 +80,27 @@ public sealed unsafe partial class StressEngine
     /// 校验补码底图（跳过第 offset、offset+20… 这些标记位）。
     ///
     /// 标记位与补码位互为邻居，只校验标记位就等于把 Modulo-X 退化成一次普通整块填充校验。
+    ///
+    /// 用「下一个标记位位置」比较而不是逐字节取模：`(i - offset) % 20 == 0` 对整块每个字节
+    /// 做一次有符号取模（含符号处理分支），是本校验循环的主要开销；而 WriteMarkers/
+    /// VerifyMarkers 用步长 20 遍历根本没有取模。这里补码位散布在每 20 个中的 19 个、
+    /// 必须逐字节走，所以改为预计算第一个标记位、之后每次 +20：热循环里只剩一次整数比较。
     /// </summary>
     private static void VerifyBackground(byte* p, long len, int offset, byte value,
         MemoryBlock block, int pass, StressEngine owner, CancellationToken ct)
     {
+        // 第一个满足 (i - offset) % 20 == 0 的 i（i 从 0 起遍历，取非负相位）。
+        int first = ((offset % ModuloStride) + ModuloStride) % ModuloStride;
+        long nextMarker = first;
         int k = 0;
         for (long i = 0; i < len; i++)
         {
-            if (((i - offset) % ModuloStride) == 0) continue;   // 标记位由 VerifyMarkers 负责
+            if (i == nextMarker)
+            {
+                nextMarker += ModuloStride;               // 标记位由 VerifyMarkers 负责
+                if ((++k & 0x3FFFF) == 0) ct.ThrowIfCancellationRequested();
+                continue;
+            }
             if (p[i] != value)
                 owner.Report(Mk("ModuloX", block, p + i, pass, value, p[i]));
             if ((++k & 0x3FFFF) == 0) ct.ThrowIfCancellationRequested();
