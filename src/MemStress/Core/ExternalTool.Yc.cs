@@ -21,11 +21,9 @@ public sealed partial class ExternalTool
         Action<string> onLine, Action<string> onStatus, CancellationToken ct)
     {
         Directory.CreateDirectory(sessionDir);
-        var result = new RunResult
-        {
-            StdOutPath = Path.Combine(sessionDir, "y-cruncher.stdout.log"),
-            StdErrPath = Path.Combine(sessionDir, "y-cruncher.stderr.log")
-        };
+        // yc 走 logfile: 写自己的日志并实时泵到 onLine，不生成 y-cruncher.stdout.log 等文件——
+        // 不填这两个路径，避免返回结果里出现磁盘上不存在的文件路径。
+        var result = new RunResult();
 
         string workDir = Path.GetDirectoryName(exePath) ?? sessionDir;
         string logFile = YcRunner.NewLogPath(workDir);

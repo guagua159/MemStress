@@ -1,4 +1,29 @@
+using System.Collections.Specialized;
+
 namespace MemStress;
+
+/// <summary>
+/// 支持批量更新合并通知的集合：批量期间不逐条发 CollectionChanged，结束时只发一次 Reset。
+/// 错误风暴时每拍 2000 次 Add + 数千次 RemoveAt(0)，逐条通知会让 DataGrid 做数千次重排。
+/// </summary>
+internal sealed class BulkObservableCollection<T> : ObservableCollection<T>
+{
+    private int _suppress;
+
+    public void BeginBulk() => _suppress++;
+
+    public void EndBulk()
+    {
+        if (_suppress > 0) _suppress--;
+        if (_suppress == 0)
+            OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+
+    protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
+    {
+        if (_suppress == 0) base.OnCollectionChanged(e);
+    }
+}
 
 public partial class MainWindow
 {
@@ -16,15 +41,23 @@ public partial class MainWindow
 
         int n = 0;
         bool hitCap = false;
-        while (n < 2000 && _pendingErrors.TryDequeue(out var err))
+        _errors.BeginBulk();
+        try
         {
-            _errors.Add(new ErrorRow(err));
-            n++;
-        }
-        hitCap = n >= 2000 && !_pendingErrors.IsEmpty;
+            while (n < 2000 && _pendingErrors.TryDequeue(out var err))
+            {
+                _errors.Add(new ErrorRow(err));
+                n++;
+            }
+            hitCap = n >= 2000 && !_pendingErrors.IsEmpty;
 
-        // 超过 5000 条裁掉最旧的（原行为保留）
-        while (_errors.Count > 5000) _errors.RemoveAt(0);
+            // 超过 5000 条裁掉最旧的（数量口径不变，只合并成一次 Reset 通知）
+            while (_errors.Count > 5000) _errors.RemoveAt(0);
+        }
+        finally
+        {
+            _errors.EndBulk();
+        }
 
         ErrorValue.Text = _engine!.Errors.ToString();
         ErrorValue.Foreground = new SolidColorBrush(Color.FromRgb(0xC6, 0x28, 0x28));

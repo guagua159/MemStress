@@ -55,7 +55,6 @@ public sealed unsafe partial class StressEngine
             BytesTotal = passTotal,
             Errors = Interlocked.Read(ref _errors),
             SlowestWorkerPasses = SlowestWorkerPasses,
-            ActivePatterns = _opt.Patterns,
             RunningPatterns = runningPatterns.ToArray(),
             RetentionSettling = settling,
             RetentionSettleRemainingSeconds = settleRemaining

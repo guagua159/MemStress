@@ -23,7 +23,7 @@ namespace MemStress;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private readonly ObservableCollection<ErrorRow> _errors = new();
+    private readonly BulkObservableCollection<ErrorRow> _errors = new();
     private readonly DispatcherTimer _timer;
     private StressEngine? _engine;
     private WheaMonitor? _whea;
@@ -742,13 +742,14 @@ private bool _finalWheaMonitoringGap;
                 // 启动阶段取消写「手动停止（启动阶段）」。
                 interruptedEarly: _stopRequestedByUser);
         }
-        _lastElapsed = engine?.Snapshot().Elapsed ?? DateTime.Now - _startedAt;
+        // 引擎随后会在后台线程被释放，Snapshot() 就取不到了。这里取一次快照同时固化时长与统计，
+        // 保证报告与顶部时长来自同一组数，也避免取两次快照之间的微小偏差。
+        var finalSnap = engine?.Snapshot();
+        _lastElapsed = finalSnap?.Elapsed ?? DateTime.Now - _startedAt;
         _lastAllocatedBytes = engine?.TotalBytes ?? 0;
         _lastAllocationKind = engine?.Arena?.Kind.ToString() ?? "";
         _lastAllocationNote = engine?.Arena?.Note ?? "";
-        // 引擎随后会在后台线程被释放，Snapshot() 就取不到了。这里先把最终统计固化下来，
-        // 否则停止后再「导出报告」会写出 0 读写量（界面上明明跑了几百 GiB）。
-        _lastSnapshot = engine?.Snapshot();
+        _lastSnapshot = finalSnap;
         // 报告的「错误数」必须用引擎真值固化下来：_errors 是被裁剪到 5000 条的界面滚动窗口，
         // 直接拿它写报告会在长跑后低报错误数，与 CSV/JSONL 的真实行数不一致。
         _lastErrorCount = _finalOutcome?.ErrorCount ?? engine?.Errors ?? 0;
@@ -764,8 +765,7 @@ private bool _finalWheaMonitoringGap;
         StartButton.IsEnabled = CheckedPatterns().Length > 0;
         StopButton.IsEnabled = false;
         StatusText.Text = UiLanguage.L("Status.Stopped");
-        // 复用上面刚取到的 _lastSnapshot：再调一次 Snapshot() 拿到的是同一时刻的同一组数，
-        // 而引擎马上要在后台线程被释放，多取一次既浪费也可能取到 null。
+        // 复用上面刚取到的 _lastSnapshot：不再重复调 Snapshot()。
         // 错误数用引擎真值，不用 _errors.Count：界面列表被裁剪到 5000 条，
         // 错误风暴时这一行会写成比实际少得多的数字，与报告和 CSV 对不上。
         AppendLog($"[停止] {_stopReason}，累计 {Metrics.FormatBytes(_lastSnapshot?.BytesDone ?? 0)}，错误 {_lastErrorCount}");

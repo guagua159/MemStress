@@ -61,10 +61,9 @@ public sealed class Metrics
     /// 界面文案已写明「当前轮进度」，整轮完成数请看 <see cref="SlowestWorkerPasses"/>。
     /// </summary>
     public double Percent => BytesTotal > 0 ? BytesDone % BytesTotal * 100.0 / BytesTotal : 0;
-    public string[] ActivePatterns { get; init; } = Array.Empty<string>();
 
     /// <summary>Snapshot 时各 worker 实际正在执行的模式（去重）。引擎未在运行或尚无 worker 进入块时为空。
-    /// 与 <see cref="ActivePatterns"/>（配置勾选的全部模式）区分开，供界面如实显示「当前模式」。</summary>
+    /// 供界面如实显示「当前模式」（区别于配置勾选的全量模式）。</summary>
     public PatternKind[] RunningPatterns { get; init; } = Array.Empty<PatternKind>();
     /// <summary>Snapshot 时是否有 worker 正处于 Retention 静置段。</summary>
     public bool RetentionSettling { get; init; }

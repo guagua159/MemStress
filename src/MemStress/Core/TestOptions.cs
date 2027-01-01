@@ -104,10 +104,10 @@ public sealed class TestOptions
         ? new[] { one }
         : Profile switch
         {
-            // Quick 用共享列表但要拷贝一份：调用方（如 Metrics.ActivePatterns）会长期持有
-            // 返回的数组，不能把静态可变数组直接交出去——此前每次访问都分配新数组，语义保持不变。
-            // 缓存在实例上：Snapshot() 每 500 ms 读两次 Patterns，每次 Clone 都是白分配。
-            // 返回同一份的约定是**只读**——调用方（Metrics/报告）只读长度与元素，不要改内容。
+            // Quick 用共享列表但要拷贝一份：调用方可能长期持有返回的数组，
+            // 不能把静态可变数组直接交出去。
+            // 缓存在实例上：每次访问都 Clone 会白分配。
+            // 返回同一份的约定是**只读**——调用方只读长度与元素，不要改内容。
             StressProfile.Quick => _quickPatternsCache ??= (string[])QuickPatterns.Clone(),
             // 自定义一个都没勾：**抛异常**，不再静默回退到全部模式（2026-12-06 改）。
             //
