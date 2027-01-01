@@ -319,16 +319,10 @@ public sealed class WheaMonitor : IDisposable
         _stopping = true;
         StopTimer(ref _flushTimer);
         StopTimer(ref _livenessTimer);
-        try
-        {
-            if (_watcher != null)
-            {
-                _watcher.Enabled = false;
-                _watcher.EventRecordWritten -= OnEventRecordWritten;
-                _watcher.Dispose();
-            }
-        }
-        catch { }
+        // 三步各自独立 try：Enabled=false 抛异常不能跳过退订与 Dispose。
+        try { if (_watcher != null) _watcher.Enabled = false; } catch { }
+        try { if (_watcher != null) _watcher.EventRecordWritten -= OnEventRecordWritten; } catch { }
+        try { _watcher?.Dispose(); } catch { }
         _watcher = null;
         // ② 等订阅回调收尾。超时不能装作没有：如实记为间断，说明这一轮末尾可能漏了事件。
         if (!WaitForInFlight(StopWaitMs))

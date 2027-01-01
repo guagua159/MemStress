@@ -142,6 +142,9 @@ public sealed partial class ExternalTool
         {
             result.TimedOut = !ct.IsCancellationRequested;
             KillQuietly(proc);
+            // 杀后等待退出并排空异步输出事件（无参 WaitForExit 才会等流读完成），
+            // 否则上层 using 释放 StreamWriter 后，迟到回调仍写已释放 writer。
+            try { if (proc.WaitForExit(3000)) proc.WaitForExit(); } catch { }
             result.ExitCode = -1;
         }
     }
@@ -200,44 +203,58 @@ public sealed partial class ExternalTool
         using var errWriter = new StreamWriter(errPath, false, new UTF8Encoding(false)) { AutoFlush = true };
 
         var errLines = new List<string>();
+        int writersClosed = 0;
         string workDir = Path.GetDirectoryName(exePath) ?? sessionDir;
         using var proc = StartRedirected(exePath, args.ToList(), workDir, Id, isYc: false, beforeYc: null,
             onLine,
             onOutLine: data =>
             {
-                lock (outWriter) outWriter.WriteLine(data);
+                lock (outWriter) { if (Volatile.Read(ref writersClosed) == 0) outWriter.WriteLine(data); }
                 onLine(data);
             },
             onErrorLine: (_, e) =>
             {
                 if (e.Data == null) return;
-                lock (errWriter) errWriter.WriteLine(e.Data);
-                lock (errLines) errLines.Add(e.Data);
+                lock (errWriter)
+                {
+                    if (Volatile.Read(ref writersClosed) == 0)
+                    {
+                        errWriter.WriteLine(e.Data);
+                        lock (errLines) errLines.Add(e.Data);
+                    }
+                }
                 onLine("[stderr] " + e.Data);
             });
 
         await WaitOrKillAsync(proc, timeoutSeconds, ct, result, flushPendingOutput: true).ConfigureAwait(false);
 
-        var errText = string.Join(" | ", errLines.Take(3));
-        result.Summary = result.TimedOut
-            ? $"超时 {timeoutSeconds}s 后终止"
-            : $"退出码 {result.ExitCode}" + (errText.Length > 0 ? $"，stderr: {errText}" : "");
-        UntrackProcess(Id);
-
-        // 归档工具自己写的日志（y-cruncher 的 stress 模式只认 logfile: 启动选项，标准输出重定向拿不到内容）
-        foreach (var glob in ArtifactGlobs)
+        try
         {
-            try
+            var errText = string.Join(" | ", errLines.Take(3));
+            result.Summary = result.TimedOut
+                ? $"超时 {timeoutSeconds}s 后终止"
+                : $"退出码 {result.ExitCode}" + (errText.Length > 0 ? $"，stderr: {errText}" : "");
+            UntrackProcess(Id);
+
+            // 归档工具自己写的日志（y-cruncher 的 stress 模式只认 logfile: 启动选项，标准输出重定向拿不到内容）
+            foreach (var glob in ArtifactGlobs)
             {
-                foreach (var f in Directory.GetFiles(workDir, glob))
+                try
                 {
-                    string dest = Path.Combine(sessionDir, $"{tag}.{Path.GetFileName(f)}");
-                    File.Copy(f, dest, overwrite: true);
-                    result.Summary += $"；工具日志已归档 {Path.GetFileName(dest)}";
+                    foreach (var f in Directory.GetFiles(workDir, glob))
+                    {
+                        string dest = Path.Combine(sessionDir, $"{tag}.{Path.GetFileName(f)}");
+                        File.Copy(f, dest, overwrite: true);
+                        result.Summary += $"；工具日志已归档 {Path.GetFileName(dest)}";
+                    }
                 }
+                catch { /* 归档失败不影响结论，日志里已有 stdout/stderr */ }
             }
-            catch { /* 归档失败不影响结论，日志里已有 stdout/stderr */ }
+            return result;
         }
-        return result;
+        finally
+        {
+            Volatile.Write(ref writersClosed, 1);
+        }
     }
 }

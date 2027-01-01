@@ -201,9 +201,25 @@ public static class YcRunner
     /// 这一段只是在等「确认」——所以在 UI 线程（关窗清理）上要传更短的值：
     /// 等 20 秒不会多杀一个进程，只会让窗口卡住 20 秒。
     /// </param>
+    /// <param name="killByPid">按 PID 终止进程的可注入委托，默认用真实 <see cref="Process.Kill(bool)"/>。</param>
+    /// <param name="isRunning">按 PID 查询是否仍在运行，默认走真实 <see cref="Process.GetProcessById(int)"/>（查不到时保守视为仍在运行）。</param>
     public static YcCleanupResult StopAll(YcSessionOwnership ownership, Process? parent,
-        Func<IEnumerable<YcProcessInfo>>? provider = null, TimeSpan? confirmBudget = null)
+        Func<IEnumerable<YcProcessInfo>>? provider = null, TimeSpan? confirmBudget = null,
+        Action<int>? killByPid = null, Func<int, bool>? isRunning = null)
     {
+        killByPid ??= static pid =>
+        {
+            using var p = Process.GetProcessById(pid);
+            p.Kill(entireProcessTree: true);
+        };
+        // 查不到状态时保守按「未退出」处理（返回 true），宁可误报残留也不把状态不明说成干净。
+        isRunning ??= static pid =>
+        {
+            try { using var p = Process.GetProcessById(pid); return !p.HasExited; }
+            catch (ArgumentException) { return false; }
+            catch { return true; }
+        };
+
         var result = new YcCleanupResult();
         var processes = (provider ?? Enumerate)().ToList();
 
@@ -219,12 +235,16 @@ public static class YcRunner
             {
                 try
                 {
-                    using var proc = Process.GetProcessById(p.Pid);
-                    proc.Kill(entireProcessTree: true);
+                    killByPid(p.Pid);
                     result.Killed.Add(p.Pid);
                 }
                 catch (ArgumentException) { /* 已退出 */ }
-                catch { }
+                catch
+                {
+                    // Kill 失败（拒绝访问/安全软件拦截等）：若不入残留清单，确认循环不会查它，
+                    // Clean 会在进程仍活着时返回 true，报告写成「已全部退出」。
+                    if (!result.Residue.Contains(p.Pid)) result.Residue.Add(p.Pid);
+                }
             }
             else if (decision is YcKillDecision.SkipForeignOwner or YcKillDecision.SkipPidReused)
             {
@@ -242,25 +262,22 @@ public static class YcRunner
                 result.Killed.Add(parent.Id);
             }
         }
-        catch { }
+        catch { if (!result.Residue.Contains(parent!.Id)) result.Residue.Add(parent.Id); }
 
-        // 等本轮进程真正消失。只按已知 PID 查，不再全量枚举。
+        // 等本轮进程真正消失（含 Kill 失败待复查的 PID）。只按已知 PID 查，不再全量枚举。
+        var tracked = result.Killed.Concat(result.Residue).Distinct().ToList();
         var deadline = DateTime.UtcNow + (confirmBudget ?? TimeSpan.FromSeconds(20));
-        while (DateTime.UtcNow < deadline)
+        while (true)
         {
             var left = new List<int>();
-            foreach (int pid in result.Killed)
+            foreach (int pid in tracked)
             {
-                try
-                {
-                    using var p = Process.GetProcessById(pid);
-                    if (!p.HasExited) left.Add(pid);
-                }
-                catch (ArgumentException) { }
-                catch { }
+                bool alive;
+                try { alive = isRunning(pid); } catch { alive = true; }
+                if (alive) left.Add(pid);
             }
             result.Residue = left;
-            if (left.Count == 0) break;
+            if (left.Count == 0 || DateTime.UtcNow >= deadline) break;
             Thread.Sleep(300);
         }
 
