@@ -31,7 +31,7 @@ set -u
 # 是**检测力的断言**——它们守的正是「模式有没有写坏隔壁块」「校验范围是否与声称一致」，
 # 而矩阵验的是「注入能否检出」，两者互补。改测试可能让某个断言失效或漏掉新缺陷，
 # 必须连带跑矩阵确认检测力没退化。
-SENSITIVE='^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError|ErrorDistribution)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|tests/MemStress\.Tests/.*|scripts/matrix-test\.sh|\.github/workflows/ci\.yml)$'
+SENSITIVE='^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError|ErrorDistribution)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|tests/MemStress\.Tests/.*|scripts/(matrix-test\.sh|should-run-matrix\.sh|verify\.ps1)|\.github/workflows/ci\.yml)$'
 
 EVENT=${EVENT:-}
 BASE=${BASE:-}
@@ -79,14 +79,25 @@ if [ -z "$HEAD" ] || ! git rev-parse --verify --quiet "$HEAD^{commit}" > /dev/nu
   exit 0
 fi
 
-CHANGED=$(git diff --name-only "$BASE" "$HEAD")
+rc=0
+CHANGED=$(git diff --name-only "$BASE" "$HEAD") || rc=$?
+if [ "$rc" -ne 0 ]; then
+  emit true "git diff 失败（退出码 $rc），门控故障"
+  exit 2
+fi
 if [ -z "$CHANGED" ]; then
   emit true "没有检测到文件变化，保守全跑"
   exit 0
 fi
 
-HITS=$(printf '%s\n' "$CHANGED" | grep -E "$SENSITIVE" || true)
-if [ -n "$HITS" ]; then
+# 区分 grep 退出码：0=有命中，1=无命中，>=2=正则非法/工具异常。
+# 旧写法 `|| true` 把 rc=2 也压成 0，HITS 为空后被误判成「改动不涉及检测力」而跳过矩阵。
+rc=0
+HITS=$(printf '%s\n' "$CHANGED" | grep -E "$SENSITIVE") || rc=$?
+if [ "$rc" -gt 1 ]; then
+  emit true "门控 grep 异常（退出码 $rc），保守要求全跑"
+  exit 2
+elif [ -n "$HITS" ]; then
   emit true "命中检测力相关文件：$(printf '%s' "$HITS" | tr '\n' ' ')"
 else
   emit false "本次改动不涉及检测力（共 $(printf '%s\n' "$CHANGED" | wc -l | tr -d ' ') 个文件）"

@@ -162,11 +162,20 @@ jobs:
           HEAD: ${{ github.sha }}
           FORCE: ${{ inputs.force_matrix || 'false' }}
         run: |
-          set -u
-          out=$(bash scripts/should-run-matrix.sh)
+          set -euo pipefail
+          rc=0
+          out=$(bash scripts/should-run-matrix.sh) || rc=$?
           echo "$out"
-          run=$(echo "$out" | grep -oP '^run=\K(true|false)' | head -1)
-          reason=$(echo "$out" | grep -oP '^reason=\K.*' | head -1)
+          run=$(printf '%s\n' "$out" | grep -oP '^run=\K(true|false)' | head -1 || true)
+          reason=$(printf '%s\n' "$out" | grep -oP '^reason=\K.*' | head -1 || true)
+          case "$run" in
+            true|false) ;;
+            *) echo "::error::矩阵门控输出非法 run='${run}'"; exit 1 ;;
+          esac
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::矩阵门控脚本异常退出（rc=$rc），拒绝把门控故障当成矩阵跳过或矩阵通过"
+            exit "$rc"
+          fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "reason=$reason" >> "$GITHUB_OUTPUT"
           echo "### 故障注入矩阵：$([ "$run" = "true" ] && echo 执行 || echo 跳过)" >> "$GITHUB_STEP_SUMMARY"
