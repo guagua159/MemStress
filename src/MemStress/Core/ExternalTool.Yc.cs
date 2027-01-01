@@ -65,16 +65,23 @@ public sealed partial class ExternalTool
         // 就取消等待、按被中止处理。实测（v1 的标志位方案）证明 flag 传不到已挂起的
         // await——必须用取消才能打断它。
         using var launcherDeathCts = new CancellationTokenSource();
-            var poller = Task.Run(async () =>
+        var poller = Task.Run(async () =>
+        {
+            DateTime lastObserveUtc = DateTime.MinValue;
+            while (!pollCts.IsCancellationRequested)
             {
-                while (!pollCts.IsCancellationRequested)
+                try
                 {
-                    try
+                    // 归属账本的全量进程枚举降为每 2 秒一次：Enumerate 要对每个进程读 MainModule 与
+                    // StartTime（System.Management/句柄开销大），每秒一次纯属浪费。而 StopAll 在
+                    // 最终清理前会自己全量枚举并 Observe 一次，漏掉窗口内的登记不影响收尾归属判断。
+                    // 日志增量、状态刷新和启动器退出检测仍保持每秒一次。
+                    if (DateTime.UtcNow - lastObserveUtc >= TimeSpan.FromSeconds(2))
                     {
-                        // 启动器活着的时候持续登记：父进程一旦退出，没登记过的子进程
-                        // 就再也无法证明归属，只能如实报告为残留。
                         ownership.Observe(YcRunner.Enumerate());
-                        var fresh = tail.Poll();
+                        lastObserveUtc = DateTime.UtcNow;
+                    }
+                    var fresh = tail.Poll();
                     foreach (var line in fresh) onLine(line);
                     onStatus(tail.StatusLine());
                     if (tail.Finished) break;
