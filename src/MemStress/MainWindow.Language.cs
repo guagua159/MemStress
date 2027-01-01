@@ -74,6 +74,9 @@ public partial class MainWindow
                 UiLanguage.L("Label.PageDetail", info["numaNodes"]);
         }
         LogDirText.Text = UiLanguage.L("Label.LogRoot") + $": {AppPaths.LogsRoot}";
+
+        // 进度行含代码拼入的模式名/停止状态，切语言后也要立即换语言（停止后定时器已停，同样靠这里刷）。
+        if (_lastSnapshot is { } snap) UpdateProgress(snap);
     }
 
     /// <summary>启动时检测到的「上次异常结束」的会话。存下来供报告引用——

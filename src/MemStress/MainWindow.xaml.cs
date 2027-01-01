@@ -871,9 +871,33 @@ private bool _finalWheaMonitoringGap;
     private void UpdateProgress(Metrics m)
     {
         Progress.Value = m.Percent;
-        // 时长只到秒：TimeSpan 默认 ToString 会带出 7 位小数秒（00:02:25.8915916），
-        // 进度行上没有任何读它的人，只留 时:分:秒，与顶部「已运行」一栏一致。
-        ProgressText.Text = UiLanguage.L("Progress.Current", m.Percent, m.BytesTotal / Metrics.BytesPerGiB, _lastElapsed.ToString(@"hh\:mm\:ss"));
+        ProgressText.Text = BuildProgressLine(m, _running,
+            (key, args) => UiLanguage.L(key, args), Patterns.ShortName);
+    }
+
+    /// <summary>
+    /// 进度条下方小字：当前轮进度 + 当前实际在跑的模式（多个 worker 错峰时用「 / 」并列去重）。
+    /// 不再重复顶部「已运行」时长；Retention 静置段追加本批静置的结束倒计时，
+    /// 让用户看得出软件正在按秒推进而不是卡死。停止后如实写「已停止」，不冒充仍在跑。
+    /// </summary>
+    internal static string BuildProgressLine(Metrics m, bool uiRunning,
+        Func<string, object?[], string> loc, Func<PatternKind, string> patternName)
+    {
+        if (!uiRunning)
+            return loc("Progress.Stopped", new object?[] { m.Percent, m.BytesTotal / Metrics.BytesPerGiB });
+
+        string status = m.RunningPatterns.Length == 0
+            ? loc("Progress.ModePending", Array.Empty<object?>())
+            : string.Join(" / ", m.RunningPatterns.Select(patternName));
+
+        string line = loc("Progress.Current", new object?[] { m.Percent, m.BytesTotal / Metrics.BytesPerGiB, status });
+        if (uiRunning && m.RetentionSettling && m.RetentionSettleRemainingSeconds > 0)
+        {
+            int sec = m.RetentionSettleRemainingSeconds;
+            string countdown = TimeSpan.FromSeconds(sec).ToString(sec >= 3600 ? @"hh\:mm\:ss" : @"mm\:ss");
+            line += " · " + loc("Progress.SettleCountdown", new object[] { countdown });
+        }
+        return line;
     }
 
     /// <summary>

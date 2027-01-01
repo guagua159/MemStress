@@ -170,6 +170,9 @@ public sealed unsafe partial class StressEngine
         if (!sleepBlocked)
             StatusChanged?.Invoke(UiLanguage.L("Status.SleepNotBlocked"));
 
+        long deadline = System.Diagnostics.Stopwatch.GetTimestamp()
+                        + (long)((double)plan.Seconds * System.Diagnostics.Stopwatch.Frequency);
+        Volatile.Write(ref _workerSettleDeadlines[workerIndex], deadline);
         try
         {
             // WaitHandle.WaitOne 会在取消时立刻返回 false。
@@ -179,6 +182,7 @@ public sealed unsafe partial class StressEngine
         }
         finally
         {
+            Volatile.Write(ref _workerSettleDeadlines[workerIndex], 0L);
             Native.AllowSleep();
         }
         return true;

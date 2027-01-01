@@ -49,6 +49,12 @@ public sealed unsafe partial class StressEngine : IDisposable
     private int _workersWithFullPass;
     /// <summary>每个 worker 已完成的整轮数（按 worker 下标）。</summary>
     private int[] _passesPerWorker = Array.Empty<int>();
+    /// <summary>每个 worker 当前正在跑的模式（PatternKind 整数值，-1 = 空闲/未在跑块）。
+    /// 只在每个 (模式, 块) 开始前写一次，块粒度，不进切片热循环。</summary>
+    private int[] _workerPatterns = Array.Empty<int>();
+    /// <summary>每个 worker 当前 Retention 静置截止的 Stopwatch 时间戳（0 = 未在静置）。
+    /// 用单调时钟而不是 DateTime，避免改系统时间/NTP 校时让倒计时跳变。</summary>
+    private long[] _workerSettleDeadlines = Array.Empty<long>();
     private readonly object _reportLock = new();
     private readonly Dictionary<(int, string), int> _reportedPerScope = new();
     /// <summary>已逐条上报过的 (块, 模式, 绝对地址)，用于跨轮去重。</summary>
@@ -228,6 +234,9 @@ public sealed unsafe partial class StressEngine : IDisposable
         _running = true;
         _threads = new Thread[threads];
         _passesPerWorker = new int[threads];
+        _workerPatterns = new int[threads];
+        Array.Fill(_workerPatterns, -1);
+        _workerSettleDeadlines = new long[threads];
         // 存活计数按**真正启动成功**的线程累加：若中途 Thread.Start 抛异常，
         // 按 threads 预置的计数永远减不到 0，Finish() 不会被调用，引擎会一直停在
         // 「运行中」——调用方等不到收尾。
@@ -305,6 +314,7 @@ public sealed unsafe partial class StressEngine : IDisposable
                         // RunOne 返回 false = 本 (模式, 块) 没能完成覆盖（目前只有 Retention
                         // 静置预算不足这一种）。预算只会越用越少，本 worker 后续块同样跑不完，
                         // 继续只会白写数据，因此直接结束本 worker；它不会计入「跑完首轮」。
+                        Volatile.Write(ref _workerPatterns[workerIndex], (int)pat);
                         if (!RunOne(pat, block, pass, corrupt, workerIndex, ct)) return;
                         // 崩溃取证：每跑完一个 (模式, 块) 写一次心跳。放在这里而不是 RunOne 内的
                         // 切片循环里——那是每 4 MiB 一次，快机器上一秒能写几十次，而心跳的价值
@@ -340,6 +350,8 @@ public sealed unsafe partial class StressEngine : IDisposable
         }
         finally
         {
+            Volatile.Write(ref _workerPatterns[workerIndex], -1);
+            Volatile.Write(ref _workerSettleDeadlines[workerIndex], 0L);
             // 最后一个退出的 worker 负责把引擎置为停止态，界面才能自然收尾并写出正确结论。
             if (Interlocked.Decrement(ref _workersAlive) == 0) Finish();
         }

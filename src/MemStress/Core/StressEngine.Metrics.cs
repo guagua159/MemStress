@@ -22,6 +22,32 @@ public sealed unsafe partial class StressEngine
     {
         long passTotal = PassEffectiveBytes();
         long done = Interlocked.Read(ref _bytesDone);
+        var runningPatterns = new List<PatternKind>();
+        bool settling = false;
+        int settleRemaining = 0;
+        if (_running)
+        {
+            var pats = _workerPatterns;
+            for (int i = 0; i < pats.Length; i++)
+            {
+                int p = Volatile.Read(ref pats[i]);
+                if (p >= 0 && p <= (int)PatternKind.Retention)
+                {
+                    var k = (PatternKind)p;
+                    if (!runningPatterns.Contains(k)) runningPatterns.Add(k);
+                }
+            }
+            var deadlines = _workerSettleDeadlines;
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int i = 0; i < deadlines.Length; i++)
+            {
+                long leftTicks = Volatile.Read(ref deadlines[i]) - now;
+                if (leftTicks <= 0) continue;
+                settling = true;
+                int sec = (int)Math.Ceiling(leftTicks / (double)System.Diagnostics.Stopwatch.Frequency);
+                if (sec > settleRemaining) settleRemaining = sec;
+            }
+        }
         return new Metrics
         {
             Elapsed = _running ? _clock.Elapsed : _finalElapsed,
@@ -29,7 +55,10 @@ public sealed unsafe partial class StressEngine
             BytesTotal = passTotal,
             Errors = Interlocked.Read(ref _errors),
             SlowestWorkerPasses = SlowestWorkerPasses,
-            ActivePatterns = _opt.Patterns
+            ActivePatterns = _opt.Patterns,
+            RunningPatterns = runningPatterns.ToArray(),
+            RetentionSettling = settling,
+            RetentionSettleRemainingSeconds = settleRemaining
         };
     }
 }

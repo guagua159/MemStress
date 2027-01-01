@@ -334,7 +334,10 @@
  <s:String x:Key="CrossCheck.NotFoundHint">未找到 y-cruncher.exe：把它放到 tools\ycruncher\ 后重启本程序即可启用。</s:String>
  <s:String x:Key="Alloc.Done">已分配 {0} MiB&#10;{1}</s:String>
  <s:String x:Key="Alloc.Released">已释放（测试结束）</s:String>
- <s:String x:Key="Progress.Current">当前轮进度 {0:F1}% · 单轮 {1:F2} GiB · 已运行 {2}</s:String>
+ <s:String x:Key="Progress.Current">当前轮进度 {0:F1}% · 单轮 {1:F2} GiB · 当前模式：{2}</s:String>
+ <s:String x:Key="Progress.Stopped">当前轮进度 {0:F1}% · 单轮 {1:F2} GiB · 已停止</s:String>
+ <s:String x:Key="Progress.ModePending">准备中</s:String>
+ <s:String x:Key="Progress.SettleCountdown">静置倒计时 {0}</s:String>
  <s:String x:Key="Whea.EventLine">事件 {0}（{1}）于 {2:HH:mm:ss}：{3}</s:String>
  <s:String x:Key="Chunk.RecommendFailed">自动推荐失败，沿用默认值：{0}</s:String>
  <s:String x:Key="Report.Written">报告已写入 {0}</s:String>

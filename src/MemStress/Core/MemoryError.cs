@@ -63,6 +63,15 @@ public sealed class Metrics
     public double Percent => BytesTotal > 0 ? BytesDone % BytesTotal * 100.0 / BytesTotal : 0;
     public string[] ActivePatterns { get; init; } = Array.Empty<string>();
 
+    /// <summary>Snapshot 时各 worker 实际正在执行的模式（去重）。引擎未在运行或尚无 worker 进入块时为空。
+    /// 与 <see cref="ActivePatterns"/>（配置勾选的全部模式）区分开，供界面如实显示「当前模式」。</summary>
+    public PatternKind[] RunningPatterns { get; init; } = Array.Empty<PatternKind>();
+    /// <summary>Snapshot 时是否有 worker 正处于 Retention 静置段。</summary>
+    public bool RetentionSettling { get; init; }
+    /// <summary>仍在静置的 worker 中最晚结束的那段静置剩余秒数（0 = 未在静置）。
+    /// Retention 按总时长反复跑「写→静置→回读」，不存在整模式固定结束点，故倒计时口径为当前本批静置收尾。</summary>
+    public int RetentionSettleRemainingSeconds { get; init; }
+
     /// <summary>
     /// 把字节数格式化成带自适应单位的字符串。
     ///

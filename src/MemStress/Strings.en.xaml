@@ -339,7 +339,10 @@ Memory {1} · {2} cores · {3}
  <s:String x:Key="CrossCheck.NotFoundHint">y-cruncher.exe not found: put it under tools\ycruncher\ and restart to enable.</s:String>
  <s:String x:Key="Alloc.Done">Allocated {0} MiB&#10;{1}</s:String>
  <s:String x:Key="Alloc.Released">Released (test ended)</s:String>
- <s:String x:Key="Progress.Current">Pass progress {0:F1}% · {1:F2} GiB per pass · running {2}</s:String>
+ <s:String x:Key="Progress.Current">Pass progress {0:F1}% · {1:F2} GiB per pass · mode: {2}</s:String>
+ <s:String x:Key="Progress.Stopped">Pass progress {0:F1}% · {1:F2} GiB per pass · stopped</s:String>
+ <s:String x:Key="Progress.ModePending">Preparing</s:String>
+ <s:String x:Key="Progress.SettleCountdown">settle countdown {0}</s:String>
  <s:String x:Key="Whea.EventLine">Event {0} ({1}) at {2:HH:mm:ss}: {3}</s:String>
  <s:String x:Key="Chunk.RecommendFailed">Auto-recommend failed, using default: {0}</s:String>
  <s:String x:Key="Report.Written">Report written to {0}</s:String>
