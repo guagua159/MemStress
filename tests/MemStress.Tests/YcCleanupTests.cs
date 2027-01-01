@@ -104,4 +104,69 @@ public sealed class YcCleanupTests
         Assert.Equal(new[] { 3001 }, result.Unowned);
         Assert.False(result.Clean); // 有归属不明未处理进程，不能报 Clean
     }
+
+    [Fact]
+    public void Registry_ConcurrentRunsSameToolDoNotOverwriteOrUntrackEachOther()
+    {
+        var reg = new ToolRunRegistry();
+        var ownA = new YcSessionOwnership(100, T0);
+        var ownB = new YcSessionOwnership(200, T0);
+
+        Guid tokenA = reg.Add(null, isYc: true, ownA);
+        Guid tokenB = reg.Add(null, isYc: true, ownB);
+        Assert.Equal(2, reg.Count);
+        Assert.NotEqual(tokenA, tokenB);
+
+        // A 先结束注销：B 必须还在；A 改账本也不会碰到 B。
+        reg.Remove(tokenA);
+        Assert.Equal(1, reg.Count);
+        var other = new YcSessionOwnership(300, T0);
+        reg.SetOwnership(tokenB, other);
+
+        var left = reg.DrainAll();
+        Assert.Single(left);
+        Assert.Same(other, left[0].Ownership);
+        Assert.Equal(0, reg.Count);
+    }
+
+    [Fact]
+    public void Registry_RemoveUnknownOrDuplicateIsIdempotent()
+    {
+        var reg = new ToolRunRegistry();
+        Guid t = reg.Add(null, isYc: false);
+        reg.Remove(t);
+        reg.Remove(t);
+        reg.SetOwnership(t, new YcSessionOwnership(1, T0)); // 已移除的令牌改账本不应抛异常
+        Assert.Empty(reg.DrainAll());
+    }
+
+    [Fact]
+    public void Ownership_ReusedParentPidInSnapshot_DoesNotClaimItsChildren()
+    {
+        var own = new YcSessionOwnership(1000, T0);
+        var parent = Worker(2001, 1000);
+        own.Observe(new[] { parent });
+        Assert.True(own.Decide(Worker(2005, 2001)).ToString() == "Kill");
+
+        // 下一轮快照：父 PID 2001 的启动时间变了（被新进程复用），其子进程不能判给本轮。
+        var reusedParent = Worker(2001, 9999, T0.AddSeconds(50));
+        var newChild = Worker(2005, 2001, T0.AddSeconds(55));
+        own.Observe(new[] { reusedParent, newChild });
+        Assert.Equal(YcKillDecision.SkipForeignOwner, own.Decide(newChild));
+    }
+
+    [Fact]
+    public void Ownership_ReusedLauncherPidInSnapshot_DoesNotClaimItsChildren()
+    {
+        var own = new YcSessionOwnership(1000, T0);
+        var launcher = new YcProcessInfo { Pid = 1000, ParentPid = 1, ImagePath = @"C:\tools\y-cruncher.exe", StartTimeUtc = T0 };
+        own.Observe(new[] { launcher, Worker(2001, 1000) });
+        Assert.Equal(YcKillDecision.Kill, own.Decide(Worker(2002, 1000)));
+
+        // 启动器 PID 被复用（启动时间不同于首次观察）。
+        var fakeLauncher = new YcProcessInfo { Pid = 1000, ParentPid = 1, ImagePath = @"C:\tools\y-cruncher.exe", StartTimeUtc = T0.AddMinutes(5) };
+        var orphanChild = Worker(2003, 1000, T0.AddMinutes(6));
+        own.Observe(new[] { fakeLauncher, orphanChild });
+        Assert.Equal(YcKillDecision.SkipForeignOwner, own.Decide(orphanChild));
+    }
 }

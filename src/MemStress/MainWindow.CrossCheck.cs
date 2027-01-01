@@ -126,6 +126,7 @@ public partial class MainWindow
         // StartButton_Click 会 Dispose 掉本方法正持有的 _crossCheckCts、本方法的 finally
         // 还会把新压测的 StopButton/StatusText 覆盖掉。
         StartButton.IsEnabled = false;
+        RefreshYcRunButtonState();
 
         // 重新启用停止按钮：StopInternal 在压测收尾时把它置灰了，但交叉验证可能
         // 跑十几分钟（深度档更久），期间用户没有任何办法中止 y-cruncher，只能关窗口。
@@ -211,6 +212,7 @@ public partial class MainWindow
         // 外部维度进入终态：换一份快照副本，内存/监控/执行完整性三个维度原样保留。
         if (_finalOutcome != null) _finalOutcome = _finalOutcome.WithCrossCheck(_crossCheck);
         StartButton.IsEnabled = CheckedPatterns().Length > 0;
+        RefreshYcRunButtonState();
         // 交叉验证结束后停止按钮回到禁用态：压测已经停了，没有东西可停。
         StopButton.IsEnabled = false;
         StatusText.Text = UiLanguage.L("Status.Stopped");

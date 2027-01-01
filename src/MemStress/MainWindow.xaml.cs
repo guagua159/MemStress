@@ -519,6 +519,7 @@ private bool _finalWheaMonitoringGap;
         StartButton.IsEnabled = false;
         StopButton.IsEnabled = true;
         _running = true;
+        RefreshYcRunButtonState();
         _stopRequestedDuringStart = false;
         _startedAt = DateTime.Now;
         // 新一轮开始：清掉上一轮的交叉验证结论，否则报告会混进上一次的结果。
@@ -588,6 +589,7 @@ private bool _finalWheaMonitoringGap;
             var failedEngine = sessionEngine;
             var failedWhea = sessionWhea;
             _running = false;
+            RefreshYcRunButtonState();
             _timer.Stop();
             // 只有窗口上挂着的仍是本轮对象才置空；新一轮已经开始就一根手指都不碰。
             if (ReferenceEquals(_engine, failedEngine)) _engine = null;
@@ -690,6 +692,7 @@ private bool _finalWheaMonitoringGap;
     {
         if (!_running) return Task.CompletedTask;
         _running = false;
+        RefreshYcRunButtonState();
         _timer.Stop();
         // 每轮捕获本轮自己的对象：下面的后台释放只能作用于它们。
         // 早先释放任务直接读 _engine / _whea 字段，若用户已重新开始下一轮，
@@ -853,6 +856,7 @@ private bool _finalWheaMonitoringGap;
             // 写不写「结论待定」的非终态报告。触发条件与改动前保持一致
             // （启动时勾了交叉验证就排入），不在本轮改变「何时跑第二工具」。
             _crossCheckQueued = opt?.CrossCheck == true;
+            RefreshYcRunButtonState();
             var released = StopInternal();
 
             // 自研压测自然跑完后，若用户勾了交叉验证，接着跑第二工具。

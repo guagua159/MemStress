@@ -11,50 +11,19 @@ namespace MemStress.Core;
 /// </summary>
 public sealed partial class ExternalTool
 {
-    /// <summary>
-    /// 按工具 id 登记的运行句柄，一张表同时承担两件事：
-    /// 一是界面判断「这个工具在不在跑」，二是主程序退出时把所有子进程带走。
-    /// 早期这里是两套登记（HashSet&lt;Process&gt; + 按 id 的字典），各自增删容易漏掉一边，
-    /// 漏掉的那一边就会变成孤儿进程，现已合并为一套。
-    /// </summary>
-    private sealed class ToolHandle
-    {
-        public Process? Proc;
-        /// <summary>y-cruncher 的本轮归属账本；其它工具为 null。</summary>
-        public YcSessionOwnership? Ownership;
-        public bool IsYc;
-    }
+    private static readonly ToolRunRegistry _registry = new();
 
-    private static readonly Dictionary<string, ToolHandle> _handles = new();
+    /// <summary>登记一次运行并返回它的唯一令牌；同 id 并发运行各占一个条目，互不覆盖。</summary>
+    private static Guid TrackProcess(Process proc, bool isYc, YcSessionOwnership? before = null)
+        => _registry.Add(proc, isYc, before);
 
-    private static void TrackProcess(string id, Process proc, bool isYc, YcSessionOwnership? before = null)
-    {
-        lock (_handles)
-        {
-            _handles[id] = new ToolHandle { Proc = proc, IsYc = isYc, Ownership = before };
-        }
-    }
+    /// <summary>启动器拿到真实 PID 后换掉占位账本（只更新本运行的条目）。</summary>
+    private static void TrackOwnership(Guid token, YcSessionOwnership ownership)
+        => _registry.SetOwnership(token, ownership);
 
-    /// <summary>启动器拿到真实 PID 后换掉占位账本。</summary>
-    private static void TrackOwnership(string id, YcSessionOwnership ownership)
-    {
-        lock (_handles)
-        {
-            if (_handles.TryGetValue(id, out var h)) h.Ownership = ownership;
-        }
-    }
+    /// <summary>只注销本运行的令牌，不会误删同工具其它仍在运行的条目。</summary>
+    private static void UntrackProcess(Guid token) => _registry.Remove(token);
 
-    private static void UntrackProcess(string id)
-    {
-        lock (_handles) _handles.Remove(id);
-    }
-
-    /// <summary>
-    /// 终止所有仍在运行的外部工具（含其子进程树）。主程序退出时调用。
-    ///
-    /// 注释顺序说明：下面那段「尽力终止整棵进程树」是 KillQuietly 的文档，
-    /// 早先被误放在 KillRunning 的 summary 之后，成了「一个方法挂两条 summary」。
-    /// </summary>
     /// <summary>
     /// 尽力终止整棵进程树。失败一律忽略——调用点都在清理路径上，
     /// 此时进程可能已自行退出、句柄可能已失效，抛出来只会掩盖真正的错误。
@@ -67,13 +36,8 @@ public sealed partial class ExternalTool
     /// <summary>终止所有仍在运行的外部工具（含其子进程树）。主程序退出时调用。</summary>
     public static void KillRunning()
     {
-        // 先把快照拷出来再处理：StopAll 要跑几十秒（等进程真正消失），不能握着 _handles 的锁做。
-        List<ToolHandle> handles;
-        lock (_handles)
-        {
-            handles = _handles.Values.ToList();
-            _handles.Clear();
-        }
+        // 先把快照拷出来再处理：StopAll 要跑几十秒（等进程真正消失），不能握着登记表锁做。
+        var handles = _registry.DrainAll();
         foreach (var h in handles)
         {
             // y-cruncher 必须走差集清理：它的工作负载在 Binaries\*.exe 子进程里，
@@ -161,8 +125,8 @@ public sealed partial class ExternalTool
     /// <param name="onOutLine">stdout 行处理。传 null 用默认（直接回调 onLine）；
     /// 通用路径要额外落盘，所以传合并后的处理器。</param>
     /// <exception cref="InvalidOperationException">进程未能启动。</exception>
-    private static Process StartRedirected(string exePath, IReadOnlyList<string> args, string workDir, string id,
-        bool isYc, YcSessionOwnership? beforeYc,
+    private static Process StartRedirected(string exePath, IReadOnlyList<string> args, string workDir,
+        bool isYc, YcSessionOwnership? beforeYc, out Guid runToken,
         Action<string> onLine, Action<string>? onOutLine = null, DataReceivedEventHandler? onErrorLine = null)
     {
         var psi = new ProcessStartInfo
@@ -184,7 +148,7 @@ public sealed partial class ExternalTool
         else proc.ErrorDataReceived += (_, e) => { if (e.Data != null) onLine("[stderr] " + e.Data); };
 
         if (!proc.Start()) throw new InvalidOperationException($"无法启动 {exePath}");
-        TrackProcess(id, proc, isYc: isYc, beforeYc);
+        runToken = TrackProcess(proc, isYc: isYc, beforeYc);
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
         return proc;
@@ -205,7 +169,8 @@ public sealed partial class ExternalTool
         var errLines = new List<string>();
         int writersClosed = 0;
         string workDir = Path.GetDirectoryName(exePath) ?? sessionDir;
-        using var proc = StartRedirected(exePath, args.ToList(), workDir, Id, isYc: false, beforeYc: null,
+        using var proc = StartRedirected(exePath, args.ToList(), workDir, isYc: false, beforeYc: null,
+            out Guid runToken,
             onLine,
             onOutLine: data =>
             {
@@ -226,15 +191,14 @@ public sealed partial class ExternalTool
                 onLine("[stderr] " + e.Data);
             });
 
-        await WaitOrKillAsync(proc, timeoutSeconds, ct, result, flushPendingOutput: true).ConfigureAwait(false);
-
         try
         {
+            await WaitOrKillAsync(proc, timeoutSeconds, ct, result, flushPendingOutput: true).ConfigureAwait(false);
+
             var errText = string.Join(" | ", errLines.Take(3));
             result.Summary = result.TimedOut
                 ? $"超时 {timeoutSeconds}s 后终止"
                 : $"退出码 {result.ExitCode}" + (errText.Length > 0 ? $"，stderr: {errText}" : "");
-            UntrackProcess(Id);
 
             // 归档工具自己写的日志（y-cruncher 的 stress 模式只认 logfile: 启动选项，标准输出重定向拿不到内容）
             foreach (var glob in ArtifactGlobs)
@@ -255,6 +219,62 @@ public sealed partial class ExternalTool
         finally
         {
             Volatile.Write(ref writersClosed, 1);
+            UntrackProcess(runToken);
+        }
+    }
+}
+
+/// <summary>一次外部工具运行的句柄。按实例令牌区分，同工具并发运行各占一条。</summary>
+internal sealed class ToolRunHandle
+{
+    public Guid Token { get; } = Guid.NewGuid();
+    public Process? Proc { get; set; }
+    /// <summary>y-cruncher 的本轮归属账本；其它工具为 null。</summary>
+    public YcSessionOwnership? Ownership { get; set; }
+    public bool IsYc { get; set; }
+}
+
+/// <summary>
+/// 运行中外部工具登记表：以每次运行的 Guid 令牌为键，退出时由 <c>KillRunning</c> 统一带走。
+/// 早先按工具 id 存单个槽位，同 id 并发运行会互相覆盖、先结束者误删后者条目，导致退出清理漏杀。
+/// </summary>
+internal sealed class ToolRunRegistry
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<Guid, ToolRunHandle> _byToken = new();
+
+    public int Count { get { lock (_gate) return _byToken.Count; } }
+
+    public Guid Add(Process? proc, bool isYc, YcSessionOwnership? ownership = null)
+    {
+        var h = new ToolRunHandle { Proc = proc, IsYc = isYc, Ownership = ownership };
+        lock (_gate)
+        {
+            _byToken[h.Token] = h;
+        }
+        return h.Token;
+    }
+
+    public void SetOwnership(Guid token, YcSessionOwnership ownership)
+    {
+        lock (_gate)
+        {
+            if (_byToken.TryGetValue(token, out var h)) h.Ownership = ownership;
+        }
+    }
+
+    public void Remove(Guid token)
+    {
+        lock (_gate) _byToken.Remove(token);
+    }
+
+    public List<ToolRunHandle> DrainAll()
+    {
+        lock (_gate)
+        {
+            var list = _byToken.Values.ToList();
+            _byToken.Clear();
+            return list;
         }
     }
 }

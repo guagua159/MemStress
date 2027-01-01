@@ -49,6 +49,10 @@ public enum YcKillDecision
 public sealed class YcSessionOwnership
 {
     private readonly Dictionary<int, DateTime> _owned = new();
+    /// <summary>最近一次 Observe 快照里各 PID 的启动时间，用于核对父链 PID 是否被复用。</summary>
+    private Dictionary<int, DateTime> _lastSnapshotStart = new();
+    /// <summary>本轮启动器首次观察到的启动时间；用于识别 LauncherPid 被复用。</summary>
+    private DateTime? _launcherStartTimeUtc;
     /// <summary>
     /// 账本锁。<see cref="Observe"/> 由轮询线程每秒调用一次（ExternalTool.Yc.cs:71），
     /// 而 <see cref="YcRunner.StopAll"/> 在另一个线程上 calling 同一本账（用户点停止 /
@@ -100,8 +104,26 @@ public sealed class YcSessionOwnership
             // PID 复用：登记过的 PID 现在指向另一个启动时刻的进程 → 不是我们那个。
             if (_owned.TryGetValue(p.Pid, out DateTime known) && known != p.StartTimeUtc)
                 return YcKillDecision.SkipPidReused;
-            bool descends = p.ParentPid == LauncherPid || _owned.ContainsKey(p.ParentPid);
-            return descends ? YcKillDecision.Kill : YcKillDecision.SkipForeignOwner;
+            if (p.ParentPid == LauncherPid)
+            {
+                // 父链也核对启动时间：若启动器 PID 已退出并被无关进程复用，不能把它的子进程认作本轮。
+                if (_lastSnapshotStart.TryGetValue(p.ParentPid, out DateTime lStart))
+                {
+                    _launcherStartTimeUtc ??= lStart;
+                    if (lStart != _launcherStartTimeUtc.Value)
+                        return YcKillDecision.SkipForeignOwner;
+                }
+                return YcKillDecision.Kill;
+            }
+            if (_owned.TryGetValue(p.ParentPid, out DateTime parentOwnedStart))
+            {
+                // 父 PID 仍在快照里，但启动时间与登记时不一致 → 父 PID 被复用，不认领其子进程。
+                if (_lastSnapshotStart.TryGetValue(p.ParentPid, out DateTime curParentStart)
+                    && curParentStart != parentOwnedStart)
+                    return YcKillDecision.SkipForeignOwner;
+                return YcKillDecision.Kill;
+            }
+            return YcKillDecision.SkipForeignOwner;
         }
     }
 
@@ -115,7 +137,11 @@ public sealed class YcSessionOwnership
         // 「判定 + 登记」这一对操作，不会被轮询线程插进来改到一半。
         lock (_gate)
         {
-            foreach (var p in processes)
+            var list = processes.ToList();
+            var snap = new Dictionary<int, DateTime>(list.Count);
+            foreach (var p in list) snap[p.Pid] = p.StartTimeUtc;
+            _lastSnapshotStart = snap;
+            foreach (var p in list)
                 if (Decide(p) == YcKillDecision.Kill && !_owned.ContainsKey(p.Pid))
                     _owned[p.Pid] = p.StartTimeUtc;
         }

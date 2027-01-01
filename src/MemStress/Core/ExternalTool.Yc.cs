@@ -43,10 +43,13 @@ public sealed partial class ExternalTool
         int preexisting = YcRunner.Enumerate().Count(p => YcSessionOwnership.IsWorkerImage(p.ImagePath));
         if (preexisting > 0) onLine($"[y-cruncher] 启动前已有 {preexisting} 个负载进程，本次不会动它们");
 
-        using var proc = StartRedirected(exePath, args, workDir, Id, isYc: true, beforeYc: ownership, onLine);
+        using var proc = StartRedirected(exePath, args, workDir, isYc: true, beforeYc: ownership,
+            out Guid runToken, onLine);
         ownership = new YcSessionOwnership(proc.Id, sessionStartUtc);
-        TrackOwnership(Id, ownership);
+        TrackOwnership(runToken, ownership);
 
+        try
+        {
         var tail = new YcLogTail(logFile);
         bool userStopped = false;
         bool hardKilled = false;
@@ -179,8 +182,6 @@ public sealed partial class ExternalTool
         // 没看到 Test Finished 就清掉这个 0，让下游按「无证据」处理而不是「通过」。
         if (hardKilled && !tail.Finished) result.ExitCode = -1;
 
-        UntrackProcess(Id);
-
         // 只归档本次这个日志，历史日志不动
         try
         {
@@ -200,6 +201,8 @@ public sealed partial class ExternalTool
         catch (Exception ex) { onLine($"[y-cruncher] 归档失败：{ex.Message}"); }
 
         return result;
+        }
+        finally { UntrackProcess(runToken); }
     }
 
     /// <summary>把清理结果如实说出来：残留与「归属不明所以没碰」是两回事，不能混成一句。</summary>

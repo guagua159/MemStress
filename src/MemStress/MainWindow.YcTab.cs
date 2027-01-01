@@ -41,9 +41,19 @@ public partial class MainWindow
             YcStatusText.Text = UiLanguage.L("Status.YcFound");
             YcStatusText.Foreground = System.Windows.Media.Brushes.SeaGreen;
             YcPathText.Text = exe;
-            YcRunButton.IsEnabled = true;
         }
+        RefreshYcRunButtonState();
         UpdateYcPresetDetail();
+    }
+
+    /// <summary>压测运行中、交叉验证排队或运行中时，禁止手动叠加 y-cruncher（避免抢内存与并发清理混淆）。</summary>
+    private bool IsYcManualRunBlocked()
+        => _running || _crossCheckQueued || _crossCheck.State == CrossCheckState.Running;
+
+    private void RefreshYcRunButtonState()
+    {
+        if (YcRunButton == null) return;
+        YcRunButton.IsEnabled = !IsYcManualRunBlocked() && YcTool?.ResolvePath() != null;
     }
 
     private void YcPreset_Changed(object sender, SelectionChangedEventArgs e)
@@ -69,6 +79,12 @@ public partial class MainWindow
 
     private async void YcRun_Click(object sender, RoutedEventArgs e)
     {
+        if (IsYcManualRunBlocked())
+        {
+            AppendLog("[参数] 压测或交叉验证进行中，已拦截手动启动 y-cruncher（避免两个大内存负载抢物理内存）");
+            return;
+        }
+
         var tool = YcTool;
         string? exe = tool?.ResolvePath();
         if (exe == null)
@@ -111,7 +127,7 @@ public partial class MainWindow
         }
         finally
         {
-            YcRunButton.IsEnabled = true;
+            RefreshYcRunButtonState();
             YcStopButton.IsEnabled = false;
             _ycCts?.Dispose();
             _ycCts = null;
