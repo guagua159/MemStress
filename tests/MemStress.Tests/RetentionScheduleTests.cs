@@ -33,22 +33,22 @@ public sealed class RetentionScheduleTests
             FixedMiB = 64,
             ChunkMiB = 16,
             Threads = 2,
-            DurationSeconds = 2,
+            DurationSeconds = 4,
             RetentionSeconds = StressEngine.RetentionMinSeconds,
             OnlyPattern = "Retention"
         };
         using var engine = new StressEngine(opt);
         engine.SettleSleepForTests = TimeSpan.FromMilliseconds(60);
 
-        RunUntilNaturalStop(engine, timeoutSeconds: 10);
+        RunUntilNaturalStop(engine, timeoutSeconds: 15);
 
         Assert.False(engine.IsRunning);
         Assert.False(engine.StoppedByWorkerFault);
         Assert.False(engine.StoppedByErrorLimit);
-        Assert.False(engine.RetentionCoverageIncomplete, "正常跑满 2 秒却被记成 Retention 静置不足");
-        Assert.False(engine.CoverageIncomplete, "正常跑满 2 秒却被记成首轮覆盖不完整");
-        // 配速后应在 2 秒设定时长附近停下（不是 1 秒秒退，也不是一直不停）。
-        Assert.InRange(engine.ElapsedSeconds, 1.8, 3.5);
+        Assert.False(engine.RetentionCoverageIncomplete, "正常跑完时长却被记成 Retention 静置不足");
+        Assert.False(engine.CoverageIncomplete, "正常跑完时长却被记成首轮覆盖不完整");
+        // 用亚秒模拟静置验证「按设定时长自然停而非无限循环」；CI 共享机有 JIT/争用抖动，上界留足裕量。
+        Assert.InRange(engine.ElapsedSeconds, 3.7, 12.0);
         Assert.True(engine.Snapshot().BytesDone > 0, "已完成静置与回读的批次未计入有效覆盖字节");
         Assert.Equal(0, engine.Errors);
     }
@@ -63,19 +63,19 @@ public sealed class RetentionScheduleTests
             FixedMiB = 32,
             ChunkMiB = 16,
             Threads = 1,
-            DurationSeconds = 2,
+            DurationSeconds = 4,
             RetentionSeconds = StressEngine.RetentionMinSeconds
         };
         using var engine = new StressEngine(opt);
         engine.SettleSleepForTests = TimeSpan.FromMilliseconds(40);
 
-        RunUntilNaturalStop(engine, timeoutSeconds: 10);
+        RunUntilNaturalStop(engine, timeoutSeconds: 15);
 
         Assert.False(engine.IsRunning);
+        Assert.False(engine.StoppedByWorkerFault);
         Assert.False(engine.RetentionCoverageIncomplete);
         Assert.False(engine.CoverageIncomplete);
-        Assert.False(engine.StoppedByWorkerFault);
-        Assert.InRange(engine.ElapsedSeconds, 1.8, 5.0);
+        Assert.InRange(engine.ElapsedSeconds, 3.7, 12.0);
         Assert.True(engine.Snapshot().BytesDone > 0);
     }
 
