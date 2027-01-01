@@ -350,6 +350,8 @@ Memory {1} · {2} cores · {3}
  <s:String x:Key="Dialog.StartFailedTitle">Allocation failed</s:String>
  <s:String x:Key="Dialog.NoPatternSelectedTitle">No test pattern selected</s:String>
  <s:String x:Key="Dialog.NoPatternSelectedBody">Tick at least one test pattern before starting.</s:String>
+ <s:String x:Key="Dialog.RetentionTooShortTitle">Retention duration too short</s:String>
+ <s:String x:Key="Dialog.RetentionTooShortBody">Retention dwell is {0} s, but total duration is only {1} s — not enough for a single full dwell.&#10;Set test duration to at least {2} min, or reduce the retention dwell time.</s:String>
  <s:String x:Key="Dialog.StartFailedBody">Allocation failed: {0}&#10;&#10;Common causes: memory usage too high, page file too small, or no contiguous memory left.&#10;Lower "Memory" and retry.</s:String>
  <s:String x:Key="Dialog.OpenFailedTitle">Open failed</s:String>
   <s:String x:Key="Status.ChunkBackToAuto">Back to auto: {0} MiB</s:String>

@@ -4,80 +4,37 @@ using Xunit;
 namespace MemStress.Tests;
 
 /// <summary>
-/// 静置预算判定（<c>StressEngine.PlanSettle</c>）的纯函数测试。
-///
-/// 守的是「Retention 静置不足却被当成完整覆盖」这类缺陷：预算不够时立即回读
-/// 测不出保持力，块必须标成未完成。这里不真睡——判定不依赖时钟，直接钉住规则。
+/// Retention「一轮一次静置」规则测试：
+/// 每次纯静置严格等于 RetentionSeconds 不翻倍，两种背景在同一次静置里同时存在；
+/// 新起一轮前只在预算容得下完整一趟时才启动，不砍短凑数、不超时硬塞。
 /// </summary>
 public sealed class RetentionSettleBudgetTests
 {
     [Fact]
-    public void BudgetExhausted_DoesNotWait_AndIsIncomplete()
+    public void BothPolaritiesExistInSameRound_AndSwapAcrossRounds()
     {
-        var plan = StressEngine.PlanSettle(requestedSeconds: 300, durationSeconds: 600, elapsedSeconds: 600);
-        Assert.Equal(0, plan.Seconds);
-        Assert.False(plan.Complete);
+        // 同一轮内相邻块的两种背景必须互补，保证这一次睡眠里两种极性都在。
+        var p0 = StressEngine.RetentionBlockPolarity(0, pass: 1);
+        var p1 = StressEngine.RetentionBlockPolarity(1, pass: 1);
+        Assert.NotEqual(p0, p1);
+        Assert.Equal(((byte)0x55, (byte)0xAA), p0);
+
+        // 下一轮同一块换到另一种极性，多轮下来每块两种都测过。
+        var p0Next = StressEngine.RetentionBlockPolarity(0, pass: 2);
+        Assert.NotEqual(p0, p0Next);
+        Assert.Equal(p1, p0Next);
     }
 
-    [Fact]
-    public void BudgetAlreadyOverrun_DoesNotWait_AndIsIncomplete()
+    [Theory]
+    [InlineData(300.0, 300.0, true)]     // 刚满一趟，允许
+    [InlineData(299.0, 300.0, true)]     // 第一趟写完回读花了约 1 秒，余量覆盖整倍数时长
+    [InlineData(294.0, 300.0, false)]    // 只差 6 秒就不硬凑一趟完整 300s，直接按预算收尾
+    [InlineData(150.0, 300.0, false)]    // 绝不拉长到 450s 凑满总时长
+    [InlineData(60.0, 300.0, false)]
+    [InlineData(0.0, 300.0, false)]
+    [InlineData(-5.0, 300.0, false)]
+    public void StartNewRound_OnlyWhenFullDwellFits(double remainingSeconds, double dwellSeconds, bool expected)
     {
-        var plan = StressEngine.PlanSettle(300, 600, 650.5);
-        Assert.Equal(0, plan.Seconds);
-        Assert.False(plan.Complete);
-    }
-
-    [Fact]
-    public void RemainingShorterThanRequired_IsIncomplete()
-    {
-        // 600 秒预算、已跑 400 秒、要求静置 300 秒：只剩 200 秒，只能截短。
-        // Seconds 仍如实给出剩余量供诊断，但引擎不会按截短时长去等——等完也不校验。
-        var plan = StressEngine.PlanSettle(300, 600, 400);
-        Assert.Equal(200, plan.Seconds);
-        Assert.False(plan.Complete);
-    }
-
-    [Fact]
-    public void RemainingBelowOneSecond_IsIncomplete()
-    {
-        var plan = StressEngine.PlanSettle(300, 600, 599.6);
-        Assert.False(plan.Complete);
-        Assert.True(plan.Seconds < StressEngine.RetentionMinSeconds);
-    }
-
-    [Fact]
-    public void EnoughBudget_WaitsFullRequirement_AndIsComplete()
-    {
-        var plan = StressEngine.PlanSettle(300, 600, 100);
-        Assert.Equal(300, plan.Seconds);
-        Assert.True(plan.Complete);
-    }
-
-    [Fact]
-    public void RequestedSeconds_IsClampedToRetentionBounds()
-    {
-        // 低于下限按 180 秒算，且只要预算够就是完整静置。
-        var low = StressEngine.PlanSettle(1, 1000, 0);
-        Assert.Equal(StressEngine.RetentionMinSeconds, low.Seconds);
-        Assert.True(low.Complete);
-
-        // 高于上限按 3600 秒算；预算不足时截短且不完整。
-        var high = StressEngine.PlanSettle(99999, 1000, 0);
-        Assert.Equal(1000, high.Seconds);
-        Assert.False(high.Complete);
-    }
-
-    [Fact]
-    public void EveryBlockAfterBudgetRunsOut_IsIncomplete_NotCovered()
-    {
-        // 同一 worker 依次处理多块：第一个块就把预算用掉，后面的块剩余时长 ≤ 0，
-        // 每一个都必须判成不完整，不能因为「第一块等过了」而放过。
-        var first = StressEngine.PlanSettle(300, 600, 0);
-        Assert.True(first.Complete);
-
-        var second = StressEngine.PlanSettle(300, 600, 600);
-        var third = StressEngine.PlanSettle(300, 600, 601);
-        Assert.False(second.Complete);
-        Assert.False(third.Complete);
+        Assert.Equal(expected, StressEngine.ShouldStartRetentionDwell(remainingSeconds, dwellSeconds));
     }
 }

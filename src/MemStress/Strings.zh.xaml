@@ -345,6 +345,8 @@
  <s:String x:Key="Dialog.StartFailedTitle">分配失败</s:String>
  <s:String x:Key="Dialog.NoPatternSelectedTitle">没有选择测试模式</s:String>
  <s:String x:Key="Dialog.NoPatternSelectedBody">请至少勾选一种测试模式再开始。</s:String>
+ <s:String x:Key="Dialog.RetentionTooShortTitle">保留时间时长不足</s:String>
+ <s:String x:Key="Dialog.RetentionTooShortBody">已勾选「保留时间」（单次静置 {0} 秒），但总时长只有 {1} 秒，不够完成一次完整静置。&#10;请把测试时长设为至少 {2} 分钟，或调小静置时长后再开始。</s:String>
  <s:String x:Key="Dialog.StartFailedBody">分配失败：{0}&#10;&#10;常见原因：内存占用率过高、页面文件不足、或系统已无连续内存。&#10;可调低「内存占用」后重试。</s:String>
  <s:String x:Key="Dialog.OpenFailedTitle">打开失败</s:String>
   <s:String x:Key="Status.ChunkBackToAuto">已交还给自动计算：{0} MiB</s:String>

@@ -1,0 +1,205 @@
+using MemStress.Core;
+using Xunit;
+
+namespace MemStress.Tests;
+
+/// <summary>
+/// Retention 相位批量调度测试：不再逐块串行各睡一遍导致一轮几小时，也不再被 GUI 静默抬升时长；
+/// 配置时长内反复做完整「写→静置→回读」，到点自然停止且不算「静置不足」，同时不放松注入检出。
+/// </summary>
+public sealed class RetentionScheduleTests
+{
+    private static void RunUntilNaturalStop(StressEngine engine, double timeoutSeconds)
+    {
+        engine.Start();
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (engine.IsRunning && sw.Elapsed.TotalSeconds < timeoutSeconds)
+                Thread.Sleep(30);
+        }
+        finally
+        {
+            // 已自然停止时 Stop 是幂等的；若测试断言前超时仍在跑则兜底停掉并释放内存。
+            engine.Stop();
+        }
+    }
+
+    [Fact]
+    public void RetentionOnly_StopsAtConfiguredDuration_NaturallyWithCompleteCoverage()
+    {
+        var opt = new TestOptions
+        {
+            FixedMiB = 64,
+            ChunkMiB = 16,
+            Threads = 2,
+            DurationSeconds = 2,
+            RetentionSeconds = StressEngine.RetentionMinSeconds,
+            OnlyPattern = "Retention"
+        };
+        using var engine = new StressEngine(opt);
+        engine.SettleSleepForTests = TimeSpan.FromMilliseconds(60);
+
+        RunUntilNaturalStop(engine, timeoutSeconds: 10);
+
+        Assert.False(engine.IsRunning);
+        Assert.False(engine.StoppedByWorkerFault);
+        Assert.False(engine.StoppedByErrorLimit);
+        Assert.False(engine.RetentionCoverageIncomplete, "正常跑满 2 秒却被记成 Retention 静置不足");
+        Assert.False(engine.CoverageIncomplete, "正常跑满 2 秒却被记成首轮覆盖不完整");
+        // 配速后应在 2 秒设定时长附近停下（不是 1 秒秒退，也不是一直不停）。
+        Assert.InRange(engine.ElapsedSeconds, 1.8, 3.5);
+        Assert.True(engine.Snapshot().BytesDone > 0, "已完成静置与回读的批次未计入有效覆盖字节");
+        Assert.Equal(0, engine.Errors);
+    }
+
+    [Fact]
+    public void RetentionMixedWithOtherPattern_AlsoStopsAtDurationWithoutFalseIncomplete()
+    {
+        var opt = new TestOptions
+        {
+            Profile = StressProfile.Custom,
+            CustomPatterns = new[] { "Checkerboard", "Retention" },
+            FixedMiB = 32,
+            ChunkMiB = 16,
+            Threads = 1,
+            DurationSeconds = 2,
+            RetentionSeconds = StressEngine.RetentionMinSeconds
+        };
+        using var engine = new StressEngine(opt);
+        engine.SettleSleepForTests = TimeSpan.FromMilliseconds(40);
+
+        RunUntilNaturalStop(engine, timeoutSeconds: 10);
+
+        Assert.False(engine.IsRunning);
+        Assert.False(engine.RetentionCoverageIncomplete);
+        Assert.False(engine.CoverageIncomplete);
+        Assert.False(engine.StoppedByWorkerFault);
+        Assert.InRange(engine.ElapsedSeconds, 1.8, 5.0);
+        Assert.True(engine.Snapshot().BytesDone > 0);
+    }
+
+    [Fact]
+    public void RetentionTooShortForOneDwell_ReportsIncompleteInsteadOfFalsePass()
+    {
+        // 引擎安全网：即使绕过 GUI 把时长设得比一次静置还短，也必须如实报「未完成」并快速退出，不能假通过或白睡。
+        var opt = new TestOptions
+        {
+            FixedMiB = 32,
+            ChunkMiB = 16,
+            Threads = 1,
+            DurationSeconds = 1,
+            RetentionSeconds = StressEngine.RetentionMinSeconds,
+            OnlyPattern = "Retention"
+        };
+        using var engine = new StressEngine(opt);
+        engine.SettleSleepForTests = TimeSpan.FromSeconds(30);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        RunUntilNaturalStop(engine, timeoutSeconds: 10);
+        sw.Stop();
+
+        Assert.False(engine.IsRunning);
+        Assert.True(engine.RetentionCoverageIncomplete, "一次完整静置都没跑成却未标记 RetentionIncomplete");
+        Assert.True(sw.Elapsed.TotalSeconds < 5, $"预算不足时未及时退出，耗时 {sw.Elapsed.TotalSeconds:F1}s");
+    }
+
+    [Fact]
+    public void BatchedRetention_StillDetectsFaultInjectedBeforeSettle()
+    {
+        var opt = new TestOptions
+        {
+            FixedMiB = 64,
+            ChunkMiB = 16,
+            Threads = 1,
+            DurationSeconds = 2,
+            RetentionSeconds = StressEngine.RetentionMinSeconds,
+            OnlyPattern = "Retention",
+            InjectError = true,
+            FaultKind = FaultKind.ByteFlip
+        };
+        using var engine = new StressEngine(opt);
+        engine.SettleSleepForTests = TimeSpan.FromMilliseconds(50);
+
+        RunUntilNaturalStop(engine, timeoutSeconds: 10);
+
+        Assert.False(engine.StoppedByWorkerFault);
+        Assert.True(engine.Errors > 0, "相位批量后写后注、静置后验的检出链路失效");
+    }
+
+    [Theory]
+    [InlineData(120, 180, false)]
+    [InlineData(180, 180, false)]   // 时长与静置相等时，启动和写入已耗掉零点几秒，必然不够完整静置
+    [InlineData(194, 180, false)]
+    [InlineData(195, 180, true)]
+    [InlineData(240, 180, true)]
+    [InlineData(300, 300, false)]
+    [InlineData(315, 300, true)]
+    [InlineData(1800, 300, true)]
+    public void CanFitRetentionDwell_MatchesClampRule(int durationSec, int settleSec, bool expected)
+    {
+        Assert.Equal(expected, MainWindow.CanFitRetentionDwell(durationSec, settleSec));
+    }
+
+    [Fact]
+    public void Retention300_SleepsOnceForAbout300s_NotDoubledTo600s()
+    {
+        var opt = new TestOptions
+        {
+            FixedMiB = 64,
+            ChunkMiB = 16,
+            Threads = 2,
+            DurationSeconds = 600,
+            RetentionSeconds = 300,
+            OnlyPattern = "Retention"
+        };
+        using var engine = new StressEngine(opt);
+        engine.Start();
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Metrics snap = engine.Snapshot();
+            while ((!snap.RetentionSettling || snap.RetentionSettleRemainingSeconds <= 0)
+                   && sw.Elapsed.TotalSeconds < 20)
+            {
+                Thread.Sleep(50);
+                snap = engine.Snapshot();
+            }
+            Assert.True(snap.RetentionSettling, "未进入 Retention 静置");
+            Assert.True(snap.RetentionSettleRemainingSeconds >= 290
+                        && snap.RetentionSettleRemainingSeconds <= 300,
+                $"设 300 秒，倒计时却为 {snap.RetentionSettleRemainingSeconds}（不应拉长成 600 秒）");
+        }
+        finally
+        {
+            engine.Stop();
+        }
+        Assert.False(engine.RetentionCoverageIncomplete, "手动停止在 300s 静置中不应误报静置不足");
+    }
+
+    [Fact]
+    public void ManualStopDuringFirstRetentionDwell_IsNotMarkedAsIncomplete()
+    {
+        var opt = new TestOptions
+        {
+            FixedMiB = 64,
+            ChunkMiB = 16,
+            Threads = 2,
+            DurationSeconds = 60,
+            RetentionSeconds = StressEngine.RetentionMinSeconds,
+            OnlyPattern = "Retention"
+        };
+        using var engine = new StressEngine(opt);
+        // 用接近真实的亚秒静置让线程已进入第一批写入/静置路径，再立即手动停止。
+        engine.SettleSleepForTests = TimeSpan.FromMilliseconds(800);
+        engine.Start();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (engine.Snapshot().RunningPatterns.Length == 0 && sw.ElapsedMilliseconds < 500)
+            Thread.Sleep(10);
+        engine.Stop();
+
+        Assert.False(engine.IsRunning);
+        Assert.False(engine.RetentionCoverageIncomplete, "用户手动停止被误报为 Retention 静置不足");
+        Assert.False(engine.StoppedByWorkerFault);
+    }
+}

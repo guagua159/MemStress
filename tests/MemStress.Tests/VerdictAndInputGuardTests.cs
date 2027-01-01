@@ -86,21 +86,6 @@ public sealed class VerdictAndInputGuardTests
     }
 
     [Fact]
-    public void RetentionSelfTestBudget_CoversTwoPolaritiesPerBlockPerWorker()
-    {
-        // 8 块分 8 个 worker → 每 worker 1 块 × 2 极性：预算必须让两次静置在 PlanSettle 里都能 Complete。
-        int b1 = SelfTest.ComputeRetentionSelfTestBudget(30, 180, 8, 8);
-        Assert.True(b1 >= 360);
-        Assert.True(StressEngine.PlanSettle(180, b1, 0).Complete);
-        Assert.True(StressEngine.PlanSettle(180, b1, b1 * 0.45).Complete);
-
-        // 64 块分 8 个 worker → 每 worker 8 块 × 2 极性 = 16 次静置；原先固定 settle*2+30 只够 1 块。
-        int b8 = SelfTest.ComputeRetentionSelfTestBudget(30, 180, 64, 8);
-        Assert.True(b8 > 16 * 180, $"b8={b8}");
-        Assert.Equal(600, SelfTest.ComputeRetentionSelfTestBudget(600, 180, 1, 8));
-    }
-
-    [Fact]
     public void YcLogTail_RealMenuEcho_NotFailure_AndTrailingNoNewlineFlushed()
     {
         string dir = Path.Combine(Path.GetTempPath(), "ms-yctests-" + Guid.NewGuid().ToString("N"));

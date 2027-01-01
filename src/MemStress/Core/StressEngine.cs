@@ -290,16 +290,40 @@ public sealed unsafe partial class StressEngine : IDisposable
 
             var patterns = plannedPatterns;
             int pass = 0;
+            bool completedAnyRetention = false;
             while (!ct.IsCancellationRequested)
             {
                 pass++;
                 foreach (var pat in patterns)
                 {
+                    if (ct.IsCancellationRequested) return;
+                    Volatile.Write(ref _workerPatterns[workerIndex], (int)pat);
+                    if (pat == PatternKind.Retention)
+                    {
+                        // Retention 按 worker 批量相位跑（内部自行处理全部 mine 块并检查剩余静置预算），
+                        // 不走下面的逐块循环。返回 false = 剩余时长不够下一次完整静置或已到点，结束本 worker。
+                        if (!RunRetentionBatch(mine, pass, workerIndex, pat == patterns[0],
+                                ref completedAnyRetention, ct))
+                        {
+                            // 用户手动停止导致的取消不是「静置不足」，直接按取消退出。
+                            if (ct.IsCancellationRequested) return;
+                            // 整轮一次完整静置都没完成（预算连一轮都不够）：如实记「静置不足」，不能报通过。
+                            if (!completedAnyRetention)
+                                Interlocked.Increment(ref _retentionIncomplete);
+                            // 已经跑过完整轮次、剩余时间不够下一轮完整静置而自然收尾：属于正常按时长结束。
+                            else if (pass == 1 && mine.Count > 0)
+                                Interlocked.Increment(ref _workersWithFullPass);
+                            int donePasses = pass == 1 && completedAnyRetention ? 1 : pass - 1;
+                            Volatile.Write(ref _passesPerWorker[workerIndex], donePasses);
+                            return;
+                        }
+                        Beat(workerIndex, pass, pat, mine[0].Index, ct);
+                        continue;
+                    }
                     foreach (var block in mine)
                     {
                         if (ct.IsCancellationRequested) return;
-                        // 时长检查只在整轮 pass 边界做（见下方）。Retention 的静置时长
-                        // 另由 Settle 用剩余时长夹取，不会冲过配置时长——这是 1-10 的真实修复点。
+                        // 非 Retention 模式的时长检查只在整轮 pass 边界做（见下方）：
                         // 曾在这里每块都查一次并直接 return，结果「最后一轮已完成的部分」
                         // 被丢掉：报告少算一整轮错误，间歇故障第 64 格也因为看不到
                         // 「有错的轮次夹住空白轮次」而失败（实测 2/64 → 修后 0/64）。
@@ -311,11 +335,7 @@ public sealed unsafe partial class StressEngine : IDisposable
                         bool intermittent = _opt.InjectError && _opt.FaultKind == FaultKind.Intermittent;
                         bool corrupt = _opt.InjectError && workerIndex == 0 && block.Index == 0
                                        && (pass == 1 || intermittent) && pat == patterns[0];
-                        // RunOne 返回 false = 本 (模式, 块) 没能完成覆盖（目前只有 Retention
-                        // 静置预算不足这一种）。预算只会越用越少，本 worker 后续块同样跑不完，
-                        // 继续只会白写数据，因此直接结束本 worker；它不会计入「跑完首轮」。
-                        Volatile.Write(ref _workerPatterns[workerIndex], (int)pat);
-                        if (!RunOne(pat, block, pass, corrupt, workerIndex, ct)) return;
+                        RunOne(pat, block, pass, corrupt, workerIndex, ct);
                         // 崩溃取证：每跑完一个 (模式, 块) 写一次心跳。放在这里而不是 RunOne 内的
                         // 切片循环里——那是每 4 MiB 一次，快机器上一秒能写几十次，而心跳的价值
                         // 只到「块」这个粒度。也绝不能放进 Report()：那里在错误风暴下每秒
@@ -425,40 +445,11 @@ public sealed unsafe partial class StressEngine : IDisposable
     /// 实测：并发压 CPU 时 64 条注入错误出现在块 11 而非块 0。
     /// 现在字段是 [ThreadStatic]（见 FaultInject.cs），置位/清位只在本线程，这里只剩一处。
     /// </summary>
-    /// <returns>本 (模式, 块) 是否完成了覆盖。false 时调用方应结束本 worker。</returns>
-    private bool RunOne(PatternKind kind, MemoryBlock block, int pass, bool corrupt, int workerIndex, CancellationToken ct)
+    // Retention 不走这里：由 WorkerLoop 调 RunRetentionBatch 按 worker 批量相位一次跑完所有块。
+    private void RunOne(PatternKind kind, MemoryBlock block, int pass, bool corrupt, int workerIndex, CancellationToken ct)
     {
         byte* p = block.Base;
         long len = block.Size;
-
-        // Retention 不走切片循环：它的静置是「整块一次」（写满 → 静置 → 整块回读）。
-        // 若按切片切，一个 32 MiB 的块会被切成 4 片、每片静置 180 秒，
-        // 单块就要 12 分钟（实测：390 秒只跑到 7.1%），而且静置期间别的切片
-        // 根本还没写入，测出来的东西也没意义。
-        //
-        // 整块一次性处理会占用更多内存带宽，但 Retention 本来就不追求吞吐
-        //（它 99% 的时间在睡觉），这个取舍没有代价。
-        if (kind == PatternKind.Retention)
-        {
-            ct.ThrowIfCancellationRequested();
-            bool covered;
-            if (corrupt)
-            {
-                // 注入落在第 InjectSegment 段（默认第 1 段）。段号由 SegmentCount 夹取，
-                // 每个模式的其余段由 --segmenttest 单独武装验证。
-                ArmFault(kind);
-                try { covered = Retention(p, len, block, pass, workerIndex, ct, this); }
-                finally { DisarmFault(); }
-            }
-            else
-            {
-                covered = Retention(p, len, block, pass, workerIndex, ct, this);
-            }
-            // 只有静置完整、真正校验过的块才计入读写量：静置不足的块既没校验也没覆盖，
-            // 计进去会让进度与报告把「没测」说成「测过」。
-            if (covered) Interlocked.Add(ref _bytesDone, len);
-            return covered;
-        }
 
         // 故障注入：在模式**写完、开始校验之前**破坏内存，让模式自己的校验去发现。
         //
@@ -482,10 +473,8 @@ public sealed unsafe partial class StressEngine : IDisposable
             finally { DisarmFault(); }
             // 注入分支只跑一遍：第二遍既不注入也不校验，只是把块写回干净状态，
             // 却会把同一 (模式, 块) 的读写量记两次，挤占限时自检里其余块的覆盖。
-            return true;
         }
         RunPattern(kind, p, len, block, pass, workerIndex, ct);
-        return true;
     }
 
     /// <summary>

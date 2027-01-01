@@ -149,7 +149,8 @@ public sealed class ProgressLineTests
             Assert.NotNull(snap);
             Assert.True(snap!.RetentionSettling, "20 秒内 Retention 未进入静置段");
             Assert.Equal(new[] { PatternKind.Retention }, snap.RunningPatterns);
-            Assert.InRange(snap.RetentionSettleRemainingSeconds, 150, StressEngine.RetentionMinSeconds);
+            // 一轮只睡一次设定秒数（不翻倍成 2 倍、也不拉长）：剩余倒计时必须在目标秒数附近。
+            Assert.InRange(snap.RetentionSettleRemainingSeconds, StressEngine.RetentionMinSeconds - 3, StressEngine.RetentionMinSeconds);
 
             // 倒计时必须随单调时钟真实递减。
             Thread.Sleep(2100);

@@ -216,17 +216,4 @@ public sealed class TestOptions
     private string DescribeLocalizedLine(string size, string dur, string suffix) =>
         UiLanguage.L("Opt.Line", Profile, size, Threads, ChunkMiB, dur, UiLanguage.L("Opt.Page4K")) + suffix;
 
-    /// <summary>
-    /// Retention 首轮完整覆盖（每 worker 分到块 × 2 个极性都静置满）所需的最小时长（秒）。
-    /// CLI 自检与 GUI 共用同一份纯计算，避免「自检自动加长、界面按原分钟数跑成静置不足」两套标准。
-    /// </summary>
-    public static int ComputeRetentionMinimumBudget(int requestedSeconds, int settleSeconds, long estimatedBlocks, int threads)
-    {
-        threads = Math.Max(1, threads);
-        long blocksPerWorker = Math.Max(1, (Math.Max(1, estimatedBlocks) + threads - 1) / threads);
-        long perSettleBudget = (long)settleSeconds + Math.Max(30, settleSeconds / 4);
-        long needed = blocksPerWorker * 2 * perSettleBudget + 60;
-        long result = Math.Max(Math.Max(1, requestedSeconds), needed);
-        return (int)Math.Clamp(result, 1, 2_592_000L);
-    }
 }

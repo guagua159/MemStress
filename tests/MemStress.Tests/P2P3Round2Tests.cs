@@ -179,12 +179,8 @@ public sealed unsafe class P2P3Round2Tests
     }
 
     [Fact]
-    public void RetentionBudget_And_YcMemoryCap_And_PercentMath_Hold()
+    public void YcMemoryCap_And_PercentMath_Hold()
     {
-        int budget = TestOptions.ComputeRetentionMinimumBudget(requestedSeconds: 10, settleSeconds: 180, estimatedBlocks: 4, threads: 2);
-        Assert.True(budget >= 960, $"budget={budget}");
-        Assert.Equal(5000, TestOptions.ComputeRetentionMinimumBudget(5000, 10, 1, 8));
-
         const ulong GiB = 1024UL * 1024 * 1024;
         long smallCap = YcPreset.ComputeMemoryGiB(50, 8 * GiB);
         Assert.True(smallCap <= (long)(8 * GiB * 0.90 / GiB), $"smallCap={smallCap}");

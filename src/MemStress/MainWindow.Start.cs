@@ -26,7 +26,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// 新建本轮日志、解析并冻结参数、清空上一轮界面与报告残留、套用 Retention 预算保护并写会话头。
+    /// 新建本轮日志、解析并冻结参数、清空上一轮界面与报告残留并写会话头。
     /// </summary>
     private TestOptions ResetSessionForNewRun()
     {
@@ -60,26 +60,8 @@ public partial class MainWindow
         WheaBanner.Visibility = Visibility.Collapsed;
         ReportBanner.Visibility = Visibility.Collapsed;   // 上一轮的报告提示不能串到这一轮
         ErrorValue.Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32));
-        // GUI 原先不跑 Retention 最小预算保护：用户选 5~10 分钟跑含 Retention 的组合时，
-        // 每块两趟静置必然超出时长而「静置不足 → 覆盖不完整」，白跑一场才发现。
-        // 这里与 CLI 自检共用同一个预算纯函数，不足时自动抬升时长并写醒目日志（不改用户勾选的静置时长）。
-        if (opt.Patterns.Any(p => p.Equals("Retention", StringComparison.OrdinalIgnoreCase)))
-        {
-            long targetBytes = opt.FixedMiB > 0
-                ? (long)opt.FixedMiB * 1048576L
-                : (long)(Native.AvailablePhysicalBytes() * opt.MemoryPercent);
-            long chunkBytes = (long)Math.Max(1, opt.ChunkMiB) * 1048576L;
-            long estBlocks = Math.Max(1, (targetBytes + chunkBytes - 1) / chunkBytes);
-            int budget = TestOptions.ComputeRetentionMinimumBudget(opt.DurationSeconds, opt.RetentionSeconds,
-                estBlocks, opt.Threads > 0 ? opt.Threads : Native.PhysicalCoreCount());
-            if (budget > opt.DurationSeconds)
-            {
-                int requestedSec = opt.DurationSeconds;
-                opt.DurationSeconds = budget;
-                AppendLog($"[预算] 已勾选 Retention（每块 2 趟 × 静置 {opt.RetentionSeconds}s），首轮完整覆盖预计最少需要 {budget}s（约 {budget / 60} 分钟）；"
-                          + $"原设定 {requestedSec}s 不足以跑完静置，已自动上调压测时长至 {budget}s。若不想要长静置可取消勾选 Retention。");
-            }
-        }
+        // GUI 不再静默抬升 Retention 时长：用户设多少就跑多少（启动前 ValidateBeforeStart 已挡掉
+        // 「时长连一次静置都不够」的输入）。两种极性在同一轮单次静置里混合测，一轮只睡一次静置秒数。
         _stopReason = opt.DurationSeconds % 60 == 0
             ? $"{SecondsToMinutesText(opt.DurationSeconds)} 分钟到"
             : $"{opt.DurationSeconds} 秒到";

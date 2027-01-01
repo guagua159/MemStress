@@ -30,54 +30,79 @@ public sealed unsafe partial class StressEngine
     public const int RetentionMaxSeconds = 3600;
 
     /// <summary>
-    /// 保留时间测试：写满 → 静置 → 回读校验。
+    /// 保留时间测试（单次双极性混合静置）：一轮只睡**一次** `RetentionSeconds` 秒，不翻倍成 2 倍。
     ///
-    /// 结构上分三段，中间那段**不能有任何内存访问**——包括读别的块。
-    /// 这也是它必须独占 worker 的原因：若该 worker 在静置期间去跑下一个块，
-    /// 那段访问会刷新行缓冲，静置就白等了。
-    /// <paramref name="workerIndex"/> 只用于心跳（见 <see cref="Settle"/>）。
+    /// 怎样做到一次睡眠又不丢两个极性的检出率：不同块写入相反的两种背景
+    /// （一半 `0x55/0xAA`，另一半 `0xAA/0x55`，按全局块号与轮次交错分配）后**一起静置一次**，
+    /// 然后各自按自己的期望值回读。DRAM 物理地址跨通道交织，两种互补背景在同一静置窗口里同时受压，
+    /// 原先分前后两趟各睡 300 秒的事现在一趟 300 秒就完成。轮与轮之间各块极性还会互换，多轮后每块两种都测过。
     /// </summary>
-    private bool Retention(byte* p, long len, MemoryBlock block, int pass, int workerIndex, CancellationToken ct, StressEngine owner)
+    /// <returns>
+    /// true = 本轮至少完整跑完了一轮静置，本段可正常结束或进入下一轮；
+    /// false = 本段一次完整静置都没跑成（剩余预算不够或用户取消）。
+    /// </returns>
+    private bool RunRetentionBatch(IReadOnlyList<MemoryBlock> blocks, int pass, int workerIndex,
+        bool isFirstPattern, ref bool completedAnyRetention, CancellationToken ct)
     {
-        bool covered = true;
-        // 极性 0：0x55 / 0xAA 交替；极性 1：两者互换。
-        // 两趟都要跑：耦合故障通常是方向性的，只测一种极性会漏一半。
-        for (int polarity = 0; polarity < 2; polarity++)
+        if (blocks.Count == 0) return true;
+
+        TimeSpan dwell = SettleSleepForTests
+                         ?? TimeSpan.FromSeconds(Math.Clamp(_opt.RetentionSeconds, RetentionMinSeconds, RetentionMaxSeconds));
+        // 单独跑 Retention 时本段连续跑多轮到预算放不下完整一轮为止；
+        // 与其它模式混跑时每次轮到 Retention 只插一轮，让其它模式也能交错执行。
+        int maxRoundsThisTurn = _opt.Patterns.Length == 1 ? int.MaxValue : 1;
+        long batchBytes = 0;
+        foreach (var b in blocks) batchBytes += b.Size;
+        bool ranThisTurn = false;
+
+        for (int round = 0; round < maxRoundsThisTurn; round++)
         {
-            byte even = polarity == 0 ? (byte)0x55 : (byte)0xAA;
-            byte odd = polarity == 0 ? (byte)0xAA : (byte)0x55;
+            if (ct.IsCancellationRequested || DurationReached()) break;
+            if (!ShouldStartRetentionDwell(_opt.DurationSeconds - ElapsedSeconds, dwell.TotalSeconds)) break;
 
-            // ---- 第一段：写入 ----
-            // 非临时写：让数据真正落到 DRAM，不留在缓存里。
-            // 若留在缓存，静置期间的刷新与漏电根本不会影响它——测的就不是内存了。
-            WriteRetentionPattern(p, len, even, odd);
-
-            // 注入自检：写入之后、静置之前篡改。这个位置是本模式的检测力所在——
-            // 若放在静置之后（校验之前），就退化成一次普通的即时校验，
-            // 那 Retention 与现有模式没有区别，注入通过也不能证明它能抓漏电。
-            owner.ApplyFault(p, len);
-
-            // ---- 第二段：静置 ----
-            bool settled = Settle(owner, workerIndex, pass, block.Index, ct);
-            if (!settled)
+            int roundTag = pass + round;
+            // ---- 第一段：全部块写入（按块号奇偶分配两种相反背景），写完立刻进入唯一一次静置 ----
+            foreach (var block in blocks)
             {
-                // 静置不足（或预算已耗尽）：立即回读不能代替静置——写完马上读，
-                // 电荷还没来得及泄漏，测不出保持力。这里**不等待、不校验、不计入覆盖**，
-                // 只把「本块未完成」记下来，调用方据此把结果判成未完成。
-                // 预算只会越用越少：本块这一极性都不够，后面的极性与本 worker 的后续块
-                // 同样不够，继续跑只会白写一遍数据，所以直接结束本块。
-                Interlocked.Increment(ref _retentionIncomplete);
-                covered = false;
-                break;
+                ct.ThrowIfCancellationRequested();
+                byte* p = block.Base;
+                long len = block.Size;
+                var (even, odd) = RetentionBlockPolarity(block.Index, roundTag);
+                WriteRetentionPattern(p, len, even, odd);
+
+                // 注入自检：写入之后、静置之前篡改（与原先逐块路径同一时点，仍只落在目标块上）。
+                bool intermittent = _opt.InjectError && _opt.FaultKind == FaultKind.Intermittent;
+                bool corrupt = isFirstPattern && _opt.InjectError && workerIndex == 0
+                               && block.Index == 0 && (pass == 1 || intermittent);
+                if (corrupt)
+                {
+                    ArmFault(PatternKind.Retention);
+                    try { ApplyFault(p, len); }
+                    finally { DisarmFault(); }
+                }
             }
 
-            // ---- 第三段：回读校验 ----
-            owner.SetBeatState(Heartbeat.State.Verifying);
-            VerifyRetentionPattern(p, len, even, odd, block, pass, ct, owner);
-            owner.SetBeatState(Heartbeat.State.Running);
+            // ---- 第二段：一次静置，严格睡设定的 RetentionSeconds（设 300 就睡一次 300 秒，不翻倍） ----
+            Settle(workerIndex, roundTag, blocks[0].Index, dwell, ct);
+
+            // ---- 第三段：按各块自己的期望值统一回读 ----
+            SetBeatState(Heartbeat.State.Verifying);
+            foreach (var block in blocks)
+            {
+                var (even, odd) = RetentionBlockPolarity(block.Index, roundTag);
+                VerifyRetentionPattern(block.Base, block.Size, even, odd, block, roundTag, ct, this);
+            }
+            SetBeatState(Heartbeat.State.Running);
+
+            Interlocked.Add(ref _bytesDone, batchBytes);   // 一轮全部块完成一次完整静置+校验，计一次长度
+            completedAnyRetention = true;
+            ranThisTurn = true;
         }
-        return covered;
+        return ranThisTurn;
     }
+
+    /// <summary>测试专用：把配速目标静置替换为极短时长（如 50ms），以便秒级验证多轮与到点精度而不真睡 180 秒。</summary>
+    internal TimeSpan? SettleSleepForTests { get; set; }
 
     /// <summary>
     /// 按 0x55/0xAA 交替写入。用 ulong 写，比逐字节快一个数量级。
@@ -146,24 +171,11 @@ public sealed unsafe partial class StressEngine
     /// 同时阻止系统睡眠：静置期间 CPU/内存全空闲，正是 Windows 判定可以睡眠的条件。
     /// 一旦睡过去，计时基准与真实时间不符，静置时长就失真了。
     /// </summary>
-    private bool Settle(StressEngine owner, int workerIndex, int pass, int blockIndex, CancellationToken ct)
+    private void Settle(int workerIndex, int pass, int blockIndex, TimeSpan sleep, CancellationToken ct)
     {
-        var plan = PlanSettle(_opt.RetentionSeconds, _opt.DurationSeconds, owner.ElapsedSeconds);
-        // 预算不够睡满要求秒数：一秒都不等，本块不覆盖。
-        // 截短的等待没有检测价值——等完也不会校验（见 Retention 的说明），
-        // 白白拖长收尾时间，还会让「时长到」看起来像跑过。
-        if (!plan.Complete) return false;
-
-        owner.SetBeatState(Heartbeat.State.Settling);
-        // 先写一次心跳，让「正在静置」这个状态落到文件里。
-        // 否则用户看到的心跳会停在静置前的最后一个块，误以为卡死了。
-        //
-        // 只有 worker 0 写（审计 D 项）：Beat() 的规矩就是「多 worker 同时覆写同一文件
-        // 会互相踩」。Retention 下每个 worker 各自静置不同的块，若都写心跳，
-        // 蓝屏后文件里停在哪个块全看运气。此前这里写的是 Beat(0, ...)——冒充 worker 0，
-        // 恰好绕过了那条规矩。
-        // force：静置/校验的状态切换不能被每秒一次的节流吃掉，否则用户看到的心跳
-        // 会停在「running」，而进程其实正在静置几分钟——正是这条心跳要消除的误判。
+        SetBeatState(Heartbeat.State.Settling);
+        // 先写一次心跳，让「正在静置」这个状态落到文件里（只由 worker 0 写，避免多 worker 覆写同一文件）。
+        // force：静置状态切换不能被每秒一次的节流吃掉，否则心跳会停在 running，看着像卡死。
         if (workerIndex == 0) Beat(0, pass, PatternKind.Retention, blockIndex, ct, force: true);
 
         bool sleepBlocked = Native.PreventSleep();
@@ -171,13 +183,11 @@ public sealed unsafe partial class StressEngine
             StatusChanged?.Invoke(UiLanguage.L("Status.SleepNotBlocked"));
 
         long deadline = System.Diagnostics.Stopwatch.GetTimestamp()
-                        + (long)((double)plan.Seconds * System.Diagnostics.Stopwatch.Frequency);
+                        + (long)(sleep.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
         Volatile.Write(ref _workerSettleDeadlines[workerIndex], deadline);
         try
         {
-            // WaitHandle.WaitOne 会在取消时立刻返回 false。
-            // 注意：令牌已取消时 WaitOne 直接返回，不会睡满。
-            if (ct.WaitHandle.WaitOne(TimeSpan.FromSeconds(plan.Seconds)))
+            if (ct.WaitHandle.WaitOne(sleep))
                 ct.ThrowIfCancellationRequested();   // 抛 OperationCanceledException，由上层捕获
         }
         finally
@@ -185,29 +195,25 @@ public sealed unsafe partial class StressEngine
             Volatile.Write(ref _workerSettleDeadlines[workerIndex], 0L);
             Native.AllowSleep();
         }
-        return true;
     }
 
     /// <summary>
-    /// 静置预算的纯判定：要求的静置秒数、配置总时长、已运行秒数 → 实际等多久、是否算完整。
-    ///
-    /// 提取成不依赖时钟与内存的纯函数，是为了让「静置不足」能被单元测试直接钉住，
-    /// 而不必真的睡几分钟。规则：
-    /// · 要求的秒数夹在 [RetentionMinSeconds, RetentionMaxSeconds]；
-    /// · 剩余时长 ≤ 0 → 一秒都不等，Complete=false；
-    /// · 剩余时长 < 要求的秒数 → Complete=false（截短）。Seconds 仍给出剩余量供诊断，
-    ///   但引擎**不会**按截短时长去等：等完也不校验，等于把时间花在没有结论的等待上；
-    /// · 否则等满要求秒数，Complete=true。
-    /// </summary>
-    internal static SettlePlan PlanSettle(int requestedSeconds, int durationSeconds, double elapsedSeconds)
+    /// 某块在某一轮使用的背景极性：相邻块互补、相邻轮互换，保证单次静置窗口内两种极性同时存在。
+    internal static (byte Even, byte Odd) RetentionBlockPolarity(int blockIndex, int pass)
     {
-        int required = Math.Clamp(requestedSeconds, RetentionMinSeconds, RetentionMaxSeconds);
-        double left = durationSeconds - elapsedSeconds;
-        if (left <= 0) return new SettlePlan(0, false);
-        if (left < required) return new SettlePlan((int)Math.Max(1, left), false);
-        return new SettlePlan(required, true);
+        bool first = ((blockIndex + pass - 1) & 1) == 0;
+        return first ? ((byte)0x55, (byte)0xAA) : ((byte)0xAA, (byte)0x55);
     }
 
-    /// <summary>静置计划：实际等待秒数，以及这次等待是否达到了要求的完整静置。</summary>
-    internal readonly record struct SettlePlan(int Seconds, bool Complete);
+    /// <summary>
+    /// 是否开始下一轮完整静置：每趟固定睡满目标秒数（不拉长也不截短）。
+    /// 给目标秒数留出至多 5 秒的写入/回读余量（如 10 分钟=600s 配 300s 静置，第一趟加写读约花 301 秒，
+    /// 留 5 秒余量后剩余 299s 仍允许跑第二趟完整 300s），余量之外放不下完整一趟就不硬凑。
+    /// </summary>
+    internal static bool ShouldStartRetentionDwell(double remainingSeconds, double dwellSeconds)
+    {
+        if (remainingSeconds <= 0 || dwellSeconds <= 0) return false;
+        double grace = Math.Min(5.0, dwellSeconds * 0.05);
+        return remainingSeconds + grace >= dwellSeconds;
+    }
 }

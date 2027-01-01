@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using MemStress.Core;
 
 namespace MemStress;
@@ -69,13 +69,8 @@ public static partial class SelfTest
             Console.WriteLine($"[selftest] 参数错误：{ex.Message}");
             return 2;
         }
-        // 保留时间测试必须让引擎自己的 PlanSettle 预算（读 _opt.DurationSeconds）与监控窗口一起延长。
-        // 原先只延长局部变量 effectiveDuration、不改 opt.DurationSeconds，导致引擎仍按原始 --seconds
-        // （默认 8s）计算剩余预算 left < settle → 不写不校验、0 MiB 秒退并报「静置不足」FAIL（实测必现）。
-        // 必须在 engine.Start() 之前写入 opt.DurationSeconds，否则先起跑的 worker 已按旧预算判完。
+        // 引擎内部已按 DurationSeconds 做配速与相位批量，--seconds 设多少就跑多少，不再静默抬升时长。
         int effectiveDuration = opt.DurationSeconds;
-        bool isRetention = opt.OnlyPattern != null
-            && opt.OnlyPattern.Equals("Retention", StringComparison.OrdinalIgnoreCase);
         var paramWarnings = new List<string>();
         if (opt.InjectError && opt.InjectSegment < 1)
         {
@@ -93,20 +88,6 @@ public static partial class SelfTest
                 paramWarnings.Add(w);
                 Console.WriteLine($"[selftest] 警告: {w}");
             }
-        }
-        if (isRetention)
-        {
-            int settle = Math.Clamp(opt.RetentionSeconds,
-                StressEngine.RetentionMinSeconds, StressEngine.RetentionMaxSeconds);
-            int threads = opt.Threads > 0 ? opt.Threads : Native.PhysicalCoreCount();            long targetBytes = opt.FixedMiB > 0
-                ? (long)opt.FixedMiB * 1024 * 1024
-                : (long)(Native.AvailablePhysicalBytes() * opt.MemoryPercent);
-            long chunkBytes = (long)Math.Max(1, opt.ChunkMiB) * 1048576L;
-            long estBlocks = Math.Max(1, (targetBytes + chunkBytes - 1) / chunkBytes);
-            int budget = ComputeRetentionSelfTestBudget(opt.DurationSeconds, settle, estBlocks, threads);
-            opt.DurationSeconds = budget;
-            effectiveDuration = budget;
-            Console.WriteLine($"[selftest] Retention：静置 {settle}s，预算与监控时长调整为 {effectiveDuration}s（保证第一轮跑完）");
         }
         // 矩阵用：检出第一条错误就结束，不等 --seconds 到。这是自检层的控制参数，
         // 不是压测参数——不进 TestOptions，免得 Describe() 把它写进报告。
@@ -347,15 +328,6 @@ public static partial class SelfTest
         Console.WriteLine(ok ? "[selftest] PASS" : "[selftest] FAIL");
         return ok ? 0 : 2;
     }
-
-    /// <summary>
-    /// Retention 自检预算：每个 worker 首轮要把分到的每个块跑完「2 个极性」才算完整首轮覆盖，
-    /// 每次静置都要满足 <c>PlanSettle</c> 的 <c>left = DurationSeconds - elapsed >= settle</c>。
-    /// 按每 worker 块数 × 2 个极性累加，每次预留 settle + max(30, settle/4)（给写入/回读留余量），
-    /// 再加 60s 固定余量；结果夹在 [1, 2,592,000] 秒内防溢出。
-    /// </summary>
-    internal static int ComputeRetentionSelfTestBudget(int requestedSeconds, int settleSeconds, long estimatedBlocks, int threads) =>
-        TestOptions.ComputeRetentionMinimumBudget(requestedSeconds, settleSeconds, estimatedBlocks, threads);
 
     /// <summary>
     /// 找「上一次异常结束」的心跳，**排除本次会话目录**。
