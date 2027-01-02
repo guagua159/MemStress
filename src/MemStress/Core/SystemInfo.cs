@@ -14,11 +14,9 @@ public static class SystemInfo
     /// <summary>
     /// 采集机器信息。
     /// <para>
-    /// <paramref name="skipSlow"/> 为 true 时跳过 4 次 PowerShell/WMI 查询（CPU 型号、主板、BIOS、内存条），
-    /// 只保留 BCL 与 Win32 能直接拿到的字段。这 4 次查询本机实测约 2.1 秒，占了
-    /// `--selftest` 单次运行的 40%——63 格故障注入矩阵因此白花 2 分钟。
-    /// 矩阵只关心「这一格能否检出注入的错误」，不关心机器型号，所以可以跳过。
-    /// 代价是报告里的 cpu/mainboard/bios/memoryModules 为空，因此只在明确知道不需要时传 true。
+    /// <paramref name="skipSlow"/> 为 true 时跳过 SMBIOS/注册表详情读取（CPU 型号、主板、BIOS、内存条），
+    /// 只保留 BCL 与 Win32 能直接拿到的字段。矩阵只关心「这一格能否检出注入的错误」，
+    /// 不关心机器型号，继续传 true。代价是报告里的 cpu/mainboard/bios/memoryModules 为空。
     /// </para>
     /// </summary>
     public static JsonObject Collect(bool skipSlow = false)
@@ -56,87 +54,38 @@ public static class SystemInfo
             return o;
         }
 
-        // 一次 PowerShell 进程取回四类 CIM 数据。此前四次 Query 各启一个 powershell.exe
-        // （每次约 0.4s 进程启动 + CIM 初始化），用户刚开窗口就点「开始」时，这 1.7s
-        // 会同步卡在 StartButton_Click 的 _systemInfo ??= Collect() 上，看起来像「分配慢」。
-        // 字段映射与原来逐字相同——session.json / report.md 的 schema 不变。
-        const string ps = @"
-$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed
-$board = Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer,Product
-$bios = Get-CimInstance Win32_BIOS | Select-Object SMBIOSBIOSVersion,ReleaseDate
-$mem = @(Get-CimInstance Win32_PhysicalMemory | Select-Object BankLabel,DeviceLocator,Capacity,Speed,ConfiguredClockSpeed,Manufacturer,PartNumber)
-[pscustomobject]@{ cpu=$cpu; board=$board; bios=$bios; mem=$mem }";
-        var bundle = Query(ps);
-        var cpu = bundle?["cpu"]?.AsObject();
-        if (cpu != null)
+        // 直接读固件 SMBIOS Type 0/2/17 与 CPU 注册表（与 CIM 的内存/主板/BIOS 同源），
+        // 毫秒级完成，不再启动 powershell.exe。失败不阻断压测，字段留空语义不变。
+        var hw = SmbiosReader.CollectHardware();
+        if (hw != null)
         {
-            o["cpu"] = (cpu["Name"]?.ToString() ?? "").Trim();
-            o["cpuCores"] = cpu["NumberOfCores"]?.GetValue<int>() ?? 0;
-            o["cpuThreads"] = cpu["NumberOfLogicalProcessors"]?.GetValue<int>() ?? 0;
-            o["cpuMaxMHz"] = cpu["MaxClockSpeed"]?.GetValue<int>() ?? 0;
-        }
+            o["cpu"] = hw.CpuName;
+            o["cpuCores"] = hw.CpuCores;
+            o["cpuThreads"] = hw.CpuThreads;
+            o["cpuMaxMHz"] = hw.CpuMaxMHz;
+            o["mainboard"] = hw.Mainboard;
+            o["bios"] = hw.Bios;
 
-        var board = bundle?["board"]?.AsObject();
-        if (board != null) o["mainboard"] = $"{board["Manufacturer"]} {board["Product"]}".Trim();
-
-        var bios = bundle?["bios"]?.AsObject();
-        if (bios != null) o["bios"] = bios["SMBIOSBIOSVersion"]?.ToString() ?? "";
-
-        var mods = new JsonArray();
-        var mem = bundle?["mem"]?.AsArray();
-        if (mem is JsonArray arr)
-        {
-            foreach (var item in arr)
+            var mods = new JsonArray();
+            foreach (var m in hw.Modules)
             {
-                if (item is not JsonObject m) continue;
                 mods.Add(new JsonObject
                 {
-                    ["slot"] = m["DeviceLocator"]?.ToString() ?? m["BankLabel"]?.ToString() ?? "",
-                    ["capacityMiB"] = (long)(m["Capacity"]?.GetValue<long>() ?? 0) / 1048576,
-                    ["ratedSpeed"] = m["Speed"]?.GetValue<int>() ?? 0,
-                    ["configuredSpeed"] = m["ConfiguredClockSpeed"]?.GetValue<int>() ?? 0,
-                    ["manufacturer"] = (m["Manufacturer"]?.ToString() ?? "").Trim(),
-                    ["partNumber"] = (m["PartNumber"]?.ToString() ?? "").Trim()
+                    ["slot"] = m.Slot,
+                    ["capacityMiB"] = m.CapacityMiB,
+                    ["ratedSpeed"] = m.RatedSpeed,
+                    ["configuredSpeed"] = m.ConfiguredSpeed,
+                    ["manufacturer"] = m.Manufacturer,
+                    ["partNumber"] = m.PartNumber
                 });
             }
+            o["memoryModules"] = mods;
         }
-        o["memoryModules"] = mods;
-        return o;
-    }
-
-    private static JsonNode? Query(string psCommand)
-    {
-        try
+        else
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{psCommand.Replace("\"", "\\\"")} | ConvertTo-Json -Compress -Depth 4\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8
-            };
-            using var p = Process.Start(psi);
-            if (p == null) return null;
-            // stderr 必须被持续排空：早先重定向了却从不读，子进程往 stderr 写满管道缓冲
-            // （约 4 KB）后会阻塞在写操作上，而本方法同步 ReadToEnd(stdout) 又在等 stdout EOF——
-            // 两边互等，ReadToEnd 永不返回（实测阻塞 88.8 秒）。WaitForExit(15000) 排在
-            // ReadToEnd 之后也永远执行不到，15 秒超时形同虚设。
-            // 这里用事件把 stderr 排掉（内容只用于诊断，不进报告），stdout 仍同步读到 EOF。
-            p.ErrorDataReceived += (_, e) => { /* 排空即可，内容不进报告 */ };
-            p.BeginErrorReadLine();
-            string json = p.StandardOutput.ReadToEnd().Trim();
-            if (!p.WaitForExit(15000))
-            {
-                try { p.Kill(entireProcessTree: true); } catch { }
-                return null;
-            }
-            if (string.IsNullOrWhiteSpace(json) || !json.StartsWith('{') && !json.StartsWith('[')) return null;
-            return JsonNode.Parse(json);
+            o["memoryModules"] = new JsonArray();
         }
-        catch { return null; }
+        return o;
     }
 
     public static bool IsElevated()
