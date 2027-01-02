@@ -6,6 +6,15 @@ namespace MemStress.Tests;
 
 public sealed class YcJobScopeTests
 {
+    private static void KillLeftovers(Process launcher, IEnumerable<int> extraPids)
+    {
+        try { launcher.Kill(entireProcessTree: true); } catch { }
+        foreach (int pid in extraPids.Distinct())
+        {
+            try { using var p = Process.GetProcessById(pid); p.Kill(entireProcessTree: true); } catch { }
+        }
+    }
+
     private static bool Alive(int pid)
     {
         try { using var p = Process.GetProcessById(pid); return !p.HasExited; }
@@ -17,7 +26,11 @@ public sealed class YcJobScopeTests
         var p = Process.Start(new ProcessStartInfo(fileName, args)
         {
             UseShellExecute = false,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            // 必须重定向 stdout/stderr 由 testhost 持有：默认继承会把 runner 的日志管道交给测试孙进程，
+            // 一旦某子进程漏杀存活，testhost 退出后孙进程仍握着管道写端导致 CI 步骤永远等不到管道 EOF。
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         })!;
         Assert.NotNull(p);
         return p;
@@ -62,11 +75,11 @@ public sealed class YcJobScopeTests
         }
         finally
         {
+            KillLeftovers(launcher, extraPids);
             foreach (int pid in extraPids)
             {
                 try { if (Alive(pid)) using (var p = Process.GetProcessById(pid)) p.Kill(); } catch { }
             }
-            try { if (!launcher.HasExited) launcher.Kill(entireProcessTree: true); } catch { }
             try { if (!decoy.HasExited) decoy.Kill(); } catch { }
         }
     }
@@ -98,9 +111,7 @@ public sealed class YcJobScopeTests
         }
         finally
         {
-            foreach (int pid in childPids)
-                try { if (Alive(pid)) using (var p = Process.GetProcessById(pid)) p.Kill(); } catch { }
-            try { if (!launcher.HasExited) launcher.Kill(entireProcessTree: true); } catch { }
+            KillLeftovers(launcher, childPids);
         }
     }
 

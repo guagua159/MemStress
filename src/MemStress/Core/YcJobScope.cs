@@ -77,7 +77,8 @@ internal sealed class YcJobScope : IDisposable
 
     private static void SweepExistingDescendants(SafeJobHandle job, int rootPid)
     {
-        var known = new HashSet<int> { rootPid };
+        // visited 只管单轮树遍历去重；assigned 持久记录已成功入组的成员，分配失败的子孙下一轮仍须重试。
+        var assigned = new HashSet<int>();
         for (int pass = 0; pass < 3; pass++)
         {
             List<YcProcessInfo> snap;
@@ -89,26 +90,28 @@ internal sealed class YcJobScope : IDisposable
                 list.Add(p.Pid);
             }
             var queue = new Queue<int>();
+            var visited = new HashSet<int> { rootPid };
             queue.Enqueue(rootPid);
-            bool foundAnyNew = false;
+            bool attemptedUnassigned = false;
             while (queue.Count > 0)
             {
                 int cur = queue.Dequeue();
                 if (!byParent.TryGetValue(cur, out var children)) continue;
                 foreach (int childPid in children)
                 {
-                    if (!known.Add(childPid)) continue;
-                    foundAnyNew = true;
+                    if (!visited.Add(childPid)) continue;
                     queue.Enqueue(childPid);
+                    if (assigned.Contains(childPid)) continue;
+                    attemptedUnassigned = true;
                     IntPtr h = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, false, childPid);
                     if (h != IntPtr.Zero)
                     {
-                        try { AssignProcessToJobObject(job, h); } catch { }
+                        try { if (AssignProcessToJobObject(job, h)) assigned.Add(childPid); } catch { }
                         finally { CloseHandle(h); }
                     }
                 }
             }
-            if (!foundAnyNew) break;
+            if (!attemptedUnassigned) break;
         }
     }
 
