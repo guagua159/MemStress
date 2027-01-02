@@ -61,14 +61,9 @@ jobs:
       # 且生成的覆盖率文件既不上传也不设阈值门控，纯粹拖慢计时类测试、放大抖动。
       # 产出 trx 结果文件（仅新增文件写入，开销极小），失败时由末尾步骤自动打包上传供排查。
       - name: 单元测试（越界守卫 / 覆盖范围 / 拓扑 / 状态机）
-        shell: bash
-        timeout-minutes: 12
-        run: |
-          if [ -f "tests/MemStress.Tests/MemStress.Tests.csproj" ]; then
-            dotnet test tests/MemStress.Tests/MemStress.Tests.csproj --logger "console;verbosity=normal" --logger "trx;LogFileName=test-results.trx" --results-directory artifacts/test-results --nologo
-          else
-            echo "::notice::仓库里没有 tests/MemStress.Tests，跳过单元测试。"
-          fi
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./scripts/run-unit-tests.ps1
 
       # 英文启动偏好冒烟：临时写 ui-lang.txt=en 跑语言测试（脚本 finally 恢复原偏好文件），
       # 与英文系统环境互为补充；共享 scripts/check-en-start.ps1，本地 pre-push 也跑同一份脚本。
