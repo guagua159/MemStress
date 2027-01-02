@@ -236,6 +236,19 @@ public static partial class SelfTest
             _ => engineStillRunning ? "自检计时到，引擎在切片边界完成当前步骤后停止" : "selftest 时长到"
         };
         Console.WriteLine($"[selftest] 结束类别: {outcome}（{stopReason}）");
+        // report.md 正文随语言；上面打印到 stdout 的中文 stopReason 属于冻结输出，保持不变。
+        string reportStopReason = outcome switch
+        {
+            "worker 异常" => UiLanguage.L("Stop.Reason.WorkerFault"),
+            "错误停止" => UiLanguage.L("Stop.Reason.ErrorLimit", opt.StopOnErrors),
+            "提前停止" => UiLanguage.L("Stop.Reason.FirstErrorStop"),
+            "检出意外错误" => UiLanguage.L("Stop.Reason.UnexpectedErrors", errorTotal),
+            "静置不足" => UiLanguage.L("Stop.Reason.RetentionIncomplete", engine.RetentionIncompleteBlocks),
+            "覆盖不完整" => UiLanguage.L("Stop.Reason.CoverageIncomplete", engine.WorkersWithoutFullPass),
+            "监控不可用" => UiLanguage.L("Stop.Reason.WheaUnreadable"),
+            "监控出现间断" => UiLanguage.L("Stop.Reason.WheaGap", whea.GapReason),
+            _ => UiLanguage.L(engineStillRunning ? "Stop.Reason.SelfTestSliceStop" : "Stop.Reason.SelfTestTimeLimit")
+        };
         // 生成报告前先 Flush：若 Flush 触发落盘异常，log.WriteFailed / RunLogFailed 会置位，
         // 报告装配与下方 CLI ok 判定都能拿到最终写盘状态，不出现「报告已出但 Flush 才失败」的漏判。
         log.Flush();
@@ -263,7 +276,7 @@ public static partial class SelfTest
             // Completed 只表达「真的跑完了且覆盖完整」，由 SessionOutcome 统一算：
             // 阈值停止、worker 异常、覆盖不完整、静置不足、参数提前停止都不算。
             Completed = session.Completed,
-            StopReason = stopReason,
+            StopReason = reportStopReason,
             // 自检不写心跳（短时自动化，不需要崩溃取证），但报告里仍反映这台机器的
             // 上一次异常结束——它对判读有参考价值，且由 ReportWriter 明确标注
             // 「不影响本次判定」。注意要排除本次自己刚建的会话目录。

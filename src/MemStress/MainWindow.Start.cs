@@ -12,7 +12,7 @@ public partial class MainWindow
         if (_running) return false;
         if (_engine != null && _engine.IsRunning && _engine.StopTimedOut)
         {
-            StatusText.Text = "上一轮压测线程尚未完全退出，请稍候再开始";
+            StatusText.Text = UiLanguage.L("Status.WorkersStillRunningPrev");
             AppendLog("[启动拦截] 上一轮 worker 未在停止预算内退出，拒绝叠加新会话");
             return false;
         }
@@ -62,9 +62,10 @@ public partial class MainWindow
         ErrorValue.Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32));
         // GUI 不再静默抬升 Retention 时长：用户设多少就跑多少（启动前 ValidateBeforeStart 已挡掉
         // 「时长连一次静置都不够」的输入）。两种极性在同一轮单次静置里混合测，一轮只睡一次静置秒数。
-        _stopReason = opt.DurationSeconds % 60 == 0
-            ? $"{SecondsToMinutesText(opt.DurationSeconds)} 分钟到"
-            : $"{opt.DurationSeconds} 秒到";
+        if (opt.DurationSeconds % 60 == 0)
+            SetStopReason($"{SecondsToMinutesText(opt.DurationSeconds)} 分钟到", "Stop.Reason.MinutesLimit", opt.DurationSeconds / 60);
+        else
+            SetStopReason($"{opt.DurationSeconds} 秒到", "Stop.Reason.SecondsLimit", opt.DurationSeconds);
         _completedNaturally = false;
         _startedStopOnErrors = opt.StopOnErrors;
         // 参数只在这里冻结一次：存一份**深拷贝**，之后所有导出（自动报告、手工导出、
@@ -147,7 +148,8 @@ public partial class MainWindow
             // 内存分配进度只在状态栏显示，不落 run.log：它是每 64 MiB 一条的瞬时反馈，
             // 一条 4 GiB 的分配就是 66 行噪声，会把真正有价值的事件（开始/停止/报告）
             // 淹掉。日志里只保留「正在分配 …」的起始行与「分配完成」的结论行。
-            if (!s.StartsWith("已分配 ", StringComparison.Ordinal) && !s.StartsWith("正在分配 ", StringComparison.Ordinal))
+            if (!s.StartsWith("已分配 ", StringComparison.Ordinal) && !s.StartsWith("正在分配 ", StringComparison.Ordinal)
+                && !s.StartsWith("Allocated ", StringComparison.Ordinal) && !s.StartsWith("Allocating ", StringComparison.Ordinal))
                 AppendLog($"[状态] {s}");
         });
     }
@@ -200,7 +202,7 @@ public partial class MainWindow
             // 两种情况都按「已停止」收尾——不启动计时器，交给下面统一的停止路径。
             if (_stopRequestedDuringStart)
             {
-                _stopReason = "手动停止（启动阶段）";
+                SetStopReason("手动停止（启动阶段）", "Stop.Reason.ManualDuringStart");
                 _stopRequestedByUser = true;
                 _completedNaturally = false;
                 if (_running) _ = StopInternal();
@@ -253,7 +255,7 @@ public partial class MainWindow
                     var s = failedEngine.Snapshot();
                     _lastSnapshot = s; _lastElapsed = s.Elapsed; _lastErrorCount = s.Errors;
                     _lastAllocatedBytes = failedEngine.TotalBytes;
-                    _lastAllocationKind = failedEngine.Arena?.Kind.ToString() ?? "已释放";
+                    _lastAllocationKind = failedEngine.Arena?.Kind.ToString() ?? "";
                     _lastAllocationNote = failedEngine.Arena?.Note ?? "";
                     _finalOutcome = SessionOutcome.Capture(failedEngine, _finalWheaQueryable, _finalWheaEvents.Count,
                         crossCheck: _crossCheck, interruptedEarly: true);
@@ -268,7 +270,7 @@ public partial class MainWindow
             if (_stopRequestedDuringStart)
             {
                 _stopRequestedByUser = true;
-                _stopReason = "手动停止（启动阶段）";
+                SetStopReason("手动停止（启动阶段）", "Stop.Reason.ManualDuringStart");
                 StatusText.Text = UiLanguage.L("Status.Stopped");
                 AppendLog("[停止] 启动阶段已取消，未开始压测。");
                 // 取消也要留下结论：会话目录已经建了，不能只留一个没有 report.md 的空目录。
@@ -279,12 +281,12 @@ public partial class MainWindow
             {
                 // 启动真失败：原先只弹框和写一行日志，_finalOutcome 留空、会话目录里没有 report.md，
                 // StopReason 还残留旧值。现在明确写成非通过的启动失败终态，并尽力把报告落到会话目录。
-                _stopReason = $"启动失败：{ex.Message}";
+                SetStopReason($"启动失败：{ex.Message}", "Stop.Reason.StartFailed", ex.Message);
                 _completedNaturally = false;
                 _stopRequestedByUser = false;
                 StatusText.Text = UiLanguage.L("Status.StartFailed", ex.Message);
                 AppendLog($"[错误] 启动失败：{ex.Message}");
-                _softwareFailures.Add($"启动失败：{ex.Message}");
+                _softwareFailures.Add(new SoftwareFailureNote($"启动失败：{ex.Message}", "Status.StartFailed", ex.Message));
                 try { if (_systemInfo != null) AutoGenerateReport(); } catch (Exception repEx) { try { AppendLog($"[错误] 启动失败后写出报告失败：{repEx.Message}"); } catch { } }
                 MessageBox.Show(this, UiLanguage.L("Dialog.StartFailedBody", ex.Message),
                     UiLanguage.L("Dialog.StartFailedTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);

@@ -74,8 +74,8 @@ public static class ReportBuilder
         Completed = i.Completed,
         StopReason = i.StopReason,
         RunLogPath = i.Log?.RunLogPath ?? "",
-        RunLogError = i.Log?.RunLogFailed == true ? (i.Log.LastRunLogError ?? "未知原因") : "",
-        LogWriteError = i.Log?.WriteFailed == true ? (i.Log.LastWriteError ?? "未知原因") : "",
+        RunLogError = i.Log?.RunLogFailed == true ? (i.Log.LastRunLogError ?? UiLanguage.L("Rpt.UnknownReason")) : "",
+        LogWriteError = i.Log?.WriteFailed == true ? (i.Log.LastWriteError ?? UiLanguage.L("Rpt.UnknownReason")) : "",
         SoftwareFailures = i.SoftwareFailures?.ToList() ?? new List<string>(),
         PreviousSession = i.PreviousSession,
         PreviousSessionDir = i.PreviousSessionDir

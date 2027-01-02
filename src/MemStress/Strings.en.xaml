@@ -185,20 +185,20 @@ Memory {1} · {2} cores · {3}
        Chinese in BOTH languages on purpose: downstream parsers may key off them.
        Only the prose and explanations are translated. -->
   <s:String x:Key="Rpt.Title"># MemStress Memory Stress Test Report</s:String>
-  <s:String x:Key="Rpt.Verdict">**结论：{0}**</s:String>
-  <s:String x:Key="Rpt.StartTime">- 开始时间：{0}</s:String>
-  <s:String x:Key="Rpt.Elapsed">- 运行时长：{0}</s:String>
-  <s:String x:Key="Rpt.Options">- 测试参数：{0}</s:String>
-  <s:String x:Key="Rpt.Allocation">- 分配方式：{0} ({1})</s:String>
-  <s:String x:Key="Rpt.MemoryUsed">- 内存占用：{0} 已分配 (held for the whole run)</s:String>
-  <s:String x:Key="Rpt.Coverage">- 有效覆盖：{0} 读写 / 单轮 {1}，{2}</s:String>
-  <s:String x:Key="Rpt.Errors">- 错误数：{0}</s:String>
+  <s:String x:Key="Rpt.Verdict">**Verdict: {0}**</s:String>
+  <s:String x:Key="Rpt.StartTime">- Started: {0}</s:String>
+  <s:String x:Key="Rpt.Elapsed">- Duration: {0}</s:String>
+  <s:String x:Key="Rpt.Options">- Test options: {0}</s:String>
+  <s:String x:Key="Rpt.Allocation">- Allocation: {0} ({1})</s:String>
+  <s:String x:Key="Rpt.MemoryUsed">- Memory footprint: {0} allocated (held for the whole run)</s:String>
+  <s:String x:Key="Rpt.Coverage">- Effective coverage: {0} read/written vs {1} per pass; {2}</s:String>
+  <s:String x:Key="Rpt.Errors">- Errors: {0}</s:String>
   <s:String x:Key="Rpt.ThroughputNote">- Throughput basis: cumulative bytes read+written divided by wall-clock time. It is a logical rate, **not** measured DRAM bandwidth; cache behaviour, non-temporal stores and memory-controller traffic are not included. Physical figures need hardware counters.</s:String>
   <s:String x:Key="Rpt.SlowestWorker">- Passes completed by the slowest worker: {0} (cumulative throughput can be piled up by a few fast threads; this figure is not masked by them)</s:String>
   <s:String x:Key="Rpt.ErrorsScope">- Scope: {0} recorded one by one, {1} de-duplicated (same block/pattern/address in the same pass), {2} beyond the 200-per-(block, pattern) cap; the complete record is in errors.csv / errors.jsonl.</s:String>
   <s:String x:Key="Rpt.ErrorsWritten">- Written: {0} of {1} records actually reached disk. Errors hit while writing was failing exist only in memory and in the total above — errors.csv / errors.jsonl will have fewer rows than the "recorded one by one" number, by exactly this difference.</s:String>
-  <s:String x:Key="Rpt.WheaCount">- WHEA 事件：{0}</s:String>
-  <s:String x:Key="Rpt.LogDir">- 日志目录：`{0}`</s:String>
+  <s:String x:Key="Rpt.WheaCount">- WHEA events: {0}</s:String>
+  <s:String x:Key="Rpt.LogDir">- Log directory: `{0}`</s:String>
   <s:String x:Key="Rpt.RoundsPercent">{0}% of one pass (cumulative)</s:String>
   <s:String x:Key="Rpt.NoIO">no I/O performed</s:String>
 
@@ -216,17 +216,17 @@ Memory {1} · {2} cores · {3}
         <s:String x:Key="Verdict.CrossCheckCancelled">PENDING (the cross-check was cancelled by the user; nothing was verified by a second tool)</s:String>
 
   <!-- Section titles and table headers -->
-  <s:String x:Key="Rpt.SecMachine">## 机器信息</s:String>
-  <s:String x:Key="Rpt.TblItemValue">| 项目 | 值 |</s:String>
-  <s:String x:Key="Rpt.TblModules">| 插槽 | 容量 MiB | 标称频率 | 实际频率 | 厂商 | 型号 |</s:String>
-  <s:String x:Key="Rpt.SecErrors">## 错误明细（前 200 条）</s:String>
+  <s:String x:Key="Rpt.SecMachine">## System information</s:String>
+  <s:String x:Key="Rpt.TblItemValue">| Item | Value |</s:String>
+  <s:String x:Key="Rpt.TblModules">| Slot | Capacity MiB | Rated speed | Actual speed | Manufacturer | Part number |</s:String>
+  <s:String x:Key="Rpt.SecErrors">## Error details (first 200)</s:String>
   <s:String x:Key="Rpt.None">None.</s:String>
-  <s:String x:Key="Rpt.TblErrors">| 时间 | 轮次 | 模式 | 块 | 偏移 | 绝对地址 | 期望 | 实际 |</s:String>
+  <s:String x:Key="Rpt.TblErrors">| Time | Pass | Pattern | Block | Offset | Address | Expected | Actual |</s:String>
   <s:String x:Key="Rpt.ErrorsTruncated">> First 200 rows only; the complete record is in errors.csv / errors.jsonl.</s:String>
 
   <!-- Error distribution (ErrorDistribution). Describes virtual-address aggregation only,
        and states explicitly what it cannot answer. -->
-  <s:String x:Key="Rpt.SecDist">## 错误空间分布</s:String>
+  <s:String x:Key="Rpt.SecDist">## Error spatial distribution</s:String>
   <s:String x:Key="Rpt.DistIntro">The following is computed from the **listed errors** (table above) and describes virtual-address aggregation only.</s:String>
   <s:String x:Key="Rpt.DistPages">- {0} distinct 4 KiB pages, {1} blocks, {2} patterns involved.</s:String>
   <s:String x:Key="Rpt.DistHottestPage">- Most affected page: 0x{0:X} ({1} errors).</s:String>
@@ -239,10 +239,10 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Rpt.DistLimitDimm">- **Which module is faulty**: mapping virtual addresses to DIMMs needs physical addresses plus SMBIOS interleave geometry; this tool currently records virtual addresses only.</s:String>
   <s:String x:Key="Rpt.DistLimitRow">- **Whether it is RowHammer-sensitive**: DRAM row geometry depends on the memory controller, and adjacent virtual addresses are not necessarily adjacent physically — one bad physical page can be mapped to several non-adjacent virtual pages.</s:String>
   <s:String x:Key="Rpt.DistLimitSample">- Sample scope: the statistics above are based on the errors listed in this report, not all of them. Complete data is in errors.csv / errors.jsonl.</s:String>
-  <s:String x:Key="Rpt.SecWhea">## WHEA 硬件错误事件</s:String>
-  <s:String x:Key="Rpt.WheaUnmonitored">**未监控**: the system event log could not be read (missing permission, or the Event Log service failed). There is no WHEA verdict for this run; check Event Viewer, Windows Logs, System for source Microsoft-Windows-WHEA-Logger manually.</s:String>
+  <s:String x:Key="Rpt.SecWhea">## WHEA hardware error events</s:String>
+  <s:String x:Key="Rpt.WheaUnmonitored">**Unmonitored**: the system event log could not be read (missing permission, or the Event Log service failed). There is no WHEA verdict for this run; check Event Viewer -&gt; Windows Logs -&gt; System for source Microsoft-Windows-WHEA-Logger manually.</s:String>
   <s:String x:Key="Rpt.WheaNone">No Microsoft-Windows-WHEA-Logger events were captured during the test.</s:String>
-  <s:String x:Key="Rpt.TblWhea">| 时间 | 事件 ID | 级别 | 摘要 |</s:String>
+  <s:String x:Key="Rpt.TblWhea">| Time | Event ID | Level | Summary |</s:String>
   <s:String x:Key="Rpt.WheaIdsTitle">**Event ID meanings (community experience, not vendor documentation; reference only)**</s:String>
   <s:String x:Key="Rpt.WheaId19">- **19**: usually related to unstable **FCLK (Infinity Fabric)**. Lower FCLK or memory frequency, or raise SoC voltage slightly, then retest.</s:String>
   <s:String x:Key="Rpt.WheaId18">- **18 / 20**: typically a more serious instability (usually SoC or memory controller side). Restore default frequencies first to verify.</s:String>
@@ -250,27 +250,27 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Rpt.WheaEvidence">- Source: [community testing](https://www.reddit.com/r/overclocking/comments/111wa0a/are_these_worrying_signs_or_no/) reports WHEA 19 mostly correlates with FCLK.</s:String>
 
   <!-- Cross-check -->
-  <s:String x:Key="Rpt.SecCross">## 交叉验证（第二工具）</s:String>
-  <s:String x:Key="Rpt.CrossPreset">- 档位：{0}</s:String>
-  <s:String x:Key="Rpt.CrossIter">- 迭代次数：{0}</s:String>
-  <s:String x:Key="Rpt.CrossElapsed">- 耗时：{0} min</s:String>
-  <s:String x:Key="Rpt.CrossVerdict">- 判定：{0}</s:String>
-  <s:String x:Key="Rpt.CrossLog">- 日志：`{0}`</s:String>
+  <s:String x:Key="Rpt.SecCross">## Cross-check (second tool)</s:String>
+  <s:String x:Key="Rpt.CrossPreset">- Preset: {0}</s:String>
+  <s:String x:Key="Rpt.CrossIter">- Iterations: {0}</s:String>
+  <s:String x:Key="Rpt.CrossElapsed">- Elapsed: {0} min</s:String>
+  <s:String x:Key="Rpt.CrossVerdict">- Result: {0}</s:String>
+  <s:String x:Key="Rpt.CrossLog">- Log: `{0}`</s:String>
   <s:String x:Key="Rpt.CrossPass">pass</s:String>
   <s:String x:Key="Rpt.CrossFail">fail</s:String>
         <s:String x:Key="Rpt.CrossNotFound">> This section is not "fine", it is "not tested" - the built-in verdict above was never verified by a second tool.</s:String>
         <s:String x:Key="Rpt.CrossCancelled">- verdict: cancelled by the user, not verified</s:String>
 
   <!-- Diagnosis -->
-  <s:String x:Key="Rpt.SecDiagnosis">## 异常诊断</s:String>
+  <s:String x:Key="Rpt.SecDiagnosis">## Diagnostics (tool issues)</s:String>
   <s:String x:Key="Rpt.DiagIntro">The tool itself reported the following problems during this run. **Recorded test data is unaffected, but the process log may be incomplete.**</s:String>
-  <s:String x:Key="Rpt.DiagLogFailed">- 结构化日志（errors.csv / errors.jsonl）写入失败：{0}</s:String>
-  <s:String x:Key="Rpt.DiagRunLogFailed">- 过程日志写入失败：{0}</s:String>
+  <s:String x:Key="Rpt.DiagLogFailed">- Structured log (errors.csv / errors.jsonl) write failed: {0}</s:String>
+  <s:String x:Key="Rpt.DiagRunLogFailed">- Run log (run.log) write failed: {0}</s:String>
   <s:String x:Key="Rpt.DiagRunLogMissing">Run log `{0}` could not be written, so no process record is available.</s:String>
-  <s:String x:Key="Rpt.DiagViewRunLog">需查看运行日志：`{0}`</s:String>
+  <s:String x:Key="Rpt.DiagViewRunLog">See the run log for details: `{0}`</s:String>
 
   <!-- Basis and limits -->
-  <s:String x:Key="Rpt.SecBasis">## 判定依据与局限</s:String>
+  <s:String x:Key="Rpt.SecBasis">## Verdict basis and limitations</s:String>
   <s:String x:Key="Rpt.Basis1">- A pass does not mean the memory is definitely reliable: one tool with one workload type cannot cover every failure mode. The industry practice is to cross-check with a second tool using a different workload (this project has a built-in y-cruncher cross-check stage, off by default).</s:String>
   <s:String x:Key="Rpt.Basis2">- Any memory error or WHEA event means fail. If errors cluster on one block and one pattern, suspect that address range or the timing parameters first.</s:String>
   <s:String x:Key="Rpt.Basis3">- Every pattern covers the whole block; there is no sampling truncation. (An early walking-ones version only tested the first 32 MiB of each block; it now walks the entire block, an 8x coverage increase.)</s:String>
@@ -305,11 +305,11 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Status.SleepNotBlocked">Could not block system sleep; the settle duration may be inaccurate</s:String>
 
   <!-- Report: previous session ended abnormally (reference only, does not affect this verdict) -->
-  <s:String x:Key="Rpt.SecPrevious">## 上次会话异常结束</s:String>
+  <s:String x:Key="Rpt.SecPrevious">## Previous session ended abnormally</s:String>
   <s:String x:Key="Rpt.PrevIntro">**For reference only; this does not affect the verdict for this run.** The previous session never reached a normal finish (possible BSOD, power loss or force-kill), and the tool recorded only where it last was. If that run also died mid-test, that is itself a hint of instability - but the verdict below rests on this run's data alone.</s:String>
-  <s:String x:Key="Rpt.PrevWhen">- 时间：{0}</s:String>
-  <s:String x:Key="Rpt.PrevWhere">- 最后位置：{0} / block {1} / {2}</s:String>
-  <s:String x:Key="Rpt.PrevDir">- 会话目录：{0}</s:String>
+  <s:String x:Key="Rpt.PrevWhen">- Time: {0}</s:String>
+  <s:String x:Key="Rpt.PrevWhere">- Last position: {0} / block {1} / {2}</s:String>
+  <s:String x:Key="Rpt.PrevDir">- Session directory: {0}</s:String>
 
   <!-- Chunk-size source label and reset-to-auto -->
   <s:String x:Key="Chunk.SourceAuto">Auto</s:String>
@@ -366,4 +366,61 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Pattern.Name.ModuloX">Modulo-X</s:String>
   <s:String x:Key="Pattern.Name.Retention">Retention</s:String>
 
+
+  <!-- Engine status, stop reasons and report diagnostics -->
+  <s:String x:Key="Status.MemProbeFailed">Memory probe failed (GlobalMemoryStatusEx returned 0); starting at the 256 MiB floor — coverage for this run is not representative</s:String>
+  <s:String x:Key="Status.AllocatingDetail">Allocating {0} MiB (4 KB pages, {1} NUMA nodes)…</s:String>
+  <s:String x:Key="Status.AllocatedProgress">Allocated {0} MiB / {1} MiB…</s:String>
+  <s:String x:Key="Status.AllocDoneStarting">Allocation complete: {0} MiB, {1}; starting {2} worker threads</s:String>
+  <s:String x:Key="Status.StopBudgetWait">Some workers did not exit within the stop budget; keeping the clock and heartbeat running until they exit — test memory is not released yet</s:String>
+  <s:String x:Key="Status.WorkerExit5s">Workers did not exit within 5 seconds; test memory is not released (reclaimed on process exit)</s:String>
+  <s:String x:Key="Status.WorkerFaultMsg">Worker {0} threw an exception; stress test aborted: {1}</s:String>
+  <s:String x:Key="Status.ScopeErrorCap">Block {0} pattern {1} exceeded {2} errors; further errors are counted only and not logged one by one</s:String>
+  <s:String x:Key="Status.WorkersStillRunningPrev">Workers from the previous run have not fully exited yet; please wait a moment before starting</s:String>
+  <s:String x:Key="Error.HintCatchingUp">Very high error rate — the UI is catching up ({0} queued); the complete record is in the logs</s:String>
+  <s:String x:Key="Error.HintWindow">{0} total (the UI keeps the latest 5000; the complete record is in the logs)</s:String>
+  <s:String x:Key="Whea.BatchNote"> ({0} in this batch; the complete record is in the logs)</s:String>
+  <s:String x:Key="Tool.BrowseExeTitle">Select executable</s:String>
+  <s:String x:Key="Tool.ExeFilter">Executable files (*.exe)|*.exe|All files (*.*)|*.*</s:String>
+  <s:String x:Key="Yc.Live.Waiting">Waiting for y-cruncher to start…</s:String>
+  <s:String x:Key="Yc.Live.Running">Iteration {0}  Current {1}  Elapsed {2}</s:String>
+  <s:String x:Key="Yc.Live.Fail">  [FAILURE DETECTED]</s:String>
+  <s:String x:Key="Yc.Live.Done">  [Completed]</s:String>
+  <s:String x:Key="Stop.Reason.Manual">Stopped manually by user</s:String>
+  <s:String x:Key="Stop.Reason.MinutesLimit">Time limit reached ({0} min)</s:String>
+  <s:String x:Key="Stop.Reason.SecondsLimit">Time limit reached ({0} s)</s:String>
+  <s:String x:Key="Stop.Reason.ManualDuringStart">Stopped manually during startup</s:String>
+  <s:String x:Key="Stop.Reason.StartFailed">Startup failed: {0}</s:String>
+  <s:String x:Key="Stop.Reason.DurationReached">Time limit reached</s:String>
+  <s:String x:Key="Stop.Reason.ErrorLimit">Error limit reached ({0}), stopped automatically</s:String>
+  <s:String x:Key="Stop.Reason.WorkerFault">Aborted due to worker exception (run incomplete)</s:String>
+  <s:String x:Key="Stop.Reason.RetentionIncomplete">Retention dwell incomplete on {0} block(s); excluded from coverage</s:String>
+  <s:String x:Key="Stop.Reason.CoverageIncomplete">{0} worker(s) did not complete the first full pass of all (pattern, block) pairs; coverage incomplete</s:String>
+  <s:String x:Key="Stop.Reason.FirstErrorStop">First error detected; stopped early per --stop-on-first-error (did not reach the configured duration)</s:String>
+  <s:String x:Key="Stop.Reason.UnexpectedErrors">Detected {0} unexpected memory error(s) with fault injection disabled</s:String>
+  <s:String x:Key="Stop.Reason.WheaUnreadable">WHEA event log is unreadable; no verdict for hardware errors</s:String>
+  <s:String x:Key="Stop.Reason.WheaGap">WHEA monitoring had a gap ({0}); this run was not monitored continuously</s:String>
+  <s:String x:Key="Stop.Reason.SelfTestSliceStop">Self-test timer expired; the engine stopped at a slice boundary after finishing its current step</s:String>
+  <s:String x:Key="Stop.Reason.SelfTestTimeLimit">Self-test time limit reached</s:String>
+  <s:String x:Key="Diag.CrossException">Cross-check exception: {0} (counted as failure)</s:String>
+  <s:String x:Key="Rpt.UnknownReason">unknown</s:String>
+  <s:String x:Key="Rpt.AllocationReleased">Arena released</s:String>
+  <s:String x:Key="Cross.Desc.NotRequested">Not enabled (the built-in memory stress test completed on its own; cross-checking takes extra time and is off by default)</s:String>
+  <s:String x:Key="Cross.Desc.ToolNotFound">Not run: y-cruncher.exe was not found (place it in tools\ycruncher\ to enable it). The verdict above comes only from the built-in patterns and was not cross-checked by a second tool.</s:String>
+  <s:String x:Key="Cross.Desc.Running">Running ({0}); still in progress when this report was generated, verdict pending</s:String>
+  <s:String x:Key="Cross.Desc.Pending">Queued ({0}); waiting for the stress test to release memory when this report was generated, verdict pending</s:String>
+  <s:String x:Key="Cross.Desc.Cancelled">Cancelled: {0} was cancelled by the user (elapsed {1} min). Not verified by a second tool; verdict inconclusive</s:String>
+  <s:String x:Key="Cross.Desc.Completed">Completed: {0}, {1} iterations, elapsed {2} min, verdict: {3}</s:String>
+  <s:String x:Key="Cross.Desc.NotRun">Not run</s:String>
+  <s:String x:Key="Whea.Gap.InitialRead">Initial event log read failed: {0}: {1}</s:String>
+  <s:String x:Key="Whea.Gap.PendingPullOnStop">An in-flight WHEA pull had not exited when monitoring stopped</s:String>
+  <s:String x:Key="Whea.Gap.ParseEvent">Failed to parse a WHEA event: {0}</s:String>
+  <s:String x:Key="Whea.Gap.PullFailed">Event log pull failed: {0}: {1}</s:String>
+  <s:String x:Key="Whea.Gap.RecordIdRegressed">WHEA event log record IDs regressed (the log may have been cleared or recreated); monitoring has a gap for this run</s:String>
+  <s:String x:Key="Whea.Gap.PullOverflow">More than {0} candidate events in a single pull; some intermediate records may have been skipped (cursor advanced to the newest batch)</s:String>
+  <s:String x:Key="Whea.Gap.RingOverwrite">WHEA event log ring buffer wrapped around; records before the cursor were overwritten and may have been missed</s:String>
+  <s:String x:Key="L3.SummaryUnknown">L3 topology unavailable (GetLogicalProcessorInformationEx failed or the CPU did not report L3)</s:String>
+  <s:String x:Key="L3.SummaryItem">{0} MiB x {1} threads</s:String>
+  <s:String x:Key="L3.SummaryTotal">{0} L3 domain(s) ({1})</s:String>
+  <s:String x:Key="L3.SummarySep">; </s:String>
 </ResourceDictionary>

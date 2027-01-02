@@ -73,7 +73,7 @@ public sealed class WheaMonitor : IDisposable
         catch (Exception ex)
         {
             lock (_lock) _lastError = $"{ex.GetType().Name}: {ex.Message}";
-            NoteGap($"事件日志初始读取失败：{ex.GetType().Name}: {ex.Message}");
+            NoteGap(UiLanguage.L("Whea.Gap.InitialRead", ex.GetType().Name, ex.Message));
             _queryable = false;
             return;
         }
@@ -95,7 +95,7 @@ public sealed class WheaMonitor : IDisposable
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (Volatile.Read(ref _inPull) > 0 && sw.ElapsedMilliseconds < StopWaitMs) Thread.Sleep(20);
         if (Volatile.Read(ref _inPull) > 0)
-            NoteGap("停止时仍有在途 WHEA 拉取未能退出");
+            NoteGap(UiLanguage.L("Whea.Gap.PendingPullOnStop"));
     }
 
     /// <summary>立即同步拉取一批（若已有拉取在跑则本次让位）。公开方法与旧接口保持一致。</summary>
@@ -134,7 +134,7 @@ public sealed class WheaMonitor : IDisposable
                         var ev = ParseEvent(rec);
                         scanned.Add(ev);
                     }
-                    catch (Exception ex) { NoteGap($"单条 WHEA 事件解析失败：{ex.GetType().Name}"); }
+                    catch (Exception ex) { NoteGap(UiLanguage.L("Whea.Gap.ParseEvent", ex.GetType().Name)); }
                 }
                 if (count >= MaxScanPerPull)
                 {
@@ -167,7 +167,7 @@ public sealed class WheaMonitor : IDisposable
         catch (Exception ex)
         {
             lock (_lock) { _lastError = $"{ex.GetType().Name}: {ex.Message}"; }
-            NoteGap($"事件日志拉取失败：{ex.GetType().Name}: {ex.Message}");
+            NoteGap(UiLanguage.L("Whea.Gap.PullFailed", ex.GetType().Name, ex.Message));
             _queryable = false;
         }
         finally { Interlocked.Exchange(ref _inPull, 0); }
@@ -188,16 +188,16 @@ public sealed class WheaMonitor : IDisposable
         {
             // 日志被清空重建，记录号从更小的值重新开始：把游标重置到新起点并如实记间断。
             next = maxRecordIdScanned;
-            gap = "WHEA 事件日志记录号回退（日志可能被清空或重建），本轮监控存在间断";
+            gap = UiLanguage.L("Whea.Gap.RecordIdRegressed");
         }
         else if (capExceeded)
         {
-            gap = $"单次拉取候选超过 {MaxScanPerPull} 条，部分中间记录可能未处理（游标已推进到新批次）";
+            gap = UiLanguage.L("Whea.Gap.PullOverflow", MaxScanPerPull);
         }
         else if (watermark > 0 && !reachedWatermark)
         {
             // 没有碰到旧游标却读到了空：游标到最新之间的旧记录已被环形缓冲覆盖挤出。
-            gap = "WHEA 事件日志环形覆盖，游标之前部分记录已被挤出，存在漏看风险";
+            gap = UiLanguage.L("Whea.Gap.RingOverwrite");
         }
 
         var oldestFirst = new List<WheaEvent>(batchNewestFirst.Count);

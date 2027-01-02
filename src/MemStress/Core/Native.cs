@@ -224,9 +224,9 @@ internal static class Native
     public static string TopologySummary()
     {
         var domains = L3Domains();
-        if (domains.Length == 0) return "未读到 L3 拓扑（GetLogicalProcessorInformationEx 失败或 CPU 未上报 L3）";
-        var parts = domains.Select(d => $"{d.Size / 1048576} MiB × {d.LogicalProcessorCount} 线程");
-        return $"{domains.Length} 个 L3 实例（{string.Join("；", parts)}）";
+        if (domains.Length == 0) return UiLanguage.L("L3.SummaryUnknown");
+        var parts = domains.Select(d => UiLanguage.L("L3.SummaryItem", d.Size / 1048576, d.LogicalProcessorCount));
+        return UiLanguage.L("L3.SummaryTotal", domains.Length, string.Join(UiLanguage.L("L3.SummarySep"), parts));
     }
 
     // ---------- 阻止系统睡眠（保留时间测试用） ----------

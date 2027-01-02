@@ -55,8 +55,8 @@ public partial class MainWindow
         string probeError = ProbeWritable(dir);
         // 探针结果必须在 BuildReportData 之前落进 _softwareFailures，
         // 这样「报告写不出来」这件事才会出现在本次生成的正文里。
-        if (probeError.Length > 0 && !_softwareFailures.Any(f => f.StartsWith("报告写入失败")))
-            _softwareFailures.Add($"报告写入失败：{probeError}");
+        if (probeError.Length > 0 && !_softwareFailures.Any(f => f.LogText.StartsWith("报告写入失败", StringComparison.Ordinal)))
+            _softwareFailures.Add(new SoftwareFailureNote($"报告写入失败：{probeError}", "Status.ReportWriteFailed", probeError));
 
         var data = BuildReportData();
         if (data == null) return;
@@ -134,7 +134,7 @@ public partial class MainWindow
             ReportedErrorCount = _engine?.ReportedErrors ?? _lastReportedErrors,
             DedupedErrorCount = _engine?.DedupedErrors ?? _lastDedupedErrors,
             TruncatedErrorCount = _engine?.TruncatedErrors ?? _lastTruncatedErrors,
-            AllocationKind = _engine?.Arena?.Kind.ToString() ?? Fallback(_lastAllocationKind, "已释放"),
+            AllocationKind = _engine?.Arena?.Kind.ToString() ?? Fallback(_lastAllocationKind, UiLanguage.L("Rpt.AllocationReleased")),
             AllocationNote = _engine?.Arena?.Note ?? Fallback(_lastAllocationNote, ""),
             Errors = _engine?.IsRunning == true
                 ? _errors.Select(r => r.Error).ToList()
@@ -145,8 +145,8 @@ public partial class MainWindow
             Log = _log,
             Completed = _finalOutcome?.Completed ?? _completedNaturally,
             CrossCheck = _crossCheck,
-            StopReason = _stopReason,
-            SoftwareFailures = _softwareFailures.ToList(),
+            StopReason = LocalizedStopReason(),
+            SoftwareFailures = _softwareFailures.Select(f => UiLanguage.L(f.Key, f.Args)).ToList(),
             PreviousSession = _previousSession,
             PreviousSessionDir = _previousSessionDir
         });

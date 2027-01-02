@@ -112,7 +112,7 @@ internal sealed class ErrorLedger
 
         Interlocked.Increment(ref _truncatedErrors);
         if (n == MaxReportsPerScope + 1)
-            StatusChanged?.Invoke($"块 {err.BlockIndex} 的 {err.Pattern} 错误超过 {MaxReportsPerScope} 条，后续仅计数不逐条记录");
+            StatusChanged?.Invoke(UiLanguage.L("Status.ScopeErrorCap", err.BlockIndex, err.Pattern, MaxReportsPerScope));
         return false;
     }
 

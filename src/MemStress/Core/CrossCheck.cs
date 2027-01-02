@@ -75,4 +75,18 @@ public sealed class CrossCheckResult
             $"已执行：{PresetLabel}，{Iterations} 轮迭代，耗时 {ElapsedSeconds / 60:F1} 分钟，判定 {(Passed ? "通过" : "不通过")}",
         _ => "未执行"
     };
+
+    /// <summary>报告正文用（随界面语言）；run.log 与命令行仍用 <see cref="Describe"/> 固定中文。</summary>
+    public string DescribeLocalized() => State switch
+    {
+        CrossCheckState.NotRequested => UiLanguage.L("Cross.Desc.NotRequested"),
+        CrossCheckState.ToolNotFound => UiLanguage.L("Cross.Desc.ToolNotFound"),
+        CrossCheckState.Running => UiLanguage.L("Cross.Desc.Running", PresetLabel),
+        CrossCheckState.Pending => UiLanguage.L("Cross.Desc.Pending", PresetLabel),
+        CrossCheckState.Completed when Cancelled && Outcome != YcOutcome.Failed =>
+            UiLanguage.L("Cross.Desc.Cancelled", PresetLabel, $"{ElapsedSeconds / 60:F1}"),
+        CrossCheckState.Completed => UiLanguage.L("Cross.Desc.Completed", PresetLabel, Iterations,
+            $"{ElapsedSeconds / 60:F1}", Passed ? UiLanguage.L("Rpt.CrossPass") : UiLanguage.L("Rpt.CrossFail")),
+        _ => UiLanguage.L("Cross.Desc.NotRun")
+    };
 }

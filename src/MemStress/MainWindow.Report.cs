@@ -26,8 +26,8 @@ public partial class MainWindow
         string dir = _log?.SessionDir ?? AppPaths.LogsRoot;
         string mdPath = Path.Combine(dir, "report.md");
         string probeError = ProbeWritable(dir);
-        if (probeError.Length > 0 && !_softwareFailures.Any(f => f.StartsWith("报告写入失败")))
-            _softwareFailures.Add($"报告写入失败：{probeError}");
+        if (probeError.Length > 0 && !_softwareFailures.Any(f => f.LogText.StartsWith("报告写入失败", StringComparison.Ordinal)))
+            _softwareFailures.Add(new SoftwareFailureNote($"报告写入失败：{probeError}", "Status.ReportWriteFailed", probeError));
 
         var data = BuildReportData();
         if (data == null) return;

@@ -162,7 +162,7 @@ public sealed class YcLogTail
     };
 
     public string StatusLine() =>
-        Iteration < 0 ? "等待 y-cruncher 启动…"
-        : $"迭代 {Iteration}　当前 {CurrentAlgorithm}　已跑 {TimeSpan.FromSeconds(ElapsedSeconds):mm\\:ss}" +
-          (SawFailure ? "　【出现失败】" : Finished ? "　【已完成】" : "");
+        Iteration < 0 ? UiLanguage.L("Yc.Live.Waiting")
+        : UiLanguage.L("Yc.Live.Running", Iteration, CurrentAlgorithm, $"{TimeSpan.FromSeconds(ElapsedSeconds):mm\\:ss}") +
+          (SawFailure ? UiLanguage.L("Yc.Live.Fail") : Finished ? UiLanguage.L("Yc.Live.Done") : "");
 }

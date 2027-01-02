@@ -267,7 +267,7 @@ public static class ReportWriter
         sb.AppendLine();
         sb.AppendLine(L("Rpt.SecCross"));
         sb.AppendLine();
-        sb.AppendLine(d.CrossCheck.Describe());
+        sb.AppendLine(d.CrossCheck.DescribeLocalized());
         if (d.CrossCheck.State == CrossCheckState.Completed)
         {
             sb.AppendLine();

@@ -41,8 +41,8 @@ public partial class MainWindow
 
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "选择可执行文件",
-            Filter = "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*"
+            Title = UiLanguage.L("Tool.BrowseExeTitle"),
+            Filter = UiLanguage.L("Tool.ExeFilter")
         };
         if (dlg.ShowDialog(this) != true) return;
 

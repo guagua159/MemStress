@@ -59,7 +59,7 @@ internal sealed unsafe partial class EngineCore
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            StatusChanged?.Invoke($"worker {workerIndex} 异常，压测中止：{ex.Message}");
+            StatusChanged?.Invoke(UiLanguage.L("Status.WorkerFaultMsg", workerIndex, ex.Message));
             NotifyWorkerFault();
         }
         finally

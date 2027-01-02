@@ -62,8 +62,8 @@ public partial class MainWindow
         ErrorValue.Text = _engine!.Errors.ToString();
         ErrorValue.Foreground = new SolidColorBrush(Color.FromRgb(0xC6, 0x28, 0x28));
         ErrorHint.Text = hitCap
-            ? $"错误极多，界面正追赶（积压 {_pendingErrors.Count} 条）；完整记录在日志里"
-            : $"共 {_errors.Count} 条（界面保留最近 5000 条，完整记录在日志里）";
+            ? UiLanguage.L("Error.HintCatchingUp", _pendingErrors.Count)
+            : UiLanguage.L("Error.HintWindow", _errors.Count);
     }
 
     /// <summary>订阅回调产生的、还没上屏的 WHEA 事件。Enqueue 无锁，只有 UI 线程出队。</summary>
@@ -98,7 +98,7 @@ public partial class MainWindow
         // 「共 N 条」由报告与日志承载。
         WheaText.Text = n > 1
             ? UiLanguage.L("Whea.EventLine", latest.EventId, latest.Level, latest.Time, latest.Message)
-              + $"（本批 {n} 条，完整记录在日志里）"
+              + UiLanguage.L("Whea.BatchNote", n)
             : UiLanguage.L("Whea.EventLine", latest.EventId, latest.Level, latest.Time, latest.Message);
         AppendLog($"[WHEA] 事件 {latest.EventId} {latest.Level} {latest.Message}");
     }

@@ -35,7 +35,7 @@ internal sealed unsafe partial class EngineCore : IDisposable
 
             long availBytes = (long)Native.AvailablePhysicalBytes();
             if (_opt.FixedMiB <= 0 && availBytes <= 0)
-                StatusChanged?.Invoke("内存探针失败（GlobalMemoryStatusEx 返回 0），将按 256 MiB 下限开跑——本次覆盖率不具代表性");
+                StatusChanged?.Invoke(UiLanguage.L("Status.MemProbeFailed"));
             long target = _opt.FixedMiB > 0
                 ? (long)_opt.FixedMiB * 1024 * 1024
                 : (long)(availBytes * _opt.MemoryPercent);
@@ -51,14 +51,14 @@ internal sealed unsafe partial class EngineCore : IDisposable
                 throw new ArgumentOutOfRangeException(nameof(_opt.ChunkMiB), _opt.ChunkMiB,
                     $"块大小 {_opt.ChunkMiB} MiB 超过本次分配目标 {target / 1048576} MiB");
 
-            StatusChanged?.Invoke($"正在分配 {target / 1048576} MiB（4 KB 页，{numa} 个 NUMA 节点）…");
+            StatusChanged?.Invoke(UiLanguage.L("Status.AllocatingDetail", target / 1048576, numa));
             var arena = MemoryArena.Allocate(target, (int)chunkBytes, numa,
-                done => StatusChanged?.Invoke($"已分配 {done / 1048576} MiB / {target / 1048576} MiB…"), _cts!.Token);
+                done => StatusChanged?.Invoke(UiLanguage.L("Status.AllocatedProgress", done / 1048576, target / 1048576)), _cts!.Token);
             AttachArena(arena);
             _cts.Token.ThrowIfCancellationRequested();
 
             threads = Math.Min(threads, Math.Max(1, arena.Blocks.Count));
-            StatusChanged?.Invoke($"分配完成：{arena.TotalBytes / 1048576} MiB，{arena.Note}；启动 {threads} 个 worker");
+            StatusChanged?.Invoke(UiLanguage.L("Status.AllocDoneStarting", arena.TotalBytes / 1048576, arena.Note, threads));
 
             ConfigureWorkerSlots(threads);
             BeginRunning();
@@ -160,7 +160,7 @@ internal sealed unsafe partial class EngineCore : IDisposable
         if (AllThreadsExited())
             OnAllWorkersExited();
         else if (Interlocked.CompareExchange(ref _stopJoinTimedOut, 1, 0) == 0)
-            StatusChanged?.Invoke("部分 worker 未在停止预算内退出：保持计时与心跳，待其退出后收尾，测试内存暂不释放");
+            StatusChanged?.Invoke(UiLanguage.L("Status.StopBudgetWait"));
     }
 
     private bool AllThreadsExited()
@@ -184,7 +184,7 @@ internal sealed unsafe partial class EngineCore : IDisposable
         // worker 未全退绝不释放测试内存（不 Dispose CTS），留给进程退出回收。
         if (!AllThreadsExited())
         {
-            StatusChanged?.Invoke("worker 未在 5 秒内退出，测试内存不予释放（由进程退出回收）");
+            StatusChanged?.Invoke(UiLanguage.L("Status.WorkerExit5s"));
             return;
         }
         if (Phase != RunPhase.Terminal)

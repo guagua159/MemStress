@@ -69,6 +69,19 @@ private bool _finalWheaMonitoringGap;
     /// <summary>本次是否跑满预定轮次/时长。只有它为 true 时报告才敢给「通过」结论。</summary>
     private bool _completedNaturally;
     private string _stopReason = "手动停止";
+    private string? _stopReasonKey;
+    private object[] _stopReasonArgs = Array.Empty<object>();
+
+    /// <summary>同时记录 run.log 固定中文与报告语言包键；报告生成时按当前语言现算，支持事后切换语言。</summary>
+    private void SetStopReason(string zhText, string reportKey, params object[] args)
+    {
+        _stopReason = zhText;
+        _stopReasonKey = reportKey;
+        _stopReasonArgs = args;
+    }
+
+    private string LocalizedStopReason() =>
+        _stopReasonKey != null ? UiLanguage.L(_stopReasonKey, _stopReasonArgs) : _stopReason;
     /// <summary>
     /// 用户是否主动要求停止本次自研压测（含启动阶段点停止）。只由停止按钮置位、新测试开始时清零，
     /// 不能用 <c>_stopReason</c> 字符串前缀判断：既会漏掉「手动停止（启动阶段）」与 Report 页的精确相等不一致，
@@ -98,7 +111,8 @@ private bool _finalWheaMonitoringGap;
     /// 软件侧失败记录（启动失败、交叉验证异常等）。只用于报告里的「异常诊断」段，
     /// 与内存错误严格分开：内存报错是被测对象的问题，不该被当成工具故障。
     /// </summary>
-    private readonly List<string> _softwareFailures = new();
+    private sealed record SoftwareFailureNote(string LogText, string Key, params object[] Args);
+    private readonly List<SoftwareFailureNote> _softwareFailures = new();
 
     /// <summary>用户是否亲手改过块大小。改过之后不再自动覆盖他的选择。</summary>
     private bool _chunkTouched;
@@ -405,7 +419,7 @@ private bool _finalWheaMonitoringGap;
             try { _crossCheckCts.Cancel(); } catch { }
             return;
         }
-        _stopReason = "手动停止";
+        SetStopReason("手动停止", "Stop.Reason.Manual");
         _stopRequestedByUser = true;
         // 启动阶段（分配中）引擎还没置 _running：Stop() 那时只能取消令牌。
         // 这里只发取消并记账，等启动任务退出后由它自己走统一的停止路径，
@@ -559,7 +573,7 @@ private bool _finalWheaMonitoringGap;
             // 「错误数达到上限」会被记成「全部轮次完成 / 时长到」，报告里就是把中止说成跑完。
             if (_engine.StoppedByErrorLimit)
             {
-                _stopReason = $"错误数达到上限 {_startedStopOnErrors}，自动停止";
+                SetStopReason($"错误数达到上限 {_startedStopOnErrors}，自动停止", "Stop.Reason.ErrorLimit", _startedStopOnErrors);
                 _completedNaturally = false;
                 // 不在这里 AppendLog：紧接着的 StopInternal 会统一写一行
                 // 「[停止] 原因，累计 N GiB，错误 M」——那里已含原因，再写一次会重复。
@@ -568,24 +582,24 @@ private bool _finalWheaMonitoringGap;
             {
                 // worker 抛异常中止同样不是「跑完」。它与阈值停止是两条独立的路：
                 // 只判阈值会把异常中止写成「时长到 / 通过」。
-                _stopReason = "worker 异常中止（未跑完）";
+                SetStopReason("worker 异常中止（未跑完）", "Stop.Reason.WorkerFault");
                 _completedNaturally = false;
             }
             else if (_engine.RetentionCoverageIncomplete)
             {
                 // 静置不足的块没有校验也没有覆盖：这不是「跑完」，报告不能给通过。
-                _stopReason = $"Retention 有 {_engine.RetentionIncompleteBlocks} 个块静置不足，未计入覆盖";
+                SetStopReason($"Retention 有 {_engine.RetentionIncompleteBlocks} 个块静置不足，未计入覆盖", "Stop.Reason.RetentionIncomplete", _engine.RetentionIncompleteBlocks);
                 _completedNaturally = false;
             }
             else if (_engine.CoverageIncomplete)
             {
                 // 有 worker 没跑完首轮全部 (模式, 块)：覆盖不完整，同样不是「跑完」。
-                _stopReason = $"有 {_engine.WorkersWithoutFullPass} 个 worker 未跑完首轮全部（模式, 块）";
+                SetStopReason($"有 {_engine.WorkersWithoutFullPass} 个 worker 未跑完首轮全部（模式, 块）", "Stop.Reason.CoverageIncomplete", _engine.WorkersWithoutFullPass);
                 _completedNaturally = false;
             }
             else
             {
-                _stopReason = "时长到";
+                SetStopReason("时长到", "Stop.Reason.DurationReached");
                 _completedNaturally = true;
             }
             // 必须在 StopInternal **之前**定下来：它生成报告时要用这个标志决定

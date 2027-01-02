@@ -193,7 +193,7 @@ public partial class MainWindow
                 LogPath = logPath
             };
             AppendLog($"[交叉验证] 异常：{ex.Message}（按不通过计）");
-            _softwareFailures.Add($"交叉验证异常：{ex.Message}（按不通过计）");
+            _softwareFailures.Add(new SoftwareFailureNote($"交叉验证异常：{ex.Message}（按不通过计）", "Diag.CrossException", ex.Message));
         }
         finally
         {
