@@ -69,7 +69,7 @@ jobs:
         shell: bash
         run: |
           if [ -f "tests/MemStress.Tests/MemStress.Tests.csproj" ]; then
-            dotnet test tests/MemStress.Tests/MemStress.Tests.csproj -v q --nologo --collect:"XPlat Code Coverage"
+            dotnet test tests/MemStress.Tests/MemStress.Tests.csproj --logger "console;verbosity=normal" --nologo --collect:"XPlat Code Coverage"
           else
             echo "::notice::仓库里没有 tests/MemStress.Tests，跳过单元测试。"
           fi
