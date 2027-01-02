@@ -145,16 +145,21 @@ public static class UiLanguage
         string lang = _lang;
         lock (_fileCacheLock)
         {
-            if (_fileCache == null || _fileCacheLang != lang)
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var loaded = LoadStringsFile(lang);
-                // 解析失败返回空表时不污染缓存，留给下次调用重试；
-                // 锁内一次性提交 (字典, 语言) 对，杜绝慢加载期间另一线程改 _lang 造成字典与标签错配。
-                if (loaded.Count == 0) return null;
-                _fileCache = loaded;
-                _fileCacheLang = lang;
+                if (_fileCache == null || _fileCacheLang != lang)
+                {
+                    var loaded = LoadStringsFile(lang);
+                    // 解析失败或残缺时返回空表：不污染缓存，留给下次调用重试；
+                    // 锁内一次性提交 (字典, 语言) 对，杜绝慢加载期间另一线程改 _lang 造成字典与标签错配。
+                    if (loaded.Count == 0) return null;
+                    _fileCache = loaded;
+                    _fileCacheLang = lang;
+                }
+                if (_fileCache.TryGetValue(key, out var s)) return s;
+                _fileCache = null; // 键未命中：丢弃当前缓存，下一轮在锁内重载一次再查
             }
-            return _fileCache.TryGetValue(key, out var s) ? s : null;
+            return null;
         }
     }
 
@@ -175,14 +180,22 @@ public static class UiLanguage
             else
             {
                 // 生产默认形态下 Strings.*.xaml 是内嵌 Page 资源（编进 MemStress.dll），磁盘上没有独立 xaml。
-                // 无 Application 的宿主（如 xUnit testhost）直接按 pack URI 读内嵌字典，避免全部退化成 !key!。
+                // 用 GetResourceStream + XamlReader.Load 同步完整加载 BAML；不要对 Source 延迟字典边遍历边取值。
                 var uri = new Uri($"pack://application:,,,/MemStress;component/Strings.{lang}.xaml", UriKind.Absolute);
-                dict = new System.Windows.ResourceDictionary { Source = uri };
+                var info = System.Windows.Application.GetResourceStream(uri)
+                    ?? throw new InvalidOperationException("Embedded Strings resource stream unavailable");
+                using var s = info.Stream;
+                dict = (System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Load(s);
             }
-            foreach (var k in dict.Keys)
+
+            // 键列表先物化成数组再索引取值，防止取值过程中延迟项实例化改动字典内部表。
+            var keys = new System.Collections.Generic.List<object>();
+            foreach (var k in dict.Keys) keys.Add(k);
+            foreach (var k in keys)
             {
                 if (k is string ks && dict[k] is string vs) map[ks] = vs;
             }
+            if (map.Count != dict.Count || map.Count == 0) map.Clear(); // 残缺视为失败，绝不缓存
         }
         catch { /* 解析失败：返回空表，调用方会显示 !key! 便于发现 */ }
         return map;

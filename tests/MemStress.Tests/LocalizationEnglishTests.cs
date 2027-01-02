@@ -38,6 +38,31 @@ public sealed class LocalizationEnglishTests
     }
 
     [Fact]
+    public void AllKeys_ResolveThroughUiLanguageL_WithoutMissingTokens_InBothLanguages()
+    {
+        var zhKeys = LoadEmbeddedStrings("zh").Keys.OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.True(zhKeys.Length > 300, "语言包键数异常偏少，说明参考字典本身加载不完整");
+
+        string prev = UiLanguage.Current;
+        try
+        {
+            foreach (string lang in new[] { "zh", "en" })
+            {
+                UiLanguage.Apply(lang);
+                foreach (string k in zhKeys)
+                {
+                    string val = UiLanguage.L(k);
+                    Assert.False(val == $"!{k}!", $"UiLanguage.L 在 {lang} 下缺失键 {k}");
+                }
+            }
+        }
+        finally
+        {
+            RestoreLanguage(prev);
+        }
+    }
+
+    [Fact]
     public void EnglishReport_EndToEnd_HasZeroChineseCharacters()
     {
         string prev = UiLanguage.Current;
