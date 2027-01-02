@@ -21,6 +21,7 @@ public static partial class SelfTest
           --yctailtest          y-cruncher 日志解析与失败判定自检
           --p0test              CSV 转义、日志写失败降级与 SessionOutcome 工厂判定自检
           --segmenttest         逐段故障注入覆盖自检（验证每段校验区间都能抓到注入）
+          --faultmatrix         精确故障注入矩阵：全段×全故障样本掩码与位置核对 + 清洁基线零误报 + 间歇精确序列（可配 --result-json）
           --chunksizingtest     块大小推荐算法自检
           --arena-guard         内存块大小契约自检（非 1 MiB 或非 32 倍数拒绝、最小合法值放行）
           --langpacktest        中英文语言包键集合一致性自检

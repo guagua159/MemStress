@@ -84,7 +84,8 @@ public partial class App : Application
             // 直接崩进程、丢报告，P0-2 兜底被架空。
             _cliMode = e.Args.Any(a => a is "--p0test" or "--yctailtest" or "--segmenttest"
                 or "--chunksizingtest" or "--arena-guard" or "--langpacktest"
-                or "--selftest" or "--inject-error" or "--toolselftest" or "--wheaselftest" or "--toolscan");
+                or "--selftest" or "--inject-error" or "--toolselftest" or "--wheaselftest" or "--toolscan"
+                or "--faultmatrix");
             if (e.Args.Any(a => a is "--p0test"))
             {
                 Shutdown(SelfTest.RunP0SelfTest());
@@ -100,6 +101,12 @@ public partial class App : Application
             if (e.Args.Any(a => a is "--segmenttest"))
             {
                 Shutdown(SelfTest.RunSegmentTest());
+                return;
+            }
+
+            if (e.Args.Any(a => a is "--faultmatrix"))
+            {
+                Shutdown(SelfTest.RunFaultMatrix(e.Args));
                 return;
             }
 
