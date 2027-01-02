@@ -11,7 +11,7 @@ using Xunit;
 namespace MemStress.Tests;
 
 /// <summary>
-/// 引擎内核热路径测试：门面与直接 EngineCore 结果逐字节一致、96 格分段故障检出矩阵、
+/// 引擎内核热路径测试：门面与直接 EngineCore 结果逐字节一致、104 格分段故障检出矩阵、
 /// 哨兵页越界守卫、WalkSet 首次读定位、热路径零堆分配，以及 Start/WorkerLoop/Stop 端到端闭环。
 /// </summary>
 public sealed class EngineCorePatternKernelTests
@@ -62,10 +62,64 @@ public sealed class EngineCorePatternKernelTests
         Assert.Equal(expectedBytes, actualBytes);
     }
 
-    // ---------- 2. 96 格分段注入矩阵：Next 内核每段每类故障都能自行检出 ----------
+    // ---------- 2. 104 格分段注入矩阵（13 段 × 8 故障）：Next 内核每段每类故障都能自行检出 ----------
 
     [Fact]
-    public void SegmentMatrix_All96Cells_DetectedOnNextKernels()
+    public unsafe void VectorizedAddressAndCheckerboard_CleanLayoutAndSegment2Expected_AreExact()
+    {
+        const long len = 1L * 1024 * 1024 + 24; // 故意带非 32 字节整数倍的字尾，同时覆盖向量尾与标量尾
+        var arena = MemoryArena.Allocate(2 * 1024 * 1024, 2 * 1024 * 1024, 1);
+        try
+        {
+            var block = arena.Blocks[0];
+            long count = len / 8;
+            const ulong M = 0x9E3779B97F4A7C15UL;
+
+            using (var core = new EngineCore(new TestOptions { InjectError = false }))
+            {
+                core.RunPatternForTest(PatternKind.AddressAsData, block.Base, len, block, pass: 1);
+                Assert.Equal(0, core.Errors);
+                Assert.Equal(2, EngineCore.SegmentCount(PatternKind.AddressAsData));
+                ulong addrBase = (ulong)block.Base;
+                ulong* q = (ulong*)block.Base;
+                for (long k = 0; k < count; k++)
+                    Assert.True(q[k] == ~((addrBase + (ulong)k * 8) ^ M), $"AddressAsData 终态第 {k} 字不是补码原图");
+            }
+
+            using (var core = new EngineCore(new TestOptions { InjectError = false }))
+            {
+                core.RunPatternForTest(PatternKind.Checkerboard, block.Base, len, block, pass: 1);
+                Assert.Equal(0, core.Errors);
+                ulong* q = (ulong*)block.Base;
+                for (long k = 0; k < count; k++)
+                {
+                    ulong want = (k & 1) == 0 ? 0xAAAAAAAAAAAAAAAAUL : 0x5555555555555555UL;
+                    Assert.True(q[k] == want, $"Checkerboard 第 2 极性终态第 {k} 字不符");
+                }
+            }
+
+            // 第 2 段注入落在段 2 反向校验之前、块里仍是原图 V(addr)：上报的 Expected 必须等于 V(addr)
+            using (var core = new EngineCore(new TestOptions
+            {
+                FaultKind = FaultKind.ByteFlip, InjectError = true, InjectSegment = 2
+            }))
+            {
+                long det = core.RunInjectedForTest(PatternKind.AddressAsData, block, segment: 2);
+                Assert.True(det > 0);
+                var s = core.FrozenSamples[0];
+                ulong want = ((ulong)(block.Base + s.OffsetInBlock)) ^ M;
+                Assert.Equal(want, s.Expected);
+            }
+        }
+        finally
+        {
+            foreach (var b in arena.Blocks) b.Release();
+            arena.Blocks.Clear();
+        }
+    }
+
+    [Fact]
+    public void SegmentMatrix_All104Cells_DetectedOnNextKernels()
     {
         var faults = new[]
         {
@@ -100,7 +154,7 @@ public sealed class EngineCorePatternKernelTests
                     }
                 }
             }
-            Assert.Equal(96, cells);
+            Assert.Equal(104, cells);
             Assert.True(failedCells.Count == 0,
                 "Next 内核漏检格子：" + string.Join(", ", failedCells));
         }

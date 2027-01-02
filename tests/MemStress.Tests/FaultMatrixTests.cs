@@ -11,12 +11,12 @@ public sealed unsafe class FaultMatrixTests
         var r = SelfTest.RunFaultMatrixCore();
         Assert.True(r.Passed, string.Join(" | ", r.Failures.Select(f => $"{f.Label}: {f.Reason}")));
         Assert.Equal(0, SelfTest.FaultMatrixExitCode(r));
-        // 7 模式段数：AddressAsData / RandomFill 各 1 段，其余 5 个各 2 段 → 12 段 × 8 故障 = 96 核心格
-        Assert.Equal(96, r.CoreCells);
+        // 7 模式段数：RandomFill 1 段，其余 6 个各 2 段 → 13 段 × 8 故障 = 104 核心格
+        Assert.Equal(104, r.CoreCells);
         Assert.Equal(7, r.BaselineCells);
         Assert.Equal(1, r.IntermittentCells);
-        Assert.Equal(104, r.TotalCells);
-        Assert.Equal(104, r.PassedCells);
+        Assert.Equal(112, r.TotalCells);
+        Assert.Equal(112, r.PassedCells);
         Assert.Empty(r.Failures);
         Assert.True(r.ElapsedMs < 30_000, $"矩阵核心总耗时应远小于旧外部进程矩阵，实测 {r.ElapsedMs:F0}ms");
     }

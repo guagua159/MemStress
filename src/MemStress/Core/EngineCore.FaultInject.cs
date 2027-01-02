@@ -45,7 +45,6 @@ internal sealed unsafe partial class EngineCore
     /// </summary>
     internal static int SegmentCount(PatternKind kind) => kind switch
     {
-        PatternKind.AddressAsData => 1,
         PatternKind.RandomFill => 1,
         _ => 2,
     };
