@@ -1,0 +1,388 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using MemStress.Core;
+using MemStress.Core.Next;
+using Xunit;
+
+namespace MemStress.Tests;
+
+/// <summary>
+/// 阶段 3 新内核热路径测试：纯提取等价性（逐字节对比旧内核终态）、96 格分段故障检出矩阵、
+/// 哨兵页越界守卫、WalkSet 首次读定位、热路径零堆分配，以及 Next Start/WorkerLoop/Stop 端到端闭环。
+/// 生产 StressEngine 门面本阶段未切换，本文件全部直接驱动 Next.EngineCore。
+/// </summary>
+public sealed class CoreNextPatternKernelTests
+{
+    private static readonly PatternKind[] NonRetentionPatterns =
+    {
+        PatternKind.MovingInversion, PatternKind.AddressAsData, PatternKind.RandomFill,
+        PatternKind.BlockCopy, PatternKind.WalkingOnes, PatternKind.Checkerboard, PatternKind.ModuloX
+    };
+
+    private static TestOptions Opt() => new()
+    {
+        FixedMiB = 64,
+        ChunkMiB = 64,
+        Threads = 1,
+        DurationSeconds = 5,
+        Profile = StressProfile.Quick
+    };
+
+    private static unsafe byte[] SnapshotBytes(byte* p, long len) => new ReadOnlySpan<byte>(p, (int)len).ToArray();
+
+    // ---------- 1. 纯提取逐字节等价：同一块内存先后跑旧/新内核，干净结果字节完全一致 ----------
+
+    [Theory]
+    [InlineData(PatternKind.MovingInversion)]
+    [InlineData(PatternKind.AddressAsData)]
+    [InlineData(PatternKind.RandomFill)]
+    [InlineData(PatternKind.BlockCopy)]
+    [InlineData(PatternKind.WalkingOnes)]
+    [InlineData(PatternKind.Checkerboard)]
+    [InlineData(PatternKind.ModuloX)]
+    [InlineData(PatternKind.Retention)]
+    public unsafe void RunPatternForTest_ByteIdenticalToLegacyKernel(PatternKind kind)
+    {
+        const long len = 65536;
+        using var buf = new GuardedBuffer(len);
+
+        var legacy = new StressEngine(Opt());
+        legacy.RunPatternForTest(kind, buf.Base, len, buf.Block, pass: 2);
+        Assert.Equal(0, legacy.Errors);
+        byte[] expectedBytes = SnapshotBytes(buf.Base, len);
+
+        var core = new EngineCore(Opt());
+        core.RunPatternForTest(kind, buf.Base, len, buf.Block, pass: 2);
+        Assert.Equal(0, core.Errors);
+        byte[] actualBytes = SnapshotBytes(buf.Base, len);
+
+        Assert.Equal(expectedBytes, actualBytes);
+    }
+
+    // ---------- 2. 96 格分段注入矩阵：Next 内核每段每类故障都能自行检出 ----------
+
+    [Fact]
+    public void SegmentMatrix_All96Cells_DetectedOnNextKernels()
+    {
+        var faults = new[]
+        {
+            FaultKind.ByteFlip, FaultKind.StuckAt, FaultKind.BitFlip, FaultKind.BusLane,
+            FaultKind.AddressAlias, FaultKind.Coupling, FaultKind.RowStripe, FaultKind.Burst
+        };
+
+        var arena = MemoryArena.Allocate(1 << 20, 1 << 20, 1);
+        try
+        {
+            var block = arena.Blocks[0];
+            int cells = 0;
+            var failedCells = new List<string>();
+            foreach (var kind in NonRetentionPatterns)
+            {
+                int segments = EngineCore.SegmentCount(kind);
+                Assert.Equal(StressEngine.SegmentCount(kind), segments);
+                for (int seg = 1; seg <= segments; seg++)
+                {
+                    foreach (var fault in faults)
+                    {
+                        cells++;
+                        using var core = new EngineCore(new TestOptions
+                        {
+                            FaultKind = fault,
+                            InjectError = true,
+                            InjectSegment = seg
+                        });
+                        long detections = core.RunInjectedForTest(kind, block, seg);
+                        if (detections <= 0)
+                            failedCells.Add($"{kind}/seg{seg}/{fault}");
+                    }
+                }
+            }
+            Assert.Equal(96, cells);
+            Assert.True(failedCells.Count == 0,
+                "Next 内核漏检格子：" + string.Join(", ", failedCells));
+        }
+        finally
+        {
+            foreach (var b in arena.Blocks) b.Release();
+            arena.Blocks.Clear();
+        }
+    }
+
+    // ---------- 3. 哨兵页越界守卫（与 PatternBoundsTests 同规格） ----------
+
+    [Theory]
+    [InlineData(PatternKind.MovingInversion)]
+    [InlineData(PatternKind.AddressAsData)]
+    [InlineData(PatternKind.RandomFill)]
+    [InlineData(PatternKind.BlockCopy)]
+    [InlineData(PatternKind.WalkingOnes)]
+    [InlineData(PatternKind.Checkerboard)]
+    [InlineData(PatternKind.ModuloX)]
+    [InlineData(PatternKind.Retention)]
+    public unsafe void RunPatternForTest_DoesNotCrossGuardPage(PatternKind kind)
+    {
+        long[] lengths = { 4096, 4096 * 2, (1 << 20) + 32, 65536 + 4096 };
+        foreach (long len in lengths)
+        {
+            using var buf = new GuardedBuffer(len);
+            var core = new EngineCore(Opt());
+            core.RunPatternForTest(kind, buf.Base, len, buf.Block, pass: 1);
+            Assert.True(core.Errors == 0, $"{kind} len={len} 干净内存报错 {core.Errors} 条");
+        }
+    }
+
+    // ---------- 4. WalkSet 反射与静态契约 ----------
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(7)]
+    [InlineData(31)]
+    [InlineData(64)]
+    [InlineData(127)]
+    public unsafe void WalkSet_Reflection_UsesFirstReadVector(int badOffset)
+    {
+        var method = typeof(EngineCore).GetMethod("WalkSet", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+
+        using var buf = new GuardedBuffer(4096);
+        const long bytes = 128;
+        for (int i = 0; i < bytes; i++) buf.Base[i] = 0x00;
+        buf.Base[badOffset] = 0x80;
+
+        var core = new EngineCore(Opt());
+        var samples = new List<MemoryError>();
+        core.ErrorFound += samples.Add;
+
+        method!.Invoke(null, new object?[]
+        {
+            Pointer.Box(buf.Base, typeof(byte*)),
+            bytes, (byte)0x00, (byte)0x01, buf.Block, 1, CancellationToken.None, core
+        });
+
+        Assert.Equal(1, core.Errors);
+        Assert.Equal(1, core.ReportedErrors);
+        var e = Assert.Single(samples);
+        Assert.Equal(badOffset, e.OffsetInBlock);
+        Assert.Equal(0UL, e.Expected);
+        Assert.Equal(0x80UL, e.Actual);
+        Assert.Equal(0x01, buf.Base[badOffset]);
+    }
+
+    [Fact]
+    public void StaticContracts_MatchLegacyEngine()
+    {
+        foreach (PatternKind k in Enum.GetValues<PatternKind>())
+        {
+            Assert.Equal(StressEngine.SegmentCount(k), EngineCore.SegmentCount(k));
+            for (int pass = 1; pass <= 3; pass++)
+            {
+                for (int blockIdx = 0; blockIdx < 4; blockIdx++)
+                {
+                    Assert.Equal(StressEngine.RetentionBlockPolarity(blockIdx, pass),
+                        EngineCore.RetentionBlockPolarity(blockIdx, pass));
+                    Assert.Equal(StressEngine.ComputeRandomSeed(blockIdx, pass, blockIdx * 1024L),
+                        EngineCore.ComputeRandomSeed(blockIdx, pass, blockIdx * 1024L));
+                }
+            }
+        }
+        Assert.Equal(StressEngine.SliceBytes, EngineCore.SliceBytes);
+        Assert.Equal(StressEngine.RetentionMinSeconds, EngineCore.RetentionMinSeconds);
+        Assert.Equal(StressEngine.RetentionMaxSeconds, EngineCore.RetentionMaxSeconds);
+        for (double rem = 0; rem <= 600; rem += 17)
+        {
+            Assert.Equal(StressEngine.ShouldStartRetentionDwell(rem, 180),
+                EngineCore.ShouldStartRetentionDwell(rem, 180));
+        }
+    }
+
+    // ---------- 5. 热路径零堆分配 ----------
+
+    [Fact]
+    public unsafe void HotPath_PatternSliceLoop_ZeroHeapAllocation()
+    {
+        const long len = 4 * 1024 * 1024;
+        using var buf = new GuardedBuffer(len);
+        var core = new EngineCore(Opt());
+
+        foreach (var k in NonRetentionPatterns)
+            core.RunPatternForTest(k, buf.Base, len, buf.Block, pass: 1); // JIT 预热
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int round = 0; round < 5; round++)
+        {
+            foreach (var k in NonRetentionPatterns)
+                core.RunPatternForTest(k, buf.Base, len, buf.Block, pass: 2 + round);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, core.Errors);
+        Assert.True(allocated < 1024, $"热路径产生了 {allocated} 字节堆分配");
+    }
+
+    // ---------- 6. Next Start / WorkerLoop / Stop 端到端闭环 ----------
+
+    private static async Task<EngineCore> RunNextUntilDoneAsync(TestOptions opt, double timeoutSec, TimeSpan? settle = null)
+    {
+        var core = new EngineCore(opt);
+        if (settle.HasValue) core.SettleSleepForTests = settle.Value;
+        var sw = Stopwatch.StartNew();
+        core.Start();
+        while (core.IsRunning && sw.Elapsed.TotalSeconds < timeoutSec)
+            await Task.Delay(20);
+        Assert.False(core.IsRunning, $"压测超过 {timeoutSec}s 仍未自然停止");
+        Assert.False(core.StoppedByWorkerFault, "worker 异常中止");
+        return core;
+    }
+
+    [Fact]
+    public async Task NextStart_NaturalDuration_CompleteCoverageThenReleaseOnStop()
+    {
+        var opt = new TestOptions
+        {
+            FixedMiB = 256, ChunkMiB = 64, Threads = 2, DurationSeconds = 3,
+            Profile = StressProfile.Quick
+        };
+        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 20);
+
+        // worker 自然跑完后、Stop/CompleteRun 前：计时停住、Arena 仍保留供报告读 TotalBytes
+        Assert.False(core.IsRunning);
+        Assert.False(core.CoverageIncomplete, "自然跑满时长却首轮未覆盖完");
+        Assert.Equal(256L * 1024 * 1024, core.TotalBytes);
+        Assert.Null(core.Outcome);
+
+        var o = core.Stop();
+        Assert.Equal(RunOutcomeKind.CompletedDuration, o.Kind);
+        Assert.Equal(RunPhase.Terminal, core.Phase);
+        Assert.False(core.IsRunning);
+        Assert.Equal(0, o.Errors);
+        Assert.Equal(0, o.WorkersWithoutFullPass);
+        Assert.True(core.CtsDisposed);
+        Assert.Equal(0, core.TotalBytes); // 全部 worker 退出后 Arena 已归还
+
+        var snapAfter = core.Snapshot();
+        Assert.True(snapAfter.BytesDone > 0);
+        Assert.Equal(o.Elapsed, snapAfter.Elapsed);
+    }
+
+    [Fact]
+    public async Task NextStart_InjectedByteFlip_DetectsRealMemoryCorruption()
+    {
+        var opt = new TestOptions
+        {
+            FixedMiB = 256, ChunkMiB = 64, Threads = 2, DurationSeconds = 2,
+            OnlyPattern = "MovingInversion", InjectError = true, FaultKind = FaultKind.ByteFlip
+        };
+        // 并发 2 线程下故障不得被其它 worker「偷走」落到别的块（审计 B 项回归）。
+        using var core = new EngineCore(opt);
+        var blocksSeen = new List<int>();
+        var gate = new object();
+        core.ErrorFound += e => { lock (gate) blocksSeen.Add(e.BlockIndex); };
+
+        var sw = Stopwatch.StartNew();
+        core.Start();
+        while (core.IsRunning && sw.Elapsed.TotalSeconds < 20)
+            await Task.Delay(20);
+        Assert.False(core.IsRunning, "压测超过 20s 仍未停止");
+        Assert.False(core.StoppedByWorkerFault);
+        var o = core.Stop();
+        Assert.True(o.Errors > 0, "Next 生产 WorkerLoop 注入 ByteFlip 未检出");
+        Assert.True(o.ReportedErrors > 0 && o.ReportedErrors <= 200);
+        Assert.False(core.StoppedByWorkerFault);
+        Assert.NotEmpty(blocksSeen);
+        Assert.All(blocksSeen, b => Assert.Equal(0, b));
+    }
+
+    [Fact]
+    public async Task NextStart_StopOnErrors_StopReasonIsErrorLimitAndCountsExact()
+    {
+        var opt = new TestOptions
+        {
+            FixedMiB = 256, ChunkMiB = 64, Threads = 2, DurationSeconds = 60,
+            OnlyPattern = "MovingInversion", InjectError = true, FaultKind = FaultKind.ByteFlip,
+            StopOnErrors = 5
+        };
+        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 20);
+        Assert.True(core.StoppedByErrorLimit);
+        var o = core.CompleteRun();
+        Assert.Equal(RunOutcomeKind.ErrorLimitReached, o.Kind);
+        Assert.Equal(5, o.Errors);
+        Assert.True(core.StoppedByErrorLimit);
+        Assert.False(core.StoppedByWorkerFault);
+    }
+
+    [Fact]
+    public async Task NextStart_Intermittent_HasAppliedAndSkippedCycles()
+    {
+        var opt = new TestOptions
+        {
+            FixedMiB = 256, ChunkMiB = 64, Threads = 1, DurationSeconds = 6,
+            OnlyPattern = "MovingInversion", InjectError = true, FaultKind = FaultKind.Intermittent
+        };
+        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 25);
+        var o = core.Stop();
+        Assert.True(core.IntermittentApplied > 0, "间歇注入从未落地");
+        Assert.True(core.IntermittentSkipped > 0, "间歇注入从未跳过");
+        Assert.True(o.Errors > 0);
+    }
+
+    [Fact]
+    public async Task NextStart_ManualStopMidFirstPass_TerminatesPromptlyWithoutLeak()
+    {
+        var opt = new TestOptions
+        {
+            FixedMiB = 1024, ChunkMiB = 64, Threads = 4, DurationSeconds = 60,
+            Profile = StressProfile.Quick
+        };
+        using var core = new EngineCore(opt);
+        core.Start();
+        await Task.Delay(10); // 每 worker 分到 4 个 64 MiB 块共 3 个模式，首轮不可能在 10ms 内完成
+        Assert.True(core.IsRunning);
+
+        var sw = Stopwatch.StartNew();
+        core.RequestUserStop();
+        var o = core.CompleteRun();
+        sw.Stop();
+
+        Assert.Equal(RunOutcomeKind.UserRequested, o.Kind);
+        Assert.False(o.StopTimedOut);
+        Assert.True(o.CoverageIncomplete, "首轮未跑完就被手动停止应如实标记覆盖不足");
+        Assert.True(core.CoverageIncomplete);
+        Assert.False(core.IsRunning);
+        Assert.True(core.CtsDisposed);
+        Assert.Equal(0, core.TotalBytes); // 全部退出后内存已归还
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"取消收尾过慢：{sw.Elapsed.TotalSeconds:F2}s");
+    }
+
+    [Fact]
+    public async Task NextStart_Retention_CompressedSettle_CompletesCleanly_AndBudgetShortageReported()
+    {
+        var goodOpt = new TestOptions
+        {
+            FixedMiB = 64, ChunkMiB = 16, Threads = 2, DurationSeconds = 4,
+            RetentionSeconds = EngineCore.RetentionMinSeconds, OnlyPattern = "Retention"
+        };
+        using var good = await RunNextUntilDoneAsync(goodOpt, timeoutSec: 15, settle: TimeSpan.FromMilliseconds(60));
+        var goodOutcome = good.Stop();
+        Assert.Equal(RunOutcomeKind.CompletedDuration, goodOutcome.Kind);
+        Assert.False(good.RetentionCoverageIncomplete);
+        Assert.False(good.CoverageIncomplete);
+        Assert.True(good.Snapshot().BytesDone > 0);
+        Assert.Equal(0, goodOutcome.Errors);
+
+        var shortOpt = new TestOptions
+        {
+            FixedMiB = 32, ChunkMiB = 16, Threads = 1, DurationSeconds = 1,
+            RetentionSeconds = EngineCore.RetentionMinSeconds, OnlyPattern = "Retention"
+        };
+        using var shortCore = await RunNextUntilDoneAsync(shortOpt, timeoutSec: 10, settle: TimeSpan.FromSeconds(30));
+        var shortOutcome = shortCore.Stop();
+        Assert.Equal(RunOutcomeKind.RetentionIncomplete, shortOutcome.Kind);
+        Assert.True(shortCore.RetentionCoverageIncomplete);
+        Assert.True(shortOutcome.RetentionIncompleteBlocks > 0);
+    }
+}
