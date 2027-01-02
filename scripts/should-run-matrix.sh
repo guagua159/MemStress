@@ -27,11 +27,14 @@ set -u
 # SelfTest.P0/Tools/YcTail/ChunkSizing/ArenaGuard 都不影响矩阵结论，不列——
 # 列了只是每次改它们白跑一轮矩阵（曾经 SelfTest[^/]* 把它们全算进去）。
 #
-# tests/MemStress.Tests 整目录列入（2026-12-06）：新增的哨兵页越界守卫与覆盖范围测试
-# 是**检测力的断言**——它们守的正是「模式有没有写坏隔壁块」「校验范围是否与声称一致」，
-# 而矩阵验的是「注入能否检出」，两者互补。改测试可能让某个断言失效或漏掉新缺陷，
-# 必须连带跑矩阵确认检测力没退化。
-SENSITIVE='^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError|ErrorDistribution)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|tests/MemStress\.Tests/.*|scripts/(matrix-test\.sh|should-run-matrix\.sh|verify\.ps1)|\.github/workflows/ci\.yml)$'
+# 名单口径（2027-01-02 修正）：
+# 1. 不再把 tests/MemStress.Tests 整目录列入。单测在 build-and-selftest 每次必跑，而矩阵只跑编译出的
+#    exe 故障注入、从不执行测试程序集；改纯测试文件（如本地化测试 LocalizationEnglishTests.cs）跑矩阵零信息量。
+# 2. 核心重写后模式/故障注入/Retention/工作循环已从 StressEngine.* 改名为 EngineCore*.cs，旧正则还只匹配
+#    StressEngine* 会漏掉真正的检测核心；现在用 EngineCore[^/]* 覆盖全部内核 partial，并补入状态机、错误账本与 FaultKind。
+# 3. 矩阵判据直接解析 SelfTest.cs 硬编码输出的「内存中 N」「间歇注入 实际 A / 周期跳过 S」，故 SelfTest.cs 必留；
+#    Strings.*.xaml 与 Localization.cs 不影响这两行硬编码输出。scripts/verify.ps1 不被 CI 矩阵调用，不列入。
+SENSITIVE='^(src/MemStress/Core/(EngineCore[^/]*|EngineStateMachine|ErrorLedger|StressEngine|Patterns|FaultKind|TestOptions|MemoryArena|MemoryError|Native|LogWriter|ErrorDistribution)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|scripts/(matrix-test\.sh|should-run-matrix\.sh)|\.github/workflows/ci\.yml)$'
 
 EVENT=${EVENT:-}
 BASE=${BASE:-}

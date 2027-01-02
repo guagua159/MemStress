@@ -126,7 +126,7 @@ if ($NoMatrix) {
   }
   if ([string]::IsNullOrWhiteSpace($sensitive)) {
     Write-Output 'WARN 未能从 scripts/should-run-matrix.sh 提取 SENSITIVE，回退内置正则'
-    $sensitive = '^(src/MemStress/Core/(StressEngine[^/]*|Patterns|TestOptions|MemoryArena|Native|LogWriter|MemoryError|ErrorDistribution)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|tests/MemStress\.Tests/.*|scripts/matrix-test\.sh|\.github/workflows/ci\.yml)$'
+    $sensitive = '^(src/MemStress/Core/(EngineCore[^/]*|EngineStateMachine|ErrorLedger|StressEngine|Patterns|FaultKind|TestOptions|MemoryArena|MemoryError|Native|LogWriter|ErrorDistribution)\.cs|src/MemStress/SelfTest(\.cs|\.Usage\.cs)|src/MemStress/MemStress\.csproj|scripts/(matrix-test\.sh|should-run-matrix\.sh)|\.github/workflows/ci\.yml)$'
   }
   Push-Location $root
   try {

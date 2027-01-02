@@ -153,6 +153,11 @@ jobs:
       # 因为过滤逻辑的漏洞被静默放过。
       #
       # 门控在这里算一次、输出给 matrix job 用，而不是 7 个 matrix job 各算一遍。
+      # 矩阵门控自身的路径分类自测（每次必跑，约 1~3 秒）：防止正则漏配改名的核心文件或误伤纯测试改动。
+      - name: 矩阵门控自测（should-run-matrix.sh）
+        shell: bash
+        run: bash scripts/test-should-run-matrix.sh
+
       - name: 判断是否需要跑故障注入矩阵
         id: matrix-gate
         shell: bash
