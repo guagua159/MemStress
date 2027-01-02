@@ -74,7 +74,7 @@ internal sealed unsafe partial class EngineCore
     {
         if (_clock.IsRunning) _clock.Stop();
         Interlocked.Exchange(ref _finalElapsedTicks, _clock.Elapsed.Ticks);
-        Volatile.Write(ref _allWorkersExited, 1);
+        if (Interlocked.Exchange(ref _allWorkersExited, 1) != 0) return;
         if (HeartbeatDir.Length > 0 && !StoppedByWorkerFault)
             Heartbeat.Clear(HeartbeatDir);
     }

@@ -3,8 +3,8 @@ using System.Diagnostics;
 namespace MemStress.Core.Next;
 
 /// <summary>
-/// 新引擎骨架（阶段 2）：把状态机、Arena 生命周期、错误账本、指标与心跳契约组装在一起。
-/// 本阶段与现有 StressEngine 并存，不接管 Start/模式热循环（热路径搬迁在阶段 3、门面接线在阶段 4）。
+/// Next 引擎内核：把状态机、Arena 生命周期、错误账本、指标与心跳契约组装在一起，
+/// 自阶段 4 起由 <see cref="StressEngine"/> 薄门面委托调用，同时直接供内部测试接缝使用。
 /// 门面只读状态统一从「当前 Phase / StopReason + 唯一 RunOutcome」读取，消除多 volatile bool 撕裂读。
 /// </summary>
 internal sealed unsafe partial class EngineCore
@@ -41,6 +41,7 @@ internal sealed unsafe partial class EngineCore
     private Thread[] _threads = Array.Empty<Thread>();
     private int _workersAlive;
     private int _allWorkersExited;
+    private int _stopJoinTimedOut;
     private long _lastBeatTicks;
 
     public event Action<MemoryError>? ErrorFound;
@@ -98,7 +99,7 @@ internal sealed unsafe partial class EngineCore
         }
     }
 
-    public bool StopTimedOut => Outcome?.StopTimedOut ?? false;
+    public bool StopTimedOut => (Outcome?.StopTimedOut ?? false) || Volatile.Read(ref _stopJoinTimedOut) != 0;
 
     public bool RetentionCoverageIncomplete
     {
@@ -161,6 +162,7 @@ internal sealed unsafe partial class EngineCore
         Array.Clear(_workerSettleDeadlines);
         Volatile.Write(ref _workersAlive, 0);
         Volatile.Write(ref _allWorkersExited, 0);
+        Interlocked.Exchange(ref _stopJoinTimedOut, 0);
         Volatile.Write(ref _lastBeatTicks, 0L);
         _cts = new CancellationTokenSource();
         Volatile.Write(ref _ctsDisposed, 0);

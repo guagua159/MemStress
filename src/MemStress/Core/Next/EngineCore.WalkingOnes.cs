@@ -49,7 +49,7 @@ internal sealed unsafe partial class EngineCore
     /// 逐位置「校验期望值 → 写入新值」。与 WalkInvert 的区别是写入的不是补码而是指定值，
     /// 这样才能在 8 个走 1 图案之间链式传递，省掉每个图案各自一次的整块填充。
     /// </summary>
-    private static void WalkSet(byte* p, long bytes, byte expected, byte next,
+    internal static void WalkSet(byte* p, long bytes, byte expected, byte next,
         MemoryBlock block, int pass, CancellationToken ct, EngineCore owner)
     {
         long i = 0;

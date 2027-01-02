@@ -123,10 +123,50 @@ internal sealed unsafe partial class EngineCore : IDisposable
     public RunOutcome Stop()
     {
         SafeCancelCts();
+        if (Phase == RunPhase.Idle)
+            return Outcome ?? new RunOutcome { Kind = RunOutcomeKind.UserRequested };
         if (Phase == RunPhase.Terminal) return Outcome!;
         if (Volatile.Read(ref _allWorkersExited) == 0)
             RequestUserStop();
         return CompleteRun();
+    }
+
+    private static readonly TimeSpan LegacyStopJoinBudget = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// 与旧 StressEngine.Stop() 一致的停止：取消并全局预算 Join、停表清心跳，但**不释放 Arena、不强锁 Terminal**，
+    /// 供门面在 Stop 后继续读 TotalBytes / Arena / Snapshot().BytesTotal 写报告；Arena 由 <see cref="Dispose"/> 释放。
+    /// </summary>
+    public void StopPreservingArena(TimeSpan? joinBudget = null)
+    {
+        SafeCancelCts();
+        if (Phase == RunPhase.Idle || Phase == RunPhase.Terminal) return;
+        if (Volatile.Read(ref _allWorkersExited) != 0)
+        {
+            OnAllWorkersExited();
+            return;
+        }
+        RequestUserStop();
+        double budgetSec = (joinBudget ?? LegacyStopJoinBudget).TotalSeconds;
+        long deadline = System.Diagnostics.Stopwatch.GetTimestamp()
+                        + (long)(budgetSec * System.Diagnostics.Stopwatch.Frequency);
+        foreach (var t in _threads)
+        {
+            if (!t.IsAlive) continue;
+            long remaining = deadline - System.Diagnostics.Stopwatch.GetTimestamp();
+            if (remaining <= 0) break;
+            t.Join(TimeSpan.FromSeconds((double)remaining / System.Diagnostics.Stopwatch.Frequency));
+        }
+        if (AllThreadsExited())
+            OnAllWorkersExited();
+        else if (Interlocked.CompareExchange(ref _stopJoinTimedOut, 1, 0) == 0)
+            StatusChanged?.Invoke("部分 worker 未在停止预算内退出：保持计时与心跳，待其退出后收尾，测试内存暂不释放");
+    }
+
+    private bool AllThreadsExited()
+    {
+        foreach (var t in _threads) if (t.IsAlive) return false;
+        return true;
     }
 
     public void Dispose()
@@ -139,7 +179,16 @@ internal sealed unsafe partial class EngineCore : IDisposable
             DisposeCtsSafely();
             return;
         }
-        Stop();
+        if (Phase != RunPhase.Terminal)
+            StopPreservingArena();
+        // worker 未全退绝不释放测试内存（不 Dispose CTS），留给进程退出回收。
+        if (!AllThreadsExited())
+        {
+            StatusChanged?.Invoke("worker 未在 5 秒内退出，测试内存不予释放（由进程退出回收）");
+            return;
+        }
+        if (Phase != RunPhase.Terminal)
+            CompleteRun();
     }
 
     private void RunOne(PatternKind kind, MemoryBlock block, int pass, bool corrupt, int workerIndex, CancellationToken ct)
