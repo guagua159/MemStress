@@ -80,6 +80,8 @@ public static partial class SelfTest
             opt = new TestOptions
             {
                 MemoryPercent = GetDouble(args, "--percent", 0.2),
+                // 固定分配 MiB（优先于 --percent，供自动化矩阵等要求跨机内存布局完全一致的调用方使用；0 表示按比例）
+                FixedMiB = (int)GetDouble(args, "--fixed-mib", 0),
                 // 压测总是按时长跑，固定时长便于自检；不再有 --passes。
                 DurationSeconds = (int)GetDouble(args, "--seconds", 8),
                 InjectError = args.Contains("--inject-error"),

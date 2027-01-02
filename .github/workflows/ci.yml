@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       force_matrix:
-        description: '强制跑故障注入矩阵（63 确定性 + 1 间歇 = 64 格，即使改动看起来与检测力无关）'
+        description: '强制跑外部进程契约矩阵（10 格：全故障/全模式参数与退出码接线，即使改动看起来与检测力无关）'
         type: boolean
         default: false
   # 每周一 03:00 UTC 全量跑一次。路径过滤难免有判断不到的情况，
@@ -126,12 +126,8 @@ jobs:
 
       # 逐段注入：矩阵每格默认只注入第 1 段，看不到第二极性/反向遍历等段上的校验回归；
       # 该自检为内存内逐段注入，实测约 0.2s（96 段格全断言），放在每次 CI 必跑几乎零成本。
-      - name: 逐段故障注入自检（--segmenttest）
-        timeout-minutes: 2
-        run: .\MemStress.exe --segmenttest
-
-      # 新精确故障注入矩阵（进程内 104 格：全段×全故障样本掩码与位置核对 + 清洁基线零误报 + 间歇精确序列）：
-      # 不受矩阵门控跳过影响，每次 CI 必跑（内部耗时约 0.1 秒）；新旧对拍期间与下方旧 64 格矩阵同轮同二进制验证。
+      # 进程内精确故障注入矩阵（104 格：全段×全故障样本掩码与位置核对 + 清洁基线零误报 + 间歇精确序列）：
+      # 不受矩阵门控跳过影响，每次 CI 必跑（内部约 0.1 秒）。下方外部进程契约矩阵只按需抽查子进程参数/退出码接线。
       - name: 精确故障注入矩阵（--faultmatrix，每次必跑）
         timeout-minutes: 2
         shell: pwsh
@@ -218,8 +214,8 @@ jobs:
 
       # 矩阵直接在本 job 串行跑，复用上方已构建好的 ./MemStress.exe：
       # 实测 7 个独立矩阵 job 每个只有 5~14s 在跑矩阵，却要各花 20~30s 做 checkout + 构建（最慢一路 51s）；
-      # 同一台机器复用已编译 exe 串行跑完全部 64 格只需约 33s，比 7 路并行关键路径更短且省 6 次重复编译。
-      - name: 故障注入矩阵（64 格：63 确定性 + 1 间歇）
+      # 外部进程契约矩阵（10 格）：只抽查全部 9 个 --inject-fault 参数名 + 全部 7 个模式名 + 清洁基线的真实子进程接线，约 10~15s。
+      - name: 外部进程契约矩阵（10 格：全故障/全模式参数接线）
         if: steps.matrix-gate.outputs.run == 'true'
         shell: bash
         timeout-minutes: 5
@@ -230,8 +226,8 @@ jobs:
         if: steps.matrix-gate.outputs.run != 'true'
         shell: bash
         run: |
-          echo "::notice::本次未运行故障注入矩阵（63 确定性 + 1 间歇 = 64 格）——改动不涉及检测力。"
-          echo "这不等于「矩阵通过」：检测力在本提交上未经校验。"
+          echo "::notice::本次未运行外部进程契约矩阵（10 格）——改动不涉及检测力。"
+          echo "说明：进程内精确故障矩阵（--faultmatrix 104 格）本次已在前序必跑步骤中通过；跳过仅表示未重复做外部子进程参数接线抽查。"
           echo "需要校验时在 Actions 页手动触发并勾选 force_matrix。"
 
       # 放在最后：release-smoke.ps1 会重编 Release 覆盖根目录 exe，不影响前面步骤。

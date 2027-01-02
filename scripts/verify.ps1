@@ -89,7 +89,7 @@ if (-not $NoBuild) {
   if ($code -ne 0) { Write-Output $b; exit 3 }
 }
 
-# ---------- 2. 14 项自检/测试/BOM（12 条 CLI，含 CI 的 8 条 + 本地额外 4 条；另加 dotnet test 与 BOM 守卫） ----------
+# ---------- 2. 12 条 CLI 自检（含每次必跑的 --faultmatrix）+ xUnit + BOM + 英文启动冒烟 ----------
 $common = @('--selftest','--seconds','5','--percent','0.04','--chunk','64','--skip-sysinfo')
 Step '自检 5s'                   { RunExe $common }
 Step '报错链路 --inject-error'   { RunExe ($common + '--inject-error') }
@@ -100,7 +100,7 @@ Step '工具发现'                  { RunExe '--toolscan' }
 Step 'y-cruncher 日志解析'      { RunExe '--yctailtest' }
 Step 'CSV 转义 + 日志降级'      { RunExe '--p0test' }
 Step '语言包一致性'              { RunExe '--langpacktest' }
-Step '逐段注入 --segmenttest'    { RunExe '--segmenttest' }
+Step '精确故障矩阵 --faultmatrix' { RunExe '--faultmatrix' }
 Step '块大小算法'                { RunExe '--chunksizingtest' }
 Step '块大小契约 --arena-guard'  { RunExe '--arena-guard' }
 Step 'xUnit 单元测试'            {
@@ -175,7 +175,7 @@ if ($runMatrix) {
   $bash = @('C:\Program Files\Git\bin\bash.exe', 'C:\Program Files (x86)\Git\bin\bash.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
   if ($bash) {
     Push-Location $root
-    try { Step '故障注入矩阵（64 格：63 确定性 + 1 间歇）' { & $bash scripts/matrix-test.sh | Out-Host; $LASTEXITCODE } }
+    try { Step '外部契约矩阵（10 格：全故障/全模式参数接线）' { & $bash scripts/matrix-test.sh | Out-Host; $LASTEXITCODE } }
     finally { Pop-Location }
   } else {
     Write-Output 'FAIL 故障注入矩阵              找不到 Git Bash，无法跑 scripts/matrix-test.sh'

@@ -32,6 +32,7 @@ public static partial class SelfTest
           --selftest 参数：
           --seconds N           压测时长秒数，默认 8（按时长跑）
           --percent P           内存占用比例（可用物理内存的比例），默认 0.2；合法区间 (0, 1]，越界报错退出 2
+          --fixed-mib MiB       固定分配内存 MiB（>0 时优先于 --percent，让自动化测试在不同内存机器上布局完全一致）
           --chunk N             分配块大小 MiB，自检默认 64（GUI 默认 256）；块契约要求 ≥1 且为 32 的倍数
           --threads N           压测线程数，默认 0（0 表示按物理核数）；负数报错退出 2
           --profile NAME        档位：Quick | Thorough | Custom（不区分大小写，默认 Quick）。
