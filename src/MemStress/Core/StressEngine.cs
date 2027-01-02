@@ -33,9 +33,6 @@ public sealed unsafe class StressEngine : IDisposable
         return core;
     }
 
-    /// <summary>当前内部 Next 内核实例（供内部接缝与诊断读取）。</summary>
-    internal EngineCore Core => _core;
-
     public MemoryArena.Result? Arena => _core.ArenaOwner.Arena;
     public bool IsRunning => _core.IsRunning;
     public long TotalBytes => _core.TotalBytes;
