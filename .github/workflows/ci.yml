@@ -19,13 +19,15 @@ on:
   schedule:
     - cron: '0 3 * * 1'
 
+# 同一 ref 的自动运行只保留最新一轮（新推送取消被超越的旧运行）；tag 发版运行永不互踢。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   build-and-selftest:
     runs-on: windows-latest
     timeout-minutes: 30
-    outputs:
-      run_matrix: ${{ steps.matrix-gate.outputs.run }}
-      reason: ${{ steps.matrix-gate.outputs.reason }}
 
     steps:
       # fetch-depth: 0 拉全量历史。矩阵门控要用 git diff 比较 base 与 head，
@@ -49,27 +51,21 @@ jobs:
           dotnet-version: '10.x'
 
       - name: 构建（要求 0 错误 0 警告）
+        timeout-minutes: 8
         run: dotnet build src/MemStress/MemStress.csproj -v q --nologo
 
-      # 单元测试（tests/MemStress.Tests）。这是 2026-12-06 新增的一层：
-      # 哨兵页越界守卫 + 校验覆盖范围 + 拓扑自洽，共 32 个用例。
-      # 它抓的是 12 项自检与 64 格矩阵都覆盖不到的一类缺陷——
-      # 「越界写落在可写内存上，静默污染相邻块并被报成假内存错误」。
-      # 首日就抓出了 BlockCopy 的潜伏越界（half 需 32 对齐而非 8）。
+      # 单元测试（tests/MemStress.Tests）。这是守护越界写、模式覆盖范围、状态机与语言的测试层，
+      # 抓的是 CLI 自检和故障注入矩阵覆盖不到的缺陷。
       #
-      # 判存在性再跑：测试工程依赖主工程的 internal 成员（InternalsVisibleTo），
-      # 是后加的一层。仓库里还没有它时跳过这一步，而不是让 CI 因为「找不到项目」而红。
-      #
-      # 测试依赖（xunit / coverlet）只在测试工程里；主工程当前也未引用第三方 NuGet 包（策略见 MAINTENANCE.md）。
-      # --collect 顺带产出覆盖率报告；门禁阈值刻意不设：
-      # 覆盖率满不代表断言有效（ModuloX 那个「声称 1/20、实际全块同值」的缺陷
-      # 出现时覆盖率就是满的），设阈值只会逼着给 LogWriter/MemoryArena 这类
-      # 由自检覆盖的文件硬写低价值测试。
-      - name: 单元测试（越界守卫 / 覆盖范围 / 拓扑）
+      # 不再在门禁路径挂 coverlet 插桩：实测同一套测试本地约 50s、CI 挂插桩要 144s，
+      # 且生成的覆盖率文件既不上传也不设阈值门控，纯粹拖慢计时类测试、放大抖动。
+      # 产出 trx 结果文件（仅新增文件写入，开销极小），失败时由末尾步骤自动打包上传供排查。
+      - name: 单元测试（越界守卫 / 覆盖范围 / 拓扑 / 状态机）
         shell: bash
+        timeout-minutes: 12
         run: |
           if [ -f "tests/MemStress.Tests/MemStress.Tests.csproj" ]; then
-            dotnet test tests/MemStress.Tests/MemStress.Tests.csproj --logger "console;verbosity=normal" --nologo --collect:"XPlat Code Coverage"
+            dotnet test tests/MemStress.Tests/MemStress.Tests.csproj --logger "console;verbosity=normal" --logger "trx;LogFileName=test-results.trx" --results-directory artifacts/test-results --nologo
           else
             echo "::notice::仓库里没有 tests/MemStress.Tests，跳过单元测试。"
           fi
@@ -79,29 +75,37 @@ jobs:
       # 这一步用 pwsh（7.x，默认 UTF-8）而不是 powershell（5.1）——脚本自己带 BOM 两者都能跑，
       # 但 runner 上 5.1 可能不存在。
       - name: BOM 守卫（.ps1/.manifest 含中文必须带 BOM）
+        timeout-minutes: 3
         shell: pwsh
         run: ./scripts/check-bom.ps1
 
       - name: 基础自检
+        timeout-minutes: 3
         run: .\MemStress.exe --selftest --seconds 5 --percent 0.04 --chunk 64
 
       - name: 报错链路
+        timeout-minutes: 3
         run: .\MemStress.exe --selftest --seconds 5 --percent 0.04 --chunk 64 --inject-error
 
       - name: 外部工具编排
+        timeout-minutes: 3
         run: .\MemStress.exe --toolselftest
 
       - name: WHEA 解析链路
+        timeout-minutes: 3
         run: .\MemStress.exe --wheaselftest
 
       # CI 里没有 tools/ 目录，工具数为 0/N 属正常，该命令恒返回 0
       - name: 工具发现
+        timeout-minutes: 3
         run: .\MemStress.exe --toolscan
 
       - name: y-cruncher 日志解析
+        timeout-minutes: 3
         run: .\MemStress.exe --yctailtest
 
       - name: CSV 转义与日志写失败降级
+        timeout-minutes: 3
         run: .\MemStress.exe --p0test
 
       # 语言包守卫。放在这里而不是靠「程序能启动」来间接发现：
@@ -110,7 +114,14 @@ jobs:
       # 没有任何输出指向真正原因。这项自检用 XML 文本解析，
       # 不碰资源系统，因此不会被故障本身拖死。
       - name: 语言包守卫（重复 key / 中英键不一致）
+        timeout-minutes: 3
         run: .\MemStress.exe --langpacktest
+
+      # 逐段注入：矩阵每格默认只注入第 1 段，看不到第二极性/反向遍历等段上的校验回归；
+      # 该自检为内存内逐段注入，实测约 0.2s（96 段格全断言），放在每次 CI 必跑几乎零成本。
+      - name: 逐段故障注入自检（--segmenttest）
+        timeout-minutes: 2
+        run: .\MemStress.exe --segmenttest
 
       # 版本号只在 csproj 里存在一份，README 不再重复写死（原先靠 grep 比对
       # README 的「当前版本 X.Y」，那要求发版时手工同步两处文本，漏一处就红；
@@ -156,11 +167,13 @@ jobs:
       # 矩阵门控自身的路径分类自测（每次必跑，约 1~3 秒）：防止正则漏配改名的核心文件或误伤纯测试改动。
       - name: 矩阵门控自测（should-run-matrix.sh）
         shell: bash
+        timeout-minutes: 3
         run: bash scripts/test-should-run-matrix.sh
 
       - name: 判断是否需要跑故障注入矩阵
         id: matrix-gate
         shell: bash
+        timeout-minutes: 2
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -186,6 +199,15 @@ jobs:
           echo "### 故障注入矩阵：$([ "$run" = "true" ] && echo 执行 || echo 跳过)" >> "$GITHUB_STEP_SUMMARY"
           echo "$reason" >> "$GITHUB_STEP_SUMMARY"
 
+      # 矩阵直接在本 job 串行跑，复用上方已构建好的 ./MemStress.exe：
+      # 实测 7 个独立矩阵 job 每个只有 5~14s 在跑矩阵，却要各花 20~30s 做 checkout + 构建（最慢一路 51s）；
+      # 同一台机器复用已编译 exe 串行跑完全部 64 格只需约 33s，比 7 路并行关键路径更短且省 6 次重复编译。
+      - name: 故障注入矩阵（64 格：63 确定性 + 1 间歇）
+        if: steps.matrix-gate.outputs.run == 'true'
+        shell: bash
+        timeout-minutes: 5
+        run: bash scripts/matrix-test.sh
+
       # 跳过时显式留痕：跳过不等于通过，不能让它看起来像跑过了。
       - name: 矩阵已跳过（不代表通过）
         if: steps.matrix-gate.outputs.run != 'true'
@@ -195,42 +217,23 @@ jobs:
           echo "这不等于「矩阵通过」：检测力在本提交上未经校验。"
           echo "需要校验时在 Actions 页手动触发并勾选 force_matrix。"
 
-  # 矩阵共 64 格（63 确定性 + 1 间歇）拆成 7 个 job（每模式一个，各跑 9 个确定性格；
-  # MovingInversion 所在 job 额外多跑第 64 格间歇格，故为 10 格）并行跑在不同 runner 上。
-  #
-  # 为什么能并行：strategy.matrix 的每个 job 是独立虚拟机，不抢内存带宽。
-  # （同机多进程并行不行，见 matrix-test.sh 头部注释。）
-  #
-  # 代价与收益：每个 job 各付 ~21s 固定开销（checkout + setup-dotnet + build），
-  # 7 个合计 ~150s 计费时间；但 wall time 从单 job 串行 64 格的 ~40s + 固定开销，
-  # 降到 ~21s + 9 格 × ~0.6s ≈ 27s。公开仓库 runner 分钟免费，取 wall time。
-  #
-  # 每个 matrix job 重新 build 而不是传 artifact：exe 250 KB + 依赖 ~1 MB，
-  # 上传下载 artifact 的秒数与增量 build（13s）相当，还多一套 upload/download 可出错。
-  #
-  # needs: build——矩阵依赖自检先过。自检都红的时候跑矩阵没有信息量。
-  matrix:
-    needs: build-and-selftest
-    if: needs.build-and-selftest.outputs.run_matrix == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        pattern: [MovingInversion, AddressAsData, RandomFill, BlockCopy, WalkingOnes, Checkerboard, ModuloX]
-    name: 矩阵 ${{ matrix.pattern }}
-    steps:
-      # 同上：Node 24 运行时。矩阵 job 里的 checkout 不需要 fetch-depth: 0
-      # （门控在主 job 里做，这里只跑单模式的 9 个确定性格；MovingInversion 额外 1 格间歇）。
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.x'
-      - name: 构建
-        run: dotnet build src/MemStress/MemStress.csproj -v q --nologo
-      - name: 故障注入（${{ matrix.pattern }}）
-        shell: bash
-        env:
-          MATRIX_PATTERN: ${{ matrix.pattern }}
-        run: bash scripts/matrix-test.sh
+      # 放在最后：release-smoke.ps1 会重编 Release 覆盖根目录 exe，不影响前面步骤。
+      # 直接验证用户真实下载的 5 文件 zip 形态在中文和英文启动偏好下都能跑出自洽报告。
+      - name: 发行包隔离冒烟（5 文件 zip · 中英文自检）
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./scripts/release-smoke.ps1
 
+      # 失败现场打包：trx 测试结果 + 运行日志（report.md / session.json / run.log / crash-*.log），
+      # 避免 CI 变红后只能靠控制台文本盲猜、反复推送试错。保留 7 天。
+      - name: 上传失败现场证据（trx 与 logs）
+        if: failure()
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 5
+        with:
+          name: ci-failure-evidence-${{ github.run_id }}
+          path: |
+            artifacts/test-results/
+            logs/
+          if-no-files-found: warn
+          retention-days: 7

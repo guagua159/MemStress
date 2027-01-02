@@ -23,7 +23,7 @@
 #     该判据已在 SelfTest.cs 修正（注入模式不再用 BytesDone 判），但吞吐数字仍会失真，
 #     矩阵的结论必须可信，同机并行省不了多少（启动+分配是固定开销）还添乱。
 #   - **跨 runner 并行（GitHub strategy.matrix）：可以**。不同机器不抢内存。
-#     用 MATRIX_PATTERN 环境变量只跑一个模式，ci.yml 把 7 个模式拆成 7 个 job。
+#     用 MATRIX_PATTERN 环境变量只跑一个模式；CI 与本地默认单任务串行跑全部 64 格（复用已构建 exe）。
 set -u
 
 EXE=./MemStress.exe
