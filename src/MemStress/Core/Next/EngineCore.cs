@@ -7,7 +7,7 @@ namespace MemStress.Core.Next;
 /// 本阶段与现有 StressEngine 并存，不接管 Start/模式热循环（热路径搬迁在阶段 3、门面接线在阶段 4）。
 /// 门面只读状态统一从「当前 Phase / StopReason + 唯一 RunOutcome」读取，消除多 volatile bool 撕裂读。
 /// </summary>
-internal sealed class EngineCore
+internal sealed unsafe partial class EngineCore
 {
     /// <summary>停止时 Join 全部 worker 的全局默认预算（所有 worker 共用一份，不是每人 10 秒）。</summary>
     public static readonly TimeSpan DefaultStopJoinBudget = TimeSpan.FromSeconds(10);
@@ -38,12 +38,18 @@ internal sealed class EngineCore
     private string _heartbeatDir = "";
     private int _beatState = (int)Heartbeat.State.Running;
 
+    private Thread[] _threads = Array.Empty<Thread>();
+    private int _workersAlive;
+    private int _allWorkersExited;
+    private long _lastBeatTicks;
+
     public event Action<MemoryError>? ErrorFound;
     public event Action<string>? StatusChanged;
 
     public EngineCore(TestOptions opt, TimeSpan? stopJoinBudget = null, Action? releaseArenaOverride = null)
     {
         _opt = opt;
+        _faultKind = opt.FaultKind;
         _stopJoinBudget = stopJoinBudget ?? DefaultStopJoinBudget;
         _ledger = new ErrorLedger(opt.StopOnErrors);
         _arenaOwner = new ArenaOwner(releaseOverride: releaseArenaOverride);
@@ -61,7 +67,7 @@ internal sealed class EngineCore
 
     public RunPhase Phase => _fsm.Phase;
     public RunOutcome? Outcome => _fsm.Outcome;
-    public bool IsRunning => _fsm.IsRunning;
+    public bool IsRunning => _fsm.IsRunning && Volatile.Read(ref _allWorkersExited) == 0;
     public ArenaOwner ArenaOwner => _arenaOwner;
     public ErrorLedger Ledger => _ledger;
     public CancellationToken CancellationToken
@@ -139,21 +145,6 @@ internal sealed class EngineCore
     public double ElapsedSeconds => _clock.Elapsed.TotalSeconds;
     public IReadOnlyList<MemoryError> FrozenSamples => _ledger.SamplesSnapshot();
 
-    public int SlowestWorkerPasses
-    {
-        get
-        {
-            var arr = _passesPerWorker;
-            int min = int.MaxValue;
-            for (int i = 0; i < arr.Length; i++)
-            {
-                int cur = Volatile.Read(ref arr[i]);
-                if (cur < min) min = cur;
-            }
-            return min == int.MaxValue ? 0 : min;
-        }
-    }
-
     // ---- 测试与后续接线用的内部入口 ----
 
     public void BeginAllocation()
@@ -168,6 +159,9 @@ internal sealed class EngineCore
         Array.Clear(_passesPerWorker);
         Array.Fill(_workerPatterns, -1);
         Array.Clear(_workerSettleDeadlines);
+        Volatile.Write(ref _workersAlive, 0);
+        Volatile.Write(ref _allWorkersExited, 0);
+        Volatile.Write(ref _lastBeatTicks, 0L);
         _cts = new CancellationTokenSource();
         Volatile.Write(ref _ctsDisposed, 0);
         _clock.Restart();
@@ -217,7 +211,11 @@ internal sealed class EngineCore
 
         // 只有进入 Releasing 后才能走到这里。worker 未全退时 ArenaOwner 绝不释放内存。
         var rel = _arenaOwner.ReleaseIfSafe(_fsm, _workers, _stopJoinBudget);
-        if (rel.AllWorkersExited) DisposeCtsSafely();
+        if (rel.AllWorkersExited)
+        {
+            Volatile.Write(ref _allWorkersExited, 1);
+            DisposeCtsSafely();
+        }
         // 未全退时：刻意保留 _cts 不 Dispose（残留 worker 仍要读它的 Token），Arena 留给进程退出回收。
 
         _clock.Stop();
@@ -292,85 +290,9 @@ internal sealed class EngineCore
     public void MarkWorkerCompletedFirstPass() => Interlocked.Increment(ref _workersWithFullPass);
     public void NotifyRetentionIncomplete(int blocks) => Interlocked.Add(ref _retentionIncomplete, blocks);
 
-    public void SetWorkerProgress(int workerIndex, PatternKind? pattern, long settleDeadlineTimestamp = 0)
-    {
-        if ((uint)workerIndex >= (uint)_workerPatterns.Length) return;
-        Volatile.Write(ref _workerPatterns[workerIndex], pattern.HasValue ? (int)pattern.Value : -1);
-        Volatile.Write(ref _workerSettleDeadlines[workerIndex], settleDeadlineTimestamp);
-    }
-
     public void CompleteWorkerPass(int workerIndex)
     {
         if ((uint)workerIndex >= (uint)_passesPerWorker.Length) return;
         Interlocked.Increment(ref _passesPerWorker[workerIndex]);
-    }
-
-    // ---- 心跳与 Snapshot：心跳只在块切换写、Finish 时 Clear，绝不在 Report 里写 ----
-
-    public string HeartbeatDir
-    {
-        get => _heartbeatDir;
-        set => _heartbeatDir = value ?? "";
-    }
-
-    public void SetBeatState(Heartbeat.State state) => Volatile.Write(ref _beatState, (int)state);
-
-    /// <summary>每块切换调用一次（写一次原子心跳文件）。</summary>
-    public void NotifyBlockSwitch(int pass, PatternKind pattern, int blockIndex)
-    {
-        if (_heartbeatDir.Length == 0) return;
-        Heartbeat.Write(_heartbeatDir, new Heartbeat.Beat(
-            DateTime.Now, pass, Patterns.Name(pattern), blockIndex, 0,
-            (Heartbeat.State)Volatile.Read(ref _beatState)));
-    }
-
-    private long PassEffectiveBytes()
-    {
-        int patternCount;
-        try { patternCount = _opt.Patterns.Length; }
-        catch (InvalidOperationException) { patternCount = 1; }
-        return Math.Max(1, TotalBytes * patternCount);
-    }
-
-    public Metrics Snapshot()
-    {
-        bool active = IsRunning;
-        var runningPatterns = new List<PatternKind>();
-        bool settling = false;
-        int settleRemaining = 0;
-        if (active)
-        {
-            var pats = _workerPatterns;
-            for (int i = 0; i < pats.Length; i++)
-            {
-                int p = Volatile.Read(ref pats[i]);
-                if (p >= 0 && p <= (int)PatternKind.Retention)
-                {
-                    var k = (PatternKind)p;
-                    if (!runningPatterns.Contains(k)) runningPatterns.Add(k);
-                }
-            }
-            var deadlines = _workerSettleDeadlines;
-            long now = Stopwatch.GetTimestamp();
-            for (int i = 0; i < deadlines.Length; i++)
-            {
-                long leftTicks = Volatile.Read(ref deadlines[i]) - now;
-                if (leftTicks <= 0) continue;
-                settling = true;
-                int sec = (int)Math.Ceiling(leftTicks / (double)Stopwatch.Frequency);
-                if (sec > settleRemaining) settleRemaining = sec;
-            }
-        }
-        return new Metrics
-        {
-            Elapsed = active ? _clock.Elapsed : TimeSpan.FromTicks(Volatile.Read(ref _finalElapsedTicks)),
-            BytesDone = Interlocked.Read(ref _bytesDone),
-            BytesTotal = PassEffectiveBytes(),
-            Errors = Errors,
-            SlowestWorkerPasses = SlowestWorkerPasses,
-            RunningPatterns = runningPatterns.ToArray(),
-            RetentionSettling = settling,
-            RetentionSettleRemainingSeconds = settleRemaining
-        };
     }
 }
