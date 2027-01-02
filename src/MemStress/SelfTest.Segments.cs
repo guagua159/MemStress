@@ -12,7 +12,7 @@ namespace MemStress;
 /// 做法：对每个模式的每一段，单独武装该段并断言检出，走的是与生产完全相同的
 /// RunPattern 内核（RunInjectedForTest），不另写一套校验；否则测的就不是生产逻辑。
 ///
-/// 不覆盖 Retention：它的段间要静置 180 秒（PlanSettle 的下限），CI 等不起。
+/// 不覆盖 Retention：它按 worker 批量静置驻留（静置时长默认 10 秒、1~60 秒可调）并受整轮预算闸约束，
 /// 它的两段结构与 Checkerboard/ModuloX 同构（写 → 注入 → 静置 → 校验，两种极性），
 /// 静置路径另由手工 --pattern Retention 验证。
 /// </summary>

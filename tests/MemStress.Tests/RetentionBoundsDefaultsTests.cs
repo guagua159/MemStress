@@ -43,4 +43,25 @@ public sealed class RetentionBoundsDefaultsTests
             engine.Stop();
         }
     }
+
+    [Fact]
+    public void RetentionLabelAndCheckText_ShowCurrentBounds_NotLegacy180To3600()
+    {
+        var zh = UiLanguage.LoadEmbeddedStrings("zh");
+        var en = UiLanguage.LoadEmbeddedStrings("en");
+        int lo = StressEngine.RetentionMinSeconds;
+        int hi = StressEngine.RetentionMaxSeconds;
+
+        foreach (string label in new[] { zh["Label.RetentionSeconds"], en["Label.RetentionSeconds"] })
+        {
+            Assert.Contains($"{lo}", label);
+            Assert.Contains($"{hi}", label);
+            Assert.DoesNotContain("180", label);
+            Assert.DoesNotContain("3600", label);
+        }
+        Assert.Contains("10", zh["Label.RetentionSeconds"]);
+        Assert.Contains("10", en["Label.RetentionSeconds"]);
+        Assert.DoesNotContain("耗时较长", zh["Check.Retention"]);
+        Assert.DoesNotContain("slow", en["Check.Retention"], StringComparison.OrdinalIgnoreCase);
+    }
 }

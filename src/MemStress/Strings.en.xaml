@@ -299,8 +299,8 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Heartbeat.StateVerifying">verifying</s:String>
 
   <!-- Retention test -->
-  <s:String x:Key="Check.Retention">Retention test (settle after writing, then read back; catches charge leakage and weak refresh; slow)</s:String>
-  <s:String x:Key="Label.RetentionSeconds">Settle time (seconds, 180-3600)</s:String>
+  <s:String x:Key="Check.Retention">Retention test (write, leave idle, then read back; catches charge leakage and weak refresh; 1-60 s settle adjustable)</s:String>
+  <s:String x:Key="Label.RetentionSeconds">Settle time (seconds, 1-60, default 10)</s:String>
   <s:String x:Key="Hint.Retention">Write, then leave the memory completely idle for this long before reading back. The other patterns read back immediately and cannot catch this class of fault.</s:String>
   <s:String x:Key="Opt.Settle"> | settle {0}s</s:String>
   <s:String x:Key="Pattern.Desc.Retention">Retention: write, leave idle, then read back; targets charge leakage and weak refresh (every other pattern reads back immediately and cannot reach this).</s:String>

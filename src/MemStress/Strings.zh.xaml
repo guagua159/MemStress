@@ -294,8 +294,8 @@
   <s:String x:Key="Heartbeat.StateVerifying">校验中</s:String>
 
   <!-- 保留时间测试 -->
-  <s:String x:Key="Check.Retention">保留时间测试（写完静置再回读，抓漏电与刷新不足；耗时较长）</s:String>
-  <s:String x:Key="Label.RetentionSeconds">静置时长（秒，180–3600）</s:String>
+  <s:String x:Key="Check.Retention">保留时间测试（写完静置再回读，抓漏电与刷新不足；静置 1–60 秒可调）</s:String>
+  <s:String x:Key="Label.RetentionSeconds">静置时长（秒，1–60，默认 10）</s:String>
   <s:String x:Key="Hint.Retention">写完数据后完全静置该时长再回读。其余模式都是写完立即读，抓不到这一类故障。</s:String>
   <s:String x:Key="Opt.Settle"> | 静置 {0}s</s:String>
   <s:String x:Key="Pattern.Desc.Retention">保留时间：写完静置一段时间再回读，专抓单元漏电与刷新不足（其余模式都是写完立即读，测不到这一类）</s:String>
