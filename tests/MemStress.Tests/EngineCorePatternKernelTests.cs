@@ -338,7 +338,12 @@ public sealed class EngineCorePatternKernelTests
         };
         using var core = new EngineCore(opt);
         core.Start();
-        await Task.Delay(10); // 每 worker 分到 4 个 64 MiB 块共 3 个模式，首轮不可能在 10ms 内完成
+        // 不用固定 Task.Delay(10) 赌首轮没跑完：高负载共享 runner 上定时器可能实际过去数秒，
+        // worker 早已跑完首轮导致误判。改为直接轮询「已领块但尚未完成首轮的 worker 数 == 线程数」，
+        // 所有 worker 同时处于首轮未完成的确定性时刻立即发停。
+        bool allInFirstPass = SpinWait.SpinUntil(
+            () => core.WorkersWithoutFullPass == opt.Threads, TimeSpan.FromSeconds(15));
+        Assert.True(allInFirstPass, $"15 秒内未等到全部 worker 处于首轮未完成状态（当前 withoutFull={core.WorkersWithoutFullPass}）");
         Assert.True(core.IsRunning);
 
         var sw = Stopwatch.StartNew();
@@ -348,7 +353,7 @@ public sealed class EngineCorePatternKernelTests
 
         Assert.Equal(RunOutcomeKind.UserRequested, o.Kind);
         Assert.False(o.StopTimedOut);
-        Assert.True(o.CoverageIncomplete, "首轮未跑完就被手动停止应如实标记覆盖不足");
+        Assert.True(o.CoverageIncomplete, $"首轮未跑完就被手动停止应如实标记覆盖不足（withoutFull={o.WorkersWithoutFullPass}）");
         Assert.True(core.CoverageIncomplete);
         Assert.False(core.IsRunning);
         Assert.True(core.CtsDisposed);
