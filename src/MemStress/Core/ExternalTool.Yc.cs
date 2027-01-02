@@ -46,6 +46,19 @@ public sealed partial class ExternalTool
         ownership = new YcSessionOwnership(proc.Id, sessionStartUtc);
         TrackOwnership(runToken, ownership);
 
+        // 优先交给内核 Job Object 管整棵进程树；环境不允许入 Job 时 job 为 null，回退原归属账本。
+        YcJobScope? job = YcJobScope.TryAssign(proc, onLine);
+        YcCleanupResult CleanTree(Process? launcher, TimeSpan? budget = null)
+        {
+            if (job != null)
+            {
+                var r = job.TerminateAndConfirm(budget ?? TimeSpan.FromSeconds(8));
+                KillQuietly(launcher);
+                return r;
+            }
+            return YcRunner.StopAll(ownership, launcher, null, budget);
+        }
+
         try
         {
         var tail = new YcLogTail(logFile);
@@ -76,7 +89,7 @@ public sealed partial class ExternalTool
                     // StartTime（System.Management/句柄开销大），每秒一次纯属浪费。而 StopAll 在
                     // 最终清理前会自己全量枚举并 Observe 一次，漏掉窗口内的登记不影响收尾归属判断。
                     // 日志增量、状态刷新和启动器退出检测仍保持每秒一次。
-                    if (DateTime.UtcNow - lastObserveUtc >= TimeSpan.FromSeconds(2))
+                    if (job == null && DateTime.UtcNow - lastObserveUtc >= TimeSpan.FromSeconds(2))
                     {
                         ownership.Observe(YcRunner.Enumerate());
                         lastObserveUtc = DateTime.UtcNow;
@@ -120,7 +133,7 @@ public sealed partial class ExternalTool
                 // 但若日志也没收尾（卡在半程），ExitCode 0 会在下面被清掉——
                 // 强杀是我们干的，不是 y-cruncher 的正常退出，不能冒充「通过」的证据。
                 onLine($"[y-cruncher] 超过时限 {graceSeconds} 秒仍未退出，强制收尾");
-                var cleanup = YcRunner.StopAll(ownership, proc);
+                var cleanup = CleanTree(proc);
                 ReportCleanup(onLine, cleanup, "超过时限强制收尾");
                 hardKilled = true;
                 result.ExitCode = 0;
@@ -130,7 +143,7 @@ public sealed partial class ExternalTool
         {
             // 启动器已被外部结束：日志也停在半程。按工具异常收尾，不能记成用户停止。
             onLine("[y-cruncher] 启动器已被外部结束（非用户操作），按工具异常收尾");
-            var cleanup = YcRunner.StopAll(ownership, proc);
+            var cleanup = CleanTree(proc);
             ReportCleanup(onLine, cleanup, "启动器被外部结束");
             result.ExitCode = -1;
             result.Summary = cleanup.Clean
@@ -142,7 +155,7 @@ public sealed partial class ExternalTool
         {
             userStopped = true;
             onLine("[y-cruncher] 收到停止请求，正在清理进程树…");
-            var cleanup = YcRunner.StopAll(ownership, proc);
+            var cleanup = CleanTree(proc);
             ReportCleanup(onLine, cleanup, "用户停止");
             result.ExitCode = -1;
             result.Summary = cleanup.Clean
@@ -166,7 +179,7 @@ public sealed partial class ExternalTool
         // 外部结束那条路已经清理过并写过 Summary，这里不能再走「正常退出」分支把它盖掉。
         if (!userStopped && !externallyKilled)
         {
-            var cleanup = YcRunner.StopAll(ownership, null);
+            var cleanup = CleanTree(null);
             ReportCleanup(onLine, cleanup, "正常退出");
             result.Summary = cleanup.Clean
                 ? $"退出码 {result.ExitCode}，进程已全部退出"
@@ -207,7 +220,7 @@ public sealed partial class ExternalTool
 
         return result;
         }
-        finally { UntrackProcess(runToken); }
+        finally { try { job?.Dispose(); } catch { } UntrackProcess(runToken); }
     }
 
     /// <summary>把清理结果如实说出来：残留与「归属不明所以没碰」是两回事，不能混成一句。</summary>

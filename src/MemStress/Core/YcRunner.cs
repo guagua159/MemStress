@@ -344,6 +344,13 @@ public static class YcRunner
     private static extern bool CloseHandle(IntPtr hObject);
 
     /// <summary>PID → 父 PID。快照失败时返回空表（判定会退化为「全部归属不明」，即不杀）。</summary>
+    /// <summary>当前仍存活的指定父 PID 的直接子进程 PID 列表（测试验证整棵进程树清理用）。</summary>
+    internal static List<int> GetChildPids(int parentPid)
+    {
+        var map = ParentPidMap();
+        return map.Where(kv => kv.Value == parentPid).Select(kv => kv.Key).ToList();
+    }
+
     private static Dictionary<int, int> ParentPidMap()
     {
         var map = new Dictionary<int, int>();

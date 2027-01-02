@@ -36,6 +36,10 @@ public sealed partial class ExternalTool
     /// <summary>终止所有仍在运行的外部工具（含其子进程树）。主程序退出时调用。</summary>
     public static void KillRunning()
     {
+        // 若 y-cruncher 已纳入内核 Job，先一刀终止整棵 Job 进程树（含 Binaries 下的负载），
+        // 下面的账本清理只是对未入 Job 的运行做兜底。
+        try { YcJobScope.TerminateAllActive(); } catch { }
+
         // 先把快照拷出来再处理：StopAll 要跑几十秒（等进程真正消失），不能握着登记表锁做。
         var handles = _registry.DrainAll();
         foreach (var h in handles)
