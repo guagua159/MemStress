@@ -15,7 +15,9 @@ public enum PatternKind
     /// 电荷还没来得及泄漏，结构上测不到这一类故障。
     /// 必须显式选择，不进档位（见 <see cref="Patterns.All"/> 的注释）。
     /// </summary>
-    Retention
+    Retention,
+    /// <summary>随机寻址：按乱序缓存行置换访问，打破预取器与顺序行命中（含反向/第二乱序轨迹两段）。</summary>
+    RandomAddr
 }
 
 /// <summary>
@@ -30,7 +32,7 @@ public static class Patterns
     /// <summary>
     /// 「所有常规模式」（6 种）。**刻意不含 Retention，也不含 ModuloX**：
     /// Retention 会阻塞数分钟（静置），ModuloX 是专项重模式；若被常规数组自动选中，
-    /// 普通测试会大幅变慢。需要包含全部 8 种模式的列表见 TestOptions.AllPatterns（Thorough 档）。
+    /// 普通测试会大幅变慢。需要包含全部常规与专项模式的列表（不含 Retention 的见 All）见 TestOptions.AllPatterns（Thorough 档）。
     /// </summary>
     public static readonly PatternKind[] All =
     {
@@ -48,6 +50,7 @@ public static class Patterns
         PatternKind.Checkerboard => "Checkerboard",
         PatternKind.ModuloX => "ModuloX",
         PatternKind.Retention => "Retention",
+        PatternKind.RandomAddr => "RandomAddr",
         _ => k.ToString()
     };
 
@@ -87,6 +90,7 @@ public static class Patterns
         PatternKind.Checkerboard => "棋盘格：0x55/0xAA 交替填充并跑正反两种极性，抓方向性相邻单元耦合故障",
         PatternKind.ModuloX => "模 20 错位：写与读之间隔开整块遍历，绕开缓存与写缓冲的干扰，专抓移动反转漏掉的错误",
         PatternKind.Retention => "保留时间：写完静置一段时间再回读，专抓单元漏电与刷新不足（其余模式都是写完立即读，测不到这一类）",
+        PatternKind.RandomAddr => "随机寻址：以缓存行为单位打乱地址访问顺序再逐行校验，打断硬件预取与顺序行命中，专压页冲突与控制器调度余量",
         _ => ""
     };
 

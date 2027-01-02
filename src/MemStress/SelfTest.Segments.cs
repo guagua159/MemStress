@@ -24,7 +24,7 @@ public static partial class SelfTest
 
         var patterns = new[]
         {
-            PatternKind.MovingInversion, PatternKind.AddressAsData, PatternKind.RandomFill,
+            PatternKind.MovingInversion, PatternKind.AddressAsData, PatternKind.RandomFill, PatternKind.RandomAddr,
             PatternKind.BlockCopy, PatternKind.WalkingOnes, PatternKind.Checkerboard, PatternKind.ModuloX
         };
         // Intermittent 排除：它的语义是「有时注入有时不注入」（按整次执行决定），

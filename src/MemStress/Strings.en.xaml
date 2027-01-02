@@ -29,7 +29,7 @@
   <s:String x:Key="Section.Intensity">Test Intensity</s:String>
   <s:String x:Key="Label.Profile">Profile</s:String>
   <s:String x:Key="Profile.Quick">Quick — 3 patterns</s:String>
-<s:String x:Key="Profile.Thorough">Thorough — all 8 patterns (slow, but the best coverage)</s:String>
+<s:String x:Key="Profile.Thorough">Thorough — all 9 patterns (slow, but the best coverage)</s:String>
   <s:String x:Key="Profile.Custom">Custom — pick the patterns yourself</s:String>
   <s:String x:Key="Label.Patterns">Test patterns (tick to choose)</s:String>
   <s:String x:Key="Hint.Patterns">Tick the patterns you want. At least one must be ticked to start a test.</s:String>
@@ -150,6 +150,7 @@
   <s:String x:Key="Pattern.Desc.MovingInversion">Moving inversion: verify then invert at each step, one forward and one backward pass; stresses the data bus and write buffers.</s:String>
   <s:String x:Key="Pattern.Desc.AddressAsData">Address-as-data: write the in-block offset into memory and read it back; catches address-decoder faults and pinpoints the failing row.</s:String>
   <s:String x:Key="Pattern.Desc.RandomFill">Random fill: seeded random byte stream written then compared over the whole block; widest coverage, slowest.</s:String>
+  <s:String x:Key="Pattern.Desc.RandomAddr">Random address: visits memory in a shuffled cache-line order and verifies each line, defeating hardware prefetchers and sequential row hits to stress page conflicts and controller scheduling margins</s:String>
   <s:String x:Key="Pattern.Desc.BlockCopy">Block copy: neighbouring blocks copied into each other then verified; stresses the memory controller and cache coherency.</s:String>
   <s:String x:Key="Pattern.Desc.WalkingOnes">Walking ones: a single bit walks through each byte across the whole block; stresses bitline faults and adjacent-bit crosstalk.</s:String>
   <s:String x:Key="Pattern.Desc.Checkerboard">Checkerboard: alternating 0x55/0xAA in both polarities; catches direction-dependent coupling between adjacent cells.</s:String>
@@ -361,6 +362,7 @@ Memory {1} · {2} cores · {3}
   <s:String x:Key="Pattern.Name.MovingInversion">Moving inversion</s:String>
   <s:String x:Key="Pattern.Name.AddressAsData">Address as data</s:String>
   <s:String x:Key="Pattern.Name.RandomFill">Random fill</s:String>
+  <s:String x:Key="Pattern.Name.RandomAddr">Random address</s:String>
   <s:String x:Key="Pattern.Name.BlockCopy">Block copy</s:String>
   <s:String x:Key="Pattern.Name.WalkingOnes">Walking ones</s:String>
   <s:String x:Key="Pattern.Name.Checkerboard">Checkerboard</s:String>

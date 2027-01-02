@@ -249,6 +249,7 @@ internal sealed unsafe partial class EngineCore : IDisposable
                 case PatternKind.WalkingOnes: WalkingOnes(p + done, n, block, pass, ct, this); break;
                 case PatternKind.Checkerboard: Checkerboard(p + done, n, block, pass, ct, this); break;
                 case PatternKind.ModuloX: ModuloX(p + done, n, block, pass, ct, this); break;
+                case PatternKind.RandomAddr: RandomAddrTestPattern(p + done, n, block, pass, ct, this); break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(kind), kind,
                         $"未定义或不能走切片 RunPattern 的模式：{kind}");

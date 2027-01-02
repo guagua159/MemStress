@@ -37,12 +37,12 @@ public sealed class FaultMatrixReport
 
 public static partial class SelfTest
 {
-    // 与旧 64 格矩阵一致的 7 个非 Retention 压测模式；Retention 静置物理下限 180s，不能假时钟加速，
+    // 全部非 Retention 压测模式（8 个，含 RandomAddr）；Retention 静置物理下限 180s，不能假时钟加速，
     // 其读写边界与调度由单测覆盖（矩阵从来不注入 Retention，这里同样不假装覆盖）。
     private static readonly PatternKind[] FaultMatrixPatterns =
     {
         PatternKind.MovingInversion, PatternKind.AddressAsData, PatternKind.RandomFill,
-        PatternKind.BlockCopy, PatternKind.WalkingOnes, PatternKind.Checkerboard, PatternKind.ModuloX
+        PatternKind.BlockCopy, PatternKind.WalkingOnes, PatternKind.Checkerboard, PatternKind.ModuloX, PatternKind.RandomAddr
     };
 
     private static readonly FaultKind[] FaultMatrixFaults =

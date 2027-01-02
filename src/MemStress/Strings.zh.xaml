@@ -26,7 +26,7 @@
   <s:String x:Key="Section.Intensity">测试强度</s:String>
   <s:String x:Key="Label.Profile">档位</s:String>
   <s:String x:Key="Profile.Quick">快速筛查 — 3 种模式</s:String>
-<s:String x:Key="Profile.Thorough">彻底测试 — 全部 8 种模式（慢，但覆盖最全）</s:String>
+<s:String x:Key="Profile.Thorough">彻底测试 — 全部 9 种模式（慢，但覆盖最全）</s:String>
   <s:String x:Key="Profile.Custom">自定义 — 自己勾选要跑的模式</s:String>
   <s:String x:Key="Label.Patterns">测试模式（可自由勾选）</s:String>
   <s:String x:Key="Hint.Patterns">勾选想跑的模式。至少要勾选一种才能开始测试。</s:String>
@@ -147,6 +147,7 @@
   <s:String x:Key="Pattern.Desc.MovingInversion">移动反转：走到哪先校验该位置再写补码，正反各一趟，压数据总线与写缓冲</s:String>
   <s:String x:Key="Pattern.Desc.AddressAsData">地址即数据：把块内偏移写进内存再校验，专抓地址译码错误（错误会指出错在哪一行）</s:String>
   <s:String x:Key="Pattern.Desc.RandomFill">随机填充：用种子生成随机字节流写入后整块比对，覆盖面最广，最慢</s:String>
+  <s:String x:Key="Pattern.Desc.RandomAddr">随机寻址：以缓存行为单位打乱地址访问顺序再逐行校验，打断硬件预取与顺序行命中，专压页冲突与控制器调度余量</s:String>
   <s:String x:Key="Pattern.Desc.BlockCopy">块间搬运：相邻块互为源和目的整块拷贝再校验，压内存控制器与缓存一致性</s:String>
   <s:String x:Key="Pattern.Desc.WalkingOnes">走 1：单个比特位在字节内依次置位并覆盖整块，压位线故障与相邻位串扰</s:String>
   <s:String x:Key="Pattern.Desc.Checkerboard">棋盘格：0x55/0xAA 交替填充并跑正反两种极性，抓方向性相邻单元耦合故障</s:String>
@@ -356,6 +357,7 @@
   <s:String x:Key="Pattern.Name.MovingInversion">移动反转</s:String>
   <s:String x:Key="Pattern.Name.AddressAsData">地址即数据</s:String>
   <s:String x:Key="Pattern.Name.RandomFill">随机填充</s:String>
+  <s:String x:Key="Pattern.Name.RandomAddr">随机寻址</s:String>
   <s:String x:Key="Pattern.Name.BlockCopy">块间搬运</s:String>
   <s:String x:Key="Pattern.Name.WalkingOnes">走 1</s:String>
   <s:String x:Key="Pattern.Name.Checkerboard">棋盘格</s:String>

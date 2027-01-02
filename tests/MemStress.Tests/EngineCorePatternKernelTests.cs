@@ -11,7 +11,7 @@ using Xunit;
 namespace MemStress.Tests;
 
 /// <summary>
-/// 引擎内核热路径测试：门面与直接 EngineCore 结果逐字节一致、104 格分段故障检出矩阵、
+/// 引擎内核热路径测试：门面与直接 EngineCore 结果逐字节一致、120 格分段故障检出矩阵、
 /// 哨兵页越界守卫、WalkSet 首次读定位、热路径零堆分配，以及 Start/WorkerLoop/Stop 端到端闭环。
 /// </summary>
 public sealed class EngineCorePatternKernelTests
@@ -19,7 +19,7 @@ public sealed class EngineCorePatternKernelTests
     private static readonly PatternKind[] NonRetentionPatterns =
     {
         PatternKind.MovingInversion, PatternKind.AddressAsData, PatternKind.RandomFill,
-        PatternKind.BlockCopy, PatternKind.WalkingOnes, PatternKind.Checkerboard, PatternKind.ModuloX
+        PatternKind.BlockCopy, PatternKind.WalkingOnes, PatternKind.Checkerboard, PatternKind.ModuloX, PatternKind.RandomAddr
     };
 
     private static TestOptions Opt() => new()
@@ -43,6 +43,7 @@ public sealed class EngineCorePatternKernelTests
     [InlineData(PatternKind.WalkingOnes)]
     [InlineData(PatternKind.Checkerboard)]
     [InlineData(PatternKind.ModuloX)]
+    [InlineData(PatternKind.RandomAddr)]
     [InlineData(PatternKind.Retention)]
     public unsafe void RunPatternForTest_FacadeAndDirectCoreByteIdentical(PatternKind kind)
     {
@@ -62,7 +63,7 @@ public sealed class EngineCorePatternKernelTests
         Assert.Equal(expectedBytes, actualBytes);
     }
 
-    // ---------- 2. 104 格分段注入矩阵（13 段 × 8 故障）：Next 内核每段每类故障都能自行检出 ----------
+    // ---------- 2. 120 格分段注入矩阵（15 段 × 8 故障）：Next 内核每段每类故障都能自行检出 ----------
 
     [Fact]
     public unsafe void VectorizedAddressAndCheckerboard_CleanLayoutAndSegment2Expected_AreExact()
@@ -119,7 +120,7 @@ public sealed class EngineCorePatternKernelTests
     }
 
     [Fact]
-    public void SegmentMatrix_All104Cells_DetectedOnNextKernels()
+    public void SegmentMatrix_All120Cells_DetectedOnNextKernels()
     {
         var faults = new[]
         {
@@ -154,7 +155,7 @@ public sealed class EngineCorePatternKernelTests
                     }
                 }
             }
-            Assert.Equal(104, cells);
+            Assert.Equal(120, cells);
             Assert.True(failedCells.Count == 0,
                 "Next 内核漏检格子：" + string.Join(", ", failedCells));
         }
@@ -175,6 +176,7 @@ public sealed class EngineCorePatternKernelTests
     [InlineData(PatternKind.WalkingOnes)]
     [InlineData(PatternKind.Checkerboard)]
     [InlineData(PatternKind.ModuloX)]
+    [InlineData(PatternKind.RandomAddr)]
     [InlineData(PatternKind.Retention)]
     public unsafe void RunPatternForTest_DoesNotCrossGuardPage(PatternKind kind)
     {

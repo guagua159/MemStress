@@ -27,7 +27,7 @@ Windows 上的内存压力测试工具：图形界面、结构化报错日志、
 
 ## 特点
 
-- **8 种故障模型**逐字节校验，每条错误记录块号、偏移、绝对地址、期望值与实际值。
+- **9 种测试模式**逐字节校验，每条错误记录块号、偏移、绝对地址、期望值与实际值。
 - **跑在 Windows 里**，不用重启进 UEFI 测试环境。
 - **报告分「通过 / 失败 / 未测」三态**——读不到的事件日志写「未监控」，没完成的交叉验证写「无法判定」，不写成「通过」。
 - **WHEA 监控**把硬件层已纠正的错误也纳入判定。
@@ -134,7 +134,7 @@ dotnet build src/MemStress/MemStress.csproj
 
 - [使用说明](https://github.com/guagua159/MemStress/wiki/使用说明) — 完整的使用说明：运行前要求、操作步骤、各功能的用法
 - [调时序](https://github.com/guagua159/MemStress/wiki/调时序) — 内存超频时的四步流程与报错判读
-- [测试模式](https://github.com/guagua159/MemStress/wiki/测试模式) — 8 种故障模型各压什么
+- [测试模式](https://github.com/guagua159/MemStress/wiki/测试模式) — 9 种测试模式各压什么
 - [常见疑问](https://github.com/guagua159/MemStress/wiki/常见疑问) — 内存占用显示、CPU 占用、报告三态、日志清理
 - [命令行](https://github.com/guagua159/MemStress/wiki/命令行) — 全部自检项与参数、CI 集成
 

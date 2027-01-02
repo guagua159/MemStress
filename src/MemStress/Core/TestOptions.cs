@@ -134,11 +134,11 @@ public sealed class TestOptions
         "MovingInversion", "AddressAsData", "RandomFill"
     };
 
-    /// <summary>全部 8 种模式。彻底档与自定义档的默认内容。</summary>
+    /// <summary>全部 9 种模式。彻底档与自定义档的默认内容（Retention 仍排最后）。</summary>
     public static readonly string[] AllPatterns =
     {
         "MovingInversion", "AddressAsData", "RandomFill", "BlockCopy",
-        "WalkingOnes", "Checkerboard", "ModuloX", "Retention"
+        "WalkingOnes", "Checkerboard", "ModuloX", "RandomAddr", "Retention"
     };
 
     /// <summary>
