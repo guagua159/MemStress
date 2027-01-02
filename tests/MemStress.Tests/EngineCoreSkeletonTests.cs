@@ -606,12 +606,17 @@ public sealed class EngineCoreSkeletonTests
                     Assert.True(s.Elapsed >= TimeSpan.Zero);
                     Assert.True(s.BytesDone >= 0);
                     Assert.True(s.Errors >= 0);
-                    bool running = core.IsRunning;
-                    var phase = core.Phase;
                     var outcome = core.Outcome;
                     if (outcome != null)
                     {
-                        Assert.Equal(RunPhase.Terminal, phase);
+                        // EnterTerminal 按契约先写 _outcome 再写 _phase（保证 Phase==Terminal 时 Outcome! 非空），
+                        // 因此读到非空 outcome 后需等 _phase 的 Volatile 写落定到 Terminal，避免两次采样夹中间误判。
+                        Assert.True(SpinWait.SpinUntil(() => core.Phase == RunPhase.Terminal, TimeSpan.FromSeconds(2)));
+                    }
+                    var phase = core.Phase;
+                    bool running = core.IsRunning;
+                    if (outcome != null)
+                    {
                         Assert.False(running);
                         Assert.Equal(outcome.StopTimedOut, core.StopTimedOut);
                         Assert.Equal(outcome.CoverageIncomplete, core.CoverageIncomplete);

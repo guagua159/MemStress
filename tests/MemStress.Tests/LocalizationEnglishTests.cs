@@ -16,19 +16,7 @@ public sealed class LocalizationEnglishTests
     private static readonly Regex CjkRegex = new("[\\u4e00-\\u9fff]", RegexOptions.Compiled);
 
     private static Dictionary<string, string> LoadEmbeddedStrings(string lang)
-    {
-        string path = Path.Combine(AppContext.BaseDirectory, $"Strings.{lang}.xaml");
-        using var ms = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var doc = System.Xml.Linq.XDocument.Load(ms, System.Xml.Linq.LoadOptions.PreserveWhitespace);
-        var xns = (System.Xml.Linq.XNamespace)"http://schemas.microsoft.com/winfx/2006/xaml";
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var el in doc.Root!.Elements())
-        {
-            var k = el.Attribute(xns + "Key");
-            if (k != null) map[k.Value] = el.Value;
-        }
-        return map;
-    }
+        => UiLanguage.LoadEmbeddedStrings(lang);
 
     [Fact]
     public void EnglishDictionary_HasZeroChineseCharacters_AndKeyParityWithChinese()

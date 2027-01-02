@@ -165,60 +165,25 @@ public static class UiLanguage
 
     private static Dictionary<string, string> LoadStringsFile(string lang)
     {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            string path = Path.Combine(AppContext.BaseDirectory, $"Strings.{lang}.xaml");
-            if (File.Exists(path))
-            {
-                // 首选磁盘纯 XML（开发输出与测试目录由 csproj Content 复制提供）：
-                // 同步 XML 解析，不碰 pack URI / WebRequest 或 BAML 延迟加载，冷线程也完整稳定。
-                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                var doc = System.Xml.Linq.XDocument.Load(fs, System.Xml.Linq.LoadOptions.PreserveWhitespace);
-                var xns = (System.Xml.Linq.XNamespace)"http://schemas.microsoft.com/winfx/2006/xaml";
-                foreach (var el in doc.Root!.Elements())
-                {
-                    var k = el.Attribute(xns + "Key");
-                    if (k != null) map[k.Value] = el.Value;
-                }
-                return map;
-            }
-
-            // 回退：发行 zip 只有 5 个文件、旁边没有散文件 XML（例如用户只解压发行包跑 --selftest），
-            // 走内嵌 BAML 资源。非 Application 宿主需先把 pack 的 UriParser 与 WebRequest 前缀注册好。
-            EnsurePackLoaderRegistered();
-            var uri = new Uri($"pack://application:,,,/MemStress;component/Strings.{lang}.xaml", UriKind.Absolute);
-            var rd = new System.Windows.ResourceDictionary { Source = uri };
-            var keys = new System.Collections.Generic.List<object>();
-            foreach (var k in rd.Keys) keys.Add(k);
-            foreach (var k in keys)
-            {
-                if (k is string ks && rd[k] is string vs) map[ks] = vs;
-            }
-            if (map.Count != keys.Count || map.Count == 0) map.Clear();
+            // 两份 Strings.*.xaml 作为 WPF Page 编译为 BAML 内嵌在程序集里（无需外置散文件）。
+            // 非 Application 宿主用相对 pack URI 走 Application.LoadComponent 解析 BAML；
+            // 放到 MTA 线程池执行以避开 STA 线程上的 BAML 加载阻塞，FromFile 持锁串行调用不会并发堆积。
+            return Task.Run(() => LoadEmbeddedStrings(lang)).GetAwaiter().GetResult();
         }
-        catch { map.Clear(); }
-        return map;
+        catch { return new Dictionary<string, string>(StringComparer.Ordinal); }
     }
 
-    private static bool _packLoaderRegistered;
-
-    private static void EnsurePackLoaderRegistered()
+    internal static Dictionary<string, string> LoadEmbeddedStrings(string lang)
     {
-        if (_packLoaderRegistered) return;
-        // System.Uri 的 pack 解析器
-        var uriHelper = Type.GetType("System.IO.Packaging.PackUriHelper, WindowsBase", throwOnError: false);
-        if (uriHelper != null)
-            System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(uriHelper.TypeHandle);
-        // WPF ResourceDictionary.Source 底层通过 WebRequest.Create 读取 pack 内容
-        var factoryType = Type.GetType("System.IO.Packaging.PackWebRequestFactory, PresentationCore", throwOnError: false);
-        if (factoryType != null && Activator.CreateInstance(factoryType, nonPublic: true) is System.Net.IWebRequestCreate factory)
-        {
-#pragma warning disable SYSLIB0014
-            System.Net.WebRequest.RegisterPrefix("pack", factory);
-#pragma warning restore SYSLIB0014
-        }
-        _packLoaderRegistered = true;
+        var uri = new Uri($"/MemStress;component/Strings.{lang}.xaml", UriKind.Relative);
+        if (System.Windows.Application.LoadComponent(uri) is not System.Windows.ResourceDictionary rd)
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var k in rd.Keys)
+            if (k is string ks && rd[k] is string vs) map[ks] = vs;
+        return map;
     }
 
     /// <summary>带格式化参数的取字符串。</summary>
