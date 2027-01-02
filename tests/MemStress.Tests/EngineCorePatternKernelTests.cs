@@ -242,7 +242,7 @@ public sealed class EngineCorePatternKernelTests
     {
         var opt = new TestOptions
         {
-            FixedMiB = 64, ChunkMiB = 16, Threads = 2, DurationSeconds = 6,
+            FixedMiB = 256, ChunkMiB = 64, Threads = 2, DurationSeconds = 8,
             Profile = StressProfile.Quick
         };
         using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 40);
@@ -250,7 +250,7 @@ public sealed class EngineCorePatternKernelTests
         // worker 自然跑完后、Stop/CompleteRun 前：计时停住、Arena 仍保留供报告读 TotalBytes
         Assert.False(core.IsRunning);
         Assert.False(core.CoverageIncomplete, "自然跑满时长却首轮未覆盖完");
-        Assert.Equal(64L * 1024 * 1024, core.TotalBytes);
+        Assert.Equal(256L * 1024 * 1024, core.TotalBytes);
         Assert.Null(core.Outcome);
 
         var o = core.Stop();
@@ -318,7 +318,7 @@ public sealed class EngineCorePatternKernelTests
     {
         var opt = new TestOptions
         {
-            FixedMiB = 64, ChunkMiB = 16, Threads = 1, DurationSeconds = 10,
+            FixedMiB = 128, ChunkMiB = 64, Threads = 1, DurationSeconds = 10,
             OnlyPattern = "MovingInversion", InjectError = true, FaultKind = FaultKind.Intermittent
         };
         using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 40);
