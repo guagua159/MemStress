@@ -72,6 +72,39 @@ public sealed class YcJobScopeTests
     }
 
     [Fact]
+    public void DisposingJobHandle_WithoutExplicitKill_TriggersKillOnJobCloseLikeCrash()
+    {
+        using Process launcher = StartHidden("cmd.exe", "/c ping -t 127.0.0.1 > nul");
+        var childPids = new List<int>();
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed.TotalSeconds < 5 && childPids.Count == 0)
+            {
+                childPids = YcRunner.GetChildPids(launcher.Id);
+                if (childPids.Count == 0) Thread.Sleep(50);
+            }
+            Assert.NotEmpty(childPids);
+            int childPid = childPids[0];
+
+            var job = YcJobScope.TryAssign(launcher, _ => { });
+            Assert.NotNull(job);
+            // 模拟主程序崩溃：不调用任何 Terminate/Kill，只释放 Job 句柄（进程退出时 OS 也会关最后句柄）。
+            job!.Dispose();
+
+            var closeSw = Stopwatch.StartNew();
+            while (closeSw.Elapsed.TotalSeconds < 4 && Alive(childPid)) Thread.Sleep(50);
+            Assert.False(Alive(childPid), "关闭最后 Job 句柄后子进程仍存活——KILL_ON_JOB_CLOSE 未生效");
+        }
+        finally
+        {
+            foreach (int pid in childPids)
+                try { if (Alive(pid)) using (var p = Process.GetProcessById(pid)) p.Kill(); } catch { }
+            try { if (!launcher.HasExited) launcher.Kill(entireProcessTree: true); } catch { }
+        }
+    }
+
+    [Fact]
     public void TryAssign_ExitedProcess_ReturnsNullAndSignalsFallback()
     {
         using Process dead = StartHidden("cmd.exe", "/c exit 0");
