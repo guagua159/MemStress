@@ -92,7 +92,7 @@ public static partial class SelfTest
                 OnlyPattern = GetString(args, "--pattern", "") is { Length: > 0 } op ? op : null,
                 // 维护用：--patterns MovingInversion,Checkerboard 给自定义档指定要跑哪些模式。
                 // 配合 --profile Custom 使用。早先 --profile Custom 没有配套参数，
-                // CustomPatterns 恒为空 → 引擎按「空 = 全跑」静默跑全部 8 种（含 Retention）。
+                // CustomPatterns 恒为空 → 引擎按「空 = 全跑」静默跑全部模式（含 Retention）（含 Retention）。
                 // 2026-12-06 起「空 = 报错」，所以这里必须把参数接上，否则该档位无法使用。
                 CustomPatterns = ParseCustomPatterns(args),
                 // 维护用：--inject-fault <类型> 指定注入的故障类型（默认 ByteFlip，保持 --inject-error 原语义）。
@@ -101,7 +101,7 @@ public static partial class SelfTest
                 // 一个模式有几段见 StressEngine.SegmentCount；逐段验证走 --segmenttest。
                 InjectSegment = (int)GetDouble(args, "--inject-segment", 1),
                 // 保留时间测试的静置秒数。只在 --pattern Retention 时有意义。
-                RetentionSeconds = (int)GetDouble(args, "--retention-seconds", 300),
+                RetentionSeconds = (int)GetDouble(args, "--retention-seconds", 10),
                 // 错误数达到 N 即自动停止；0 = 不自动停止（默认）。负数按 0 处理并在下面留痕。
                 StopOnErrors = ParseStopOnErrors(args)
             };

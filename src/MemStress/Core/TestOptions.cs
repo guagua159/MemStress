@@ -76,7 +76,7 @@ public sealed class TestOptions
     /// 下限 180 也是照它的下限来的——低于 3 分钟时很多时序余量问题还没显形。
     /// 这个值只在跑 Retention 模式时有意义，其他模式忽略。
     /// </summary>
-    public int RetentionSeconds { get; set; } = 300;
+    public int RetentionSeconds { get; set; } = 10;
 
     /// <summary>维护用：--inject-fault 指定注入的故障类型。默认 ByteFlip（兼容 --inject-error 原语义）。</summary>
     public FaultKind FaultKind { get; set; } = FaultKind.ByteFlip;

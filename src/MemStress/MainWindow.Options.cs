@@ -16,7 +16,7 @@ public partial class MainWindow
     private const int DefaultMinutes = 30;
     private const int MinMinutes = TimingPreference.MinMinutes;   // 1 分钟（正数语义）
     private const int MaxMinutes = TimingPreference.MaxMinutes;   // int.MaxValue/60（换算成秒不溢出）
-    private const int DefaultRetentionSeconds = 300;
+    private const int DefaultRetentionSeconds = 10;
     /// <summary>界面固定按「物理总量 × 75%」分配，不暴露滑块（实测该比例不触发换页）。</summary>
     private const double AutoMemoryFractionOfTotal = 0.75;
 

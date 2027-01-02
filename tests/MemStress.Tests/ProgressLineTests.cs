@@ -130,7 +130,7 @@ public sealed class ProgressLineTests
             ChunkMiB = 64,
             Threads = 1,
             DurationSeconds = 600,
-            RetentionSeconds = StressEngine.RetentionMinSeconds,
+            RetentionSeconds = StressEngine.RetentionMaxSeconds,
             OnlyPattern = "Retention"
         };
         using var engine = new StressEngine(opt);
@@ -150,7 +150,7 @@ public sealed class ProgressLineTests
             Assert.True(snap!.RetentionSettling, "20 秒内 Retention 未进入静置段");
             Assert.Equal(new[] { PatternKind.Retention }, snap.RunningPatterns);
             // 一轮只睡一次设定秒数（不翻倍成 2 倍、也不拉长）：剩余倒计时必须在目标秒数附近。
-            Assert.InRange(snap.RetentionSettleRemainingSeconds, StressEngine.RetentionMinSeconds - 3, StressEngine.RetentionMinSeconds);
+            Assert.InRange(snap.RetentionSettleRemainingSeconds, StressEngine.RetentionMaxSeconds - 3, StressEngine.RetentionMaxSeconds);
 
             // 倒计时必须随单调时钟真实递减。
             Thread.Sleep(2100);

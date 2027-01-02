@@ -134,29 +134,29 @@ public sealed class RetentionScheduleTests
     }
 
     [Theory]
-    [InlineData(120, 180, false)]
-    [InlineData(180, 180, false)]   // 时长与静置相等时，启动和写入已耗掉零点几秒，必然不够完整静置
-    [InlineData(194, 180, false)]
-    [InlineData(195, 180, true)]
-    [InlineData(240, 180, true)]
-    [InlineData(300, 300, false)]
-    [InlineData(315, 300, true)]
-    [InlineData(1800, 300, true)]
+    [InlineData(15, 1, false)]
+    [InlineData(16, 1, true)]      // 下限 1 秒：总时长 ≥ 1+15 即可
+    [InlineData(24, 10, false)]
+    [InlineData(25, 10, true)]     // 默认 10 秒：25 秒即可放下完整一轮
+    [InlineData(74, 60, false)]
+    [InlineData(75, 60, true)]     // 上限 60 秒：75 秒即可
+    [InlineData(74, 180, false)]   // 超过上限的输入被夹到 60 后按 75 秒判
+    [InlineData(75, 180, true)]
     public void CanFitRetentionDwell_MatchesClampRule(int durationSec, int settleSec, bool expected)
     {
         Assert.Equal(expected, MainWindow.CanFitRetentionDwell(durationSec, settleSec));
     }
 
     [Fact]
-    public void Retention300_SleepsOnceForAbout300s_NotDoubledTo600s()
+    public void RetentionClampedToNewMax60_SleepsOnceFor60s_NotDoubled()
     {
         var opt = new TestOptions
         {
             FixedMiB = 64,
             ChunkMiB = 16,
             Threads = 2,
-            DurationSeconds = 600,
-            RetentionSeconds = 300,
+            DurationSeconds = 120,
+            RetentionSeconds = 300, // 故意超过新上限 60，验证被夹到 60 而不是旧 300
             OnlyPattern = "Retention"
         };
         using var engine = new StressEngine(opt);
@@ -172,15 +172,15 @@ public sealed class RetentionScheduleTests
                 snap = engine.Snapshot();
             }
             Assert.True(snap.RetentionSettling, "未进入 Retention 静置");
-            Assert.True(snap.RetentionSettleRemainingSeconds >= 290
-                        && snap.RetentionSettleRemainingSeconds <= 300,
-                $"设 300 秒，倒计时却为 {snap.RetentionSettleRemainingSeconds}（不应拉长成 600 秒）");
+            Assert.True(snap.RetentionSettleRemainingSeconds >= 55
+                        && snap.RetentionSettleRemainingSeconds <= 60,
+                $"传入 300 应夹到上限 60 秒，倒计时却为 {snap.RetentionSettleRemainingSeconds}（不应仍为 300 或拉长翻倍）");
         }
         finally
         {
             engine.Stop();
         }
-        Assert.False(engine.RetentionCoverageIncomplete, "手动停止在 300s 静置中不应误报静置不足");
+        Assert.False(engine.RetentionCoverageIncomplete, "手动停止在静置中不应误报静置不足");
     }
 
     [Fact]

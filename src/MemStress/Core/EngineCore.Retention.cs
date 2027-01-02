@@ -9,8 +9,10 @@ namespace MemStress.Core;
 internal sealed unsafe partial class EngineCore
 {
     /// <summary>静置期的下限与上限（秒）。下限照 MemTest86 的 BITFADESECS 下限（180s）。</summary>
-    public const int RetentionMinSeconds = 180;
-    public const int RetentionMaxSeconds = 3600;
+    // Windows 用户态下自动刷新持续运行，行保持窗口取决于单刷新周期（约 64ms）而非分钟级静置；
+    // 因此默认静置 10s、允许 1~60s：默认足够跨越十几个刷新周期，又不再让 Retention 占用数分钟纯空载等待。
+    public const int RetentionMinSeconds = 1;
+    public const int RetentionMaxSeconds = 60;
 
     /// <summary>
     /// 保留时间测试（单次双极性混合静置）：一轮只睡**一次** `RetentionSeconds` 秒，不翻倍成 2 倍。
@@ -18,7 +20,7 @@ internal sealed unsafe partial class EngineCore
     /// 怎样做到一次睡眠又不丢两个极性的检出率：不同块写入相反的两种背景
     /// （一半 `0x55/0xAA`，另一半 `0xAA/0x55`，按全局块号与轮次交错分配）后**一起静置一次**，
     /// 然后各自按自己的期望值回读。DRAM 物理地址跨通道交织，两种互补背景在同一静置窗口里同时受压，
-    /// 原先分前后两趟各睡 300 秒的事现在一趟 300 秒就完成。轮与轮之间各块极性还会互换，多轮后每块两种都测过。
+    /// 原先分前后两趟各睡一遍的事现在一趟完成；轮与轮之间各块极性还会互换，多轮后每块两种都测过。
     /// </summary>
     /// <returns>
     /// true = 本轮至少完整跑完了一轮静置，本段可正常结束或进入下一轮；
@@ -37,13 +39,20 @@ internal sealed unsafe partial class EngineCore
         long batchBytes = 0;
         foreach (var b in blocks) batchBytes += b.Size;
         bool ranThisTurn = false;
+        double roundOverheadSec = 0.2; // 首轮写+读开销保守初值（秒）；后续按实测滚动更新
+        long ioStartTicks = 0, ioAfterWriteTicks = 0;
 
         for (int round = 0; round < maxRoundsThisTurn; round++)
         {
             if (ct.IsCancellationRequested || DurationReached()) break;
-            if (!ShouldStartRetentionDwell(_opt.DurationSeconds - ElapsedSeconds, dwell.TotalSeconds)) break;
+            double remainingBudget = _opt.DurationSeconds - ElapsedSeconds;
+            // 预算闸除睡眠本身外，还必须为写入和回读留出实测储备：否则「刚够 sleep 但不够 write+verify」的轮次
+            // 会在校验尾段越过总时长边界被外层到点停止取消，误伤首轮完整覆盖计数。
+            if (!ShouldStartRetentionDwell(remainingBudget, dwell.TotalSeconds)
+                || remainingBudget - dwell.TotalSeconds < roundOverheadSec) break;
 
             int roundTag = pass + round;
+            ioStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
             // ---- 第一段：全部块写入（按块号奇偶分配两种相反背景），写完立刻进入唯一一次静置 ----
             foreach (var block in blocks)
             {
@@ -64,9 +73,11 @@ internal sealed unsafe partial class EngineCore
                     finally { DisarmFault(); }
                 }
             }
+            ioAfterWriteTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 
-            // ---- 第二段：一次静置，严格睡设定的 RetentionSeconds（设 300 就睡一次 300 秒，不翻倍） ----
+            // ---- 第二段：一次静置，严格睡设定的 RetentionSeconds（设多少秒就睡一次多少秒，不翻倍） ----
             Settle(workerIndex, roundTag, blocks[0].Index, dwell, ct);
+            long settleEndTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 
             // ---- 第三段：按各块自己的期望值统一回读 ----
             SetBeatState(Heartbeat.State.Verifying);
@@ -75,6 +86,10 @@ internal sealed unsafe partial class EngineCore
                 var (even, odd) = RetentionBlockPolarity(block.Index, roundTag);
                 VerifyRetentionPattern(block.Base, block.Size, even, odd, block, roundTag, ct, this);
             }
+            long ioEndTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            double measuredIoSec = ((ioAfterWriteTicks - ioStartTicks) + (ioEndTicks - settleEndTicks))
+                                   / (double)System.Diagnostics.Stopwatch.Frequency;
+            roundOverheadSec = Math.Max(0.1, measuredIoSec * 1.5 + 0.05);
             SetBeatState(Heartbeat.State.Running);
 
             Interlocked.Add(ref _bytesDone, batchBytes);   // 一轮全部块完成一次完整静置+校验，计一次长度

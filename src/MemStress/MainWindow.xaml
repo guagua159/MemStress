@@ -119,7 +119,7 @@
                   <StackPanel x:Name="RetentionPanel" Visibility="Collapsed" Margin="0,10,0,0">
                     <TextBlock Text="{DynamicResource Label.RetentionSeconds}" Style="{StaticResource MetricLabel}"
                                TextWrapping="Wrap" />
-                    <TextBox x:Name="RetentionBox" Text="300" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"
+                    <TextBox x:Name="RetentionBox" Text="10" TextChanged="UiTextChanged" KeyDown="NumericBox_KeyDown" Margin="0,2,0,0"
                              InputMethod.IsInputMethodEnabled="False" />
                     <TextBlock Text="{DynamicResource Hint.Retention}" Style="{StaticResource MetricLabel}"
                                TextWrapping="Wrap" Margin="0,2,0,0" />

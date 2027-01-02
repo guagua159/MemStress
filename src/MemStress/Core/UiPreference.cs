@@ -54,7 +54,7 @@ public sealed class UiPreference
     /// 勾选被跨进程记住后，每次启动默认就是「只跑 Retention」模式，点开始要等 3 分钟
     /// 才发现跑的不是常规压测。静置秒数可以留，那只是个数字。
     /// </summary>
-    public int RetentionSeconds { get; set; } = 300;
+    public int RetentionSeconds { get; set; } = 10;
     /// <summary>压测后追加 y-cruncher 交叉验证。默认不勾。</summary>
     public bool CrossCheck { get; set; }
     /// <summary>交叉验证档位索引。默认 0（快速筛查）。</summary>

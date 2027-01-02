@@ -10,7 +10,7 @@ namespace MemStress;
 /// 从 MainWindow.Options.cs 拆出（审计 M3，2026-12-02）。与 Options 的边界：
 /// Options 决定「值是什么、合不合法」（BuildOptions / CommitDuration / MinutesToSeconds），
 /// 本分片决定「用户敲下去那一刻界面怎么回应」。NumericBox_KeyDown 的 clamp 范围要与
-/// UiPreference.Load 的范围校验一致（Threads ≤ 256，RetentionSeconds 在 180–3600）。
+/// UiPreference.Load 的范围校验一致（Threads ≤ 256，RetentionSeconds 在 1–60）。
 /// </summary>
 public partial class MainWindow
 {

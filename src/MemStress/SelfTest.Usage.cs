@@ -40,7 +40,7 @@ public static partial class SelfTest
           --pattern NAME        只跑一个指定模式（覆盖档位选择；报告参数行会同时列出实际模式）
           --patterns A,B,...    自定义模式列表（逗号分隔，模式名取自 AllPatterns，不区分大小写；
                                 用于 --profile Custom；Custom 档未给任何模式时直接报错退出 2）
-          --retention-seconds N Retention 静置秒数，默认 300（自检会自动夹到允许区间并延长预算保证首轮完成）
+          --retention-seconds N Retention 静置秒数，默认 10，允许 1~60（自检会自动夹到允许区间并延长预算保证首轮完成）
           --inject-fault NAME   指定注入故障类型（仅 --inject-error 下生效，默认 ByteFlip，不区分大小写）：
                                 ByteFlip / StuckAt / BitFlip / BusLane / AddressAlias /
                                 Coupling / RowStripe / Burst / Intermittent
