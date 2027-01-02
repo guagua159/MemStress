@@ -1,4 +1,4 @@
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>worker 主循环与全部退出回调（提取自 StressEngine.cs WorkerLoop，接显式状态机）。</summary>
 internal sealed unsafe partial class EngineCore

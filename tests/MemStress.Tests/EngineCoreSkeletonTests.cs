@@ -6,17 +6,16 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MemStress.Core;
-using MemStress.Core.Next;
 using Xunit;
 
 namespace MemStress.Tests;
 
 /// <summary>
-/// 阶段 2 新引擎骨架单测：显式状态机与唯一不可变终态、Arena 全局 Join 预算与未全退绝不释放、
+/// 引擎内核骨架单测：显式状态机与唯一不可变终态、Arena 全局 Join 预算与未全退绝不释放、
 /// 按实例隔离的错误账本（同轮去重 / 200 截断 / 阈值停止）、心跳协议与并发 Snapshot 一致性。
 /// 所有超时测试均用宽松墙钟上界（≥5 秒），不依赖窄墙钟窗口，避免共享 CI 机器抖动误报。
 /// </summary>
-public sealed class CoreNextSkeletonTests
+public sealed class EngineCoreSkeletonTests
 {
     private sealed class FakeWorker : IWorkerHandle
     {

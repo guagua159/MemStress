@@ -54,8 +54,8 @@ public sealed unsafe class MemoryBlock
 ///
 /// 而大页本来就不解决检测力问题：MemTest86 官方算法说明（memtest86.com/tech_memtest-algoritm.html）
 /// 列出的干扰源是 caching / buffering / out-of-order execution，对应解法是 Modulo-X 与
-/// 非临时写——本项目两者都已实现（<c>StressEngine.Patterns.cs</c> 的 nonTemporal、
-/// <c>StressEngine.ModuloX.cs</c> 的跨步访问）。大页解决的是 TLB 压力，那是性能问题，
+/// 非临时写——本项目两者都已实现（<c>EngineCore.Patterns.cs</c> 的 nonTemporal、
+/// <c>EngineCore.ModuloX.cs</c> 的跨步访问）。大页解决的是 TLB 压力，那是性能问题，
 /// 不是「坏单元读不出来」的问题。
 /// </summary>
 public static unsafe class MemoryArena

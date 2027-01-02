@@ -1,4 +1,4 @@
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
 /// 引擎终态的不可变事实快照。由状态机在迁移到 <see cref="RunPhase.Terminal"/> 的唯一一处方法中

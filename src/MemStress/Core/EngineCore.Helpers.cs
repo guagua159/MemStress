@@ -3,10 +3,10 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using System.Numerics;
 
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
-/// 模式内核底层写校验原语（纯提取自 StressEngine.Helpers.cs，owner 改为 EngineCore）。
+/// 模式内核底层写校验原语：非临时写填充、块填充与回读比对。
 /// </summary>
 internal sealed unsafe partial class EngineCore
 {

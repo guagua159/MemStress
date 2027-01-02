@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
 
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
-/// Modulo-X 模式内核（纯提取自 StressEngine.ModuloX.cs）。
+/// Modulo-X 模式内核：跨步模数寻址读写校验。
 /// </summary>
 internal sealed unsafe partial class EngineCore
 {

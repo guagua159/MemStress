@@ -1,4 +1,4 @@
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
 /// 运行调度与切片分发（提取自 StressEngine.cs 的 Start / WorkerLoop / RunOne / RunPattern / Beat 与测试接缝）。

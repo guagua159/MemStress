@@ -1,4 +1,4 @@
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
 /// 显式状态机：非热路径（每次运行仅迁移几次），用一把短锁串行化迁移；

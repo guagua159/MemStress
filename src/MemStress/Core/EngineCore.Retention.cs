@@ -1,10 +1,10 @@
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
-/// Retention 批量静置、双极性极性分配、静置预算与取消等待（纯提取自 StressEngine.Retention.cs）。
+/// Retention 批量静置、双极性极性分配、静置预算夹取与取消等待。
 /// </summary>
 internal sealed unsafe partial class EngineCore
 {

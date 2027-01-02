@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>worker 存活与等待句柄抽象（仅停止/收尾路径使用，绝不进压测热路径）。</summary>
 internal interface IWorkerHandle

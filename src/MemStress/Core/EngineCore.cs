@@ -1,10 +1,10 @@
 using System.Diagnostics;
 
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
 /// Next 引擎内核：把状态机、Arena 生命周期、错误账本、指标与心跳契约组装在一起，
-/// 自阶段 4 起由 <see cref="StressEngine"/> 薄门面委托调用，同时直接供内部测试接缝使用。
+/// 由 <see cref="StressEngine"/> 门面委托调用，同时直接供内部测试接缝使用。
 /// 门面只读状态统一从「当前 Phase / StopReason + 唯一 RunOutcome」读取，消除多 volatile bool 撕裂读。
 /// </summary>
 internal sealed unsafe partial class EngineCore
@@ -279,7 +279,7 @@ internal sealed unsafe partial class EngineCore
         Volatile.Write(ref _ctsDisposed, 1);
     }
 
-    // ---- 运行期事实上报（阶段 3 由 worker 调用） ----
+    // ---- 运行期事实上报（由 worker 调用） ----
 
     public void ReportError(MemoryError err)
     {

@@ -2,10 +2,10 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
-/// 移动反转、地址即数据、随机填充、块拷贝、棋盘格与 Mk（纯提取自 StressEngine.Patterns.cs）。
+/// 模式内核：移动反转、地址即数据、随机填充、块拷贝、棋盘格与统一错误构造 Mk。
 /// </summary>
 internal sealed unsafe partial class EngineCore
 {

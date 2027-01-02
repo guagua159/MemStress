@@ -1,5 +1,5 @@
 using System.Diagnostics;
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>指标快照与 worker 进度槽位（纯派生只读计算，轮询取数，不推送）。</summary>
 internal sealed unsafe partial class EngineCore

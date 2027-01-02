@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
 
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
-/// 故障注入内核（纯提取自 StressEngine.FaultInject.cs，FaultKind 枚举复用 MemStress.Core.FaultKind）。
+/// 故障注入内核：注入块选择、写入后落地篡改与间歇性注入计数。
 /// </summary>
 internal sealed unsafe partial class EngineCore
 {

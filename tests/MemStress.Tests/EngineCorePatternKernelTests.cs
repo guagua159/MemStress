@@ -6,17 +6,15 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using MemStress.Core;
-using MemStress.Core.Next;
 using Xunit;
 
 namespace MemStress.Tests;
 
 /// <summary>
-/// 阶段 3 新内核热路径测试：纯提取等价性（逐字节对比门面内核与直接 Next 内核终态）、96 格分段故障检出矩阵、
-/// 哨兵页越界守卫、WalkSet 首次读定位、热路径零堆分配，以及 Next Start/WorkerLoop/Stop 端到端闭环。
-/// 阶段 4 起生产 StressEngine 门面亦委托 Next.EngineCore，本文件同时覆盖门面入口与直接驱动 EngineCore 两条路径。
+/// 引擎内核热路径测试：门面与直接 EngineCore 结果逐字节一致、96 格分段故障检出矩阵、
+/// 哨兵页越界守卫、WalkSet 首次读定位、热路径零堆分配，以及 Start/WorkerLoop/Stop 端到端闭环。
 /// </summary>
-public sealed class CoreNextPatternKernelTests
+public sealed class EngineCorePatternKernelTests
 {
     private static readonly PatternKind[] NonRetentionPatterns =
     {
@@ -35,7 +33,7 @@ public sealed class CoreNextPatternKernelTests
 
     private static unsafe byte[] SnapshotBytes(byte* p, long len) => new ReadOnlySpan<byte>(p, (int)len).ToArray();
 
-    // ---------- 1. 纯提取逐字节等价：同一块内存先后跑旧/新内核，干净结果字节完全一致 ----------
+    // ---------- 1. 门面转发与直接驱动内核逐字节等价：同一块内存先后跑两种入口，干净结果字节完全一致 ----------
 
     [Theory]
     [InlineData(PatternKind.MovingInversion)]
@@ -46,7 +44,7 @@ public sealed class CoreNextPatternKernelTests
     [InlineData(PatternKind.Checkerboard)]
     [InlineData(PatternKind.ModuloX)]
     [InlineData(PatternKind.Retention)]
-    public unsafe void RunPatternForTest_ByteIdenticalToLegacyKernel(PatternKind kind)
+    public unsafe void RunPatternForTest_FacadeAndDirectCoreByteIdentical(PatternKind kind)
     {
         const long len = 65536;
         using var buf = new GuardedBuffer(len);

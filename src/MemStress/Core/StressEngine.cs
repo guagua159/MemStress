@@ -1,9 +1,7 @@
-using MemStress.Core.Next;
-
 namespace MemStress.Core;
 
 /// <summary>
-/// 压测引擎薄门面（阶段 4 接线）：公共 API、内部测试接缝与报告读取契约保持不变，
+/// 压测引擎对外薄门面：公共 API、内部测试接缝与报告读取契约保持不变，
 /// 实现全部委托给 <see cref="EngineCore"/>（状态机、ArenaOwner、ErrorLedger 与模式内核）。
 /// 生命周期与旧版一致：Stop() 停表并清心跳但保留 Arena 供报告读取；Dispose() 才释放 Arena 与 CTS。
 /// </summary>

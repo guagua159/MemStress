@@ -1,4 +1,4 @@
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
 /// 新引擎生命周期的显式状态。单实例单向流转，进入 <see cref="Terminal"/> 后不再迁移。

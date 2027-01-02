@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using MemStress.Core;
-using MemStress.Core.Next;
 using Xunit;
 
 namespace MemStress.Tests;

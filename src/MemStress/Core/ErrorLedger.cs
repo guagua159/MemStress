@@ -1,4 +1,4 @@
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
 /// 按引擎实例隔离的错误账本。去重字典、每 (块, 模式) 计数、冻结样本全部挂在实例上，

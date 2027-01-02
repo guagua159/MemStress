@@ -1,10 +1,10 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
-namespace MemStress.Core.Next;
+namespace MemStress.Core;
 
 /// <summary>
-/// 走 1 模式与链式 WalkSet（纯提取自 StressEngine.WalkingOnes.cs；保留私有静态 WalkSet 名称与签名形状供反射测试）。
+/// 走 1 模式与链式 WalkSet（StressEngine 保留同名私有静态转发供首读定位反射测试）。
 /// </summary>
 internal sealed unsafe partial class EngineCore
 {
