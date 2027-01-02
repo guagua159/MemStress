@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 外部进程契约矩阵（10 格）：只验证「真实 MemStress.exe 子进程接线」这一进程内矩阵覆盖不到的层面——
-#   1) 全部 9 个 --inject-fault 参数名都能被 CLI 正确解析并落到真实故障注入（覆盖全部 7 个 --pattern 名称）；
+#   1) 全部 9 个 --inject-fault 参数名都能被 CLI 正确解析并落到真实故障注入（覆盖全部 8 个非 Retention --pattern 名称，含 RandomAddr）；
 #   2) 检出后进程退出码为 0、--result-json 的 exitCode/passed/errors 与进程退出码一致（文件行数一致性由 SelfTest 内部强制校验）；
 #   3) 1 格无注入清洁基线：真实进程下 errors 必须为 0（零误报硬判据）。
 #
@@ -17,8 +17,8 @@ EXE=${MATRIX_EXE:-./MemStress.exe}
 FIXED_MIB=${MATRIX_FIXED_MIB:-256}
 FAULT_FILTER=${MATRIX_FAULT_FILTER:-}
 
-# 顺序保证前 7 格覆盖全部 7 个非 Retention 压测模式名；Intermittent 单独处理（不用 --stop-on-first-error，以便观察到跳过周期）。
-MAPPINGS="ByteFlip:MovingInversion StuckAt:AddressAsData BitFlip:RandomFill BusLane:BlockCopy AddressAlias:Checkerboard Coupling:ModuloX RowStripe:WalkingOnes Burst:BlockCopy Intermittent:MovingInversion"
+# 前 8 格正好覆盖全部 8 个非 Retention 压测模式名（含 RandomAddr）且 9 个故障名全覆盖；Intermittent 不用 --stop-on-first-error，以便观察到跳过周期。
+MAPPINGS="ByteFlip:MovingInversion StuckAt:AddressAsData BitFlip:RandomFill BusLane:BlockCopy AddressAlias:Checkerboard Coupling:ModuloX RowStripe:WalkingOnes Burst:RandomAddr Intermittent:MovingInversion"
 
 RES_JSON=$(mktemp "${TMPDIR:-/tmp}/ms-contract-matrix-XXXXXX.json")
 trap 'rm -f "$RES_JSON"' EXIT

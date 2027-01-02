@@ -209,7 +209,7 @@ jobs:
 
       # 矩阵直接在本 job 串行跑，复用上方已构建好的 ./MemStress.exe：
       # 实测 7 个独立矩阵 job 每个只有 5~14s 在跑矩阵，却要各花 20~30s 做 checkout + 构建（最慢一路 51s）；
-      # 外部进程契约矩阵（10 格）：只抽查全部 9 个 --inject-fault 参数名 + 全部 7 个模式名 + 清洁基线的真实子进程接线，约 10~15s。
+      # 外部进程契约矩阵（10 格）：只抽查全部 9 个 --inject-fault 参数名 + 全部 8 个非 Retention 模式名（含 RandomAddr）+ 清洁基线的真实子进程接线，约 10~15s。
       - name: 外部进程契约矩阵（10 格：全故障/全模式参数接线）
         if: steps.matrix-gate.outputs.run == 'true'
         shell: bash
