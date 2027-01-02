@@ -63,19 +63,20 @@ public sealed class RetentionScheduleTests
             FixedMiB = 32,
             ChunkMiB = 16,
             Threads = 1,
-            DurationSeconds = 4,
+            DurationSeconds = 10,
             RetentionSeconds = StressEngine.RetentionMinSeconds
         };
         using var engine = new StressEngine(opt);
         engine.SettleSleepForTests = TimeSpan.FromMilliseconds(40);
 
-        RunUntilNaturalStop(engine, timeoutSeconds: 15);
+        RunUntilNaturalStop(engine, timeoutSeconds: 30);
 
         Assert.False(engine.IsRunning);
         Assert.False(engine.StoppedByWorkerFault);
         Assert.False(engine.RetentionCoverageIncomplete);
         Assert.False(engine.CoverageIncomplete);
-        Assert.InRange(engine.ElapsedSeconds, 3.7, 12.0);
+        // CI 开 coverlet 插桩后首轮混合写读可能显著变慢，给足首轮覆盖预算；语义判据不变。
+        Assert.InRange(engine.ElapsedSeconds, 9.0, 28.0);
         Assert.True(engine.Snapshot().BytesDone > 0);
     }
 

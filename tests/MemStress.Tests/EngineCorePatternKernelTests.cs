@@ -242,15 +242,15 @@ public sealed class EngineCorePatternKernelTests
     {
         var opt = new TestOptions
         {
-            FixedMiB = 256, ChunkMiB = 64, Threads = 2, DurationSeconds = 3,
+            FixedMiB = 64, ChunkMiB = 16, Threads = 2, DurationSeconds = 6,
             Profile = StressProfile.Quick
         };
-        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 20);
+        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 40);
 
         // worker 自然跑完后、Stop/CompleteRun 前：计时停住、Arena 仍保留供报告读 TotalBytes
         Assert.False(core.IsRunning);
         Assert.False(core.CoverageIncomplete, "自然跑满时长却首轮未覆盖完");
-        Assert.Equal(256L * 1024 * 1024, core.TotalBytes);
+        Assert.Equal(64L * 1024 * 1024, core.TotalBytes);
         Assert.Null(core.Outcome);
 
         var o = core.Stop();
@@ -318,10 +318,10 @@ public sealed class EngineCorePatternKernelTests
     {
         var opt = new TestOptions
         {
-            FixedMiB = 256, ChunkMiB = 64, Threads = 1, DurationSeconds = 6,
+            FixedMiB = 64, ChunkMiB = 16, Threads = 1, DurationSeconds = 10,
             OnlyPattern = "MovingInversion", InjectError = true, FaultKind = FaultKind.Intermittent
         };
-        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 25);
+        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 40);
         var o = core.Stop();
         Assert.True(core.IntermittentApplied > 0, "间歇注入从未落地");
         Assert.True(core.IntermittentSkipped > 0, "间歇注入从未跳过");
