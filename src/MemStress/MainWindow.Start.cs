@@ -83,7 +83,7 @@ public partial class MainWindow
         bool wmiPending = _systemInfo == null;
         var headerSource = _systemInfo ?? SystemInfo.Collect(skipSlow: true);
         var header = headerSource.DeepClone().AsObject();
-        header["options"] = opt.Describe();
+        header["options"] = opt.DescribeLocalized();
         header["mode"] = "gui";
         // WMI 未就绪时只写 session.json，不写 JSONL：完整信息到达后由后台回调补写一次 header 行，
         // 避免同一个会话在 errors.jsonl 里出现两条 header（下游按行解析会当成两条头记录）。

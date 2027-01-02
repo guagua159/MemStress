@@ -124,7 +124,7 @@ public static partial class SelfTest
         whea.WheaFound += w => { wheaCount++; log.WriteNote("whea", $"事件 {w.EventId} {w.Message}"); };
 
         var header = info;
-        header["options"] = opt.Describe();
+        header["options"] = opt.DescribeLocalized();
         header["mode"] = "selftest";
         log.WriteSessionHeader(header);
         foreach (var pw in paramWarnings) log.WriteRunLog("警告：");
