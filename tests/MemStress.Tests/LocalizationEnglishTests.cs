@@ -17,11 +17,16 @@ public sealed class LocalizationEnglishTests
 
     private static Dictionary<string, string> LoadEmbeddedStrings(string lang)
     {
-        var uri = new Uri($"pack://application:,,,/MemStress;component/Strings.{lang}.xaml", UriKind.Absolute);
-        var dict = new ResourceDictionary { Source = uri };
+        string path = Path.Combine(AppContext.BaseDirectory, $"Strings.{lang}.xaml");
+        using var ms = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var doc = System.Xml.Linq.XDocument.Load(ms, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+        var xns = (System.Xml.Linq.XNamespace)"http://schemas.microsoft.com/winfx/2006/xaml";
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var k in dict.Keys)
-            if (k is string ks && dict[k] is string vs) map[ks] = vs;
+        foreach (var el in doc.Root!.Elements())
+        {
+            var k = el.Attribute(xns + "Key");
+            if (k != null) map[k.Value] = el.Value;
+        }
         return map;
     }
 

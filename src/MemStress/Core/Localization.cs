@@ -168,34 +168,21 @@ public static class UiLanguage
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
+            // 读取输出目录里的纯 XML 语言包文件（csproj Content CopyToOutputDirectory 提供），
+            // 纯文本 XML 同步解析，不依赖 pack URI / WebRequest 注册或 BAML 延迟加载。
             string path = Path.Combine(AppContext.BaseDirectory, $"Strings.{lang}.xaml");
-            System.Windows.ResourceDictionary? dict;
-            if (File.Exists(path))
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var doc = System.Xml.Linq.XDocument.Load(fs, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+            var xns = (System.Xml.Linq.XNamespace)"http://schemas.microsoft.com/winfx/2006/xaml";
+            int keyed = 0;
+            foreach (var el in doc.Root!.Elements())
             {
-                // 用 XamlReader 解析而不是手写 XML 正则：值里有 &#10; &#32; 这类实体，
-                // 自己解析容易漏掉转义（实测把「 (manual value)」的前导空格丢了）。
-                using var fs = File.OpenRead(path);
-                dict = (System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Load(fs);
+                var k = el.Attribute(xns + "Key");
+                if (k == null) continue;
+                keyed++;
+                map[k.Value] = el.Value;
             }
-            else
-            {
-                // 生产默认形态下 Strings.*.xaml 是内嵌 Page 资源（编进 MemStress.dll），磁盘上没有独立 xaml。
-                // 用 GetResourceStream + XamlReader.Load 同步完整加载 BAML；不要对 Source 延迟字典边遍历边取值。
-                var uri = new Uri($"pack://application:,,,/MemStress;component/Strings.{lang}.xaml", UriKind.Absolute);
-                var info = System.Windows.Application.GetResourceStream(uri)
-                    ?? throw new InvalidOperationException("Embedded Strings resource stream unavailable");
-                using var s = info.Stream;
-                dict = (System.Windows.ResourceDictionary)System.Windows.Markup.XamlReader.Load(s);
-            }
-
-            // 键列表先物化成数组再索引取值，防止取值过程中延迟项实例化改动字典内部表。
-            var keys = new System.Collections.Generic.List<object>();
-            foreach (var k in dict.Keys) keys.Add(k);
-            foreach (var k in keys)
-            {
-                if (k is string ks && dict[k] is string vs) map[ks] = vs;
-            }
-            if (map.Count != dict.Count || map.Count == 0) map.Clear(); // 残缺视为失败，绝不缓存
+            if (keyed != map.Count || map.Count == 0) map.Clear(); // 完整性不符视为失败，不缓存
         }
         catch { /* 解析失败：返回空表，调用方会显示 !key! 便于发现 */ }
         return map;

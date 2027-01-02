@@ -68,3 +68,7 @@ __pycache__/
 MemStress-*-win-x64.zip
 
 /ui-pref.json
+
+# 编译输出到根目录供无界面宿主读取的语言包副本（源自 src/MemStress/Strings.*.xaml）
+/Strings.zh.xaml
+/Strings.en.xaml

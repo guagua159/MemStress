@@ -68,4 +68,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="MemStress.Tests" />
   </ItemGroup>
+  <!-- 供无 Application 宿主（xUnit / 非窗口宿主）直接按磁盘 XML 解析语言包，避开 pack URI 与 BAML 延迟加载 -->
+  <ItemGroup>
+    <Content Include="Strings.zh.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Strings.en.xaml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
