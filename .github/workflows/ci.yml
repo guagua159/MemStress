@@ -130,6 +130,16 @@ jobs:
         timeout-minutes: 2
         run: .\MemStress.exe --segmenttest
 
+      # 新精确故障注入矩阵（进程内 104 格：全段×全故障样本掩码与位置核对 + 清洁基线零误报 + 间歇精确序列）：
+      # 不受矩阵门控跳过影响，每次 CI 必跑（内部耗时约 0.1 秒）；新旧对拍期间与下方旧 64 格矩阵同轮同二进制验证。
+      - name: 精确故障注入矩阵（--faultmatrix，每次必跑）
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\MemStress.exe --faultmatrix --result-json "$env:RUNNER_TEMP\faultmatrix-result.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # 版本号只在 csproj 里存在一份，README 不再重复写死（原先靠 grep 比对
       # README 的「当前版本 X.Y」，那要求发版时手工同步两处文本，漏一处就红；
       # 而 README 里的 zip 文件名同样写死版本却无人校验，会静默过期）。
