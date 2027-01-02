@@ -111,7 +111,51 @@ public sealed class LocalizationEnglishTests
         }
         finally
         {
-            UiLanguage.Apply(prev);
+            RestoreLanguage(prev);
+        }
+    }
+
+    private static void RestoreLanguage(string lang)
+    {
+        UiLanguage.Apply(lang);
+        // 预热回目标语言缓存，避免后续测试第一次取字符串时触发冷 BAML 加载抖动。
+        _ = UiLanguage.L("Status.Ready");
+    }
+
+    [Fact]
+    public async Task ConcurrentLanguageSwitching_DoesNotMixCachedDictionaryWithLabel()
+    {
+        string prev = UiLanguage.Current;
+        try
+        {
+            // 4 个后台线程在切语言期间高频并发取字符串，验证缓存字典与语言标签绝不串台。
+            using var cts = new CancellationTokenSource();
+            var errors = new System.Collections.Concurrent.ConcurrentBag<string>();
+            var workers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    string s = UiLanguage.L("Status.AllocatedProgress", 64, 256);
+                    if (s.Contains('!'))
+                        errors.Add(s);
+                }
+            })).ToArray();
+            for (int i = 0; i < 8; i++)
+            {
+                UiLanguage.Apply(i % 2 == 0 ? "en" : "zh");
+                Thread.Sleep(15);
+            }
+            cts.Cancel();
+            await Task.WhenAll(workers).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Empty(errors);
+
+            // 切回中文后必须立即返回中文缓存，不能被后台线程留下的英文缓存冒充。
+            UiLanguage.Apply("zh");
+            Assert.Equal("已分配 64 MiB / 256 MiB…", UiLanguage.L("Status.AllocatedProgress", 64, 256));
+        }
+        finally
+        {
+            RestoreLanguage(prev);
         }
     }
 
@@ -162,7 +206,7 @@ public sealed class LocalizationEnglishTests
         }
         finally
         {
-            UiLanguage.Apply(prev);
+            RestoreLanguage(prev);
         }
     }
 }

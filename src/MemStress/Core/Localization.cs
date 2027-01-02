@@ -138,15 +138,24 @@ public static class UiLanguage
     /// </summary>
     private static Dictionary<string, string>? _fileCache;
     private static string _fileCacheLang = "";
+    private static readonly object _fileCacheLock = new();
 
     private static string? FromFile(string key)
     {
-        if (_fileCache == null || _fileCacheLang != _lang)
+        string lang = _lang;
+        lock (_fileCacheLock)
         {
-            _fileCache = LoadStringsFile(_lang);
-            _fileCacheLang = _lang;
+            if (_fileCache == null || _fileCacheLang != lang)
+            {
+                var loaded = LoadStringsFile(lang);
+                // 解析失败返回空表时不污染缓存，留给下次调用重试；
+                // 锁内一次性提交 (字典, 语言) 对，杜绝慢加载期间另一线程改 _lang 造成字典与标签错配。
+                if (loaded.Count == 0) return null;
+                _fileCache = loaded;
+                _fileCacheLang = lang;
+            }
+            return _fileCache.TryGetValue(key, out var s) ? s : null;
         }
-        return _fileCache.TryGetValue(key, out var s) ? s : null;
     }
 
     private static Dictionary<string, string> LoadStringsFile(string lang)
