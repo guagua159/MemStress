@@ -329,18 +329,19 @@ public sealed class EngineCorePatternKernelTests
     }
 
     [Fact]
-    public async Task NextStart_ManualStopMidFirstPass_TerminatesPromptlyWithoutLeak()
+    public void NextStart_ManualStopMidFirstPass_TerminatesPromptlyWithoutLeak()
     {
+        // 用 Retention 制造确定的长窗口：首轮写完进入静置驻留（Settle 用 ct.WaitHandle 等待，取消即醒）时
+        // _workersWithFullPass 尚不递增且 worker 确实活着，「首轮未完成」窗口持续整个静置期（秒级以上）。
+        // 注意 DurationSeconds 必须大于 RetentionSeconds，否则预算闸 ShouldStartRetentionDwell 会提前跳过静置。
+        // 普通 3 模式首轮实测在负载下约 70ms 即跑完，主线程稍被晚调度就会错过窗口误判（云端连挂两次已证实）。
         var opt = new TestOptions
         {
-            FixedMiB = 1024, ChunkMiB = 64, Threads = 4, DurationSeconds = 60,
-            Profile = StressProfile.Quick
+            FixedMiB = 1024, ChunkMiB = 64, Threads = 4, DurationSeconds = 600,
+            OnlyPattern = "Retention", RetentionSeconds = EngineCore.RetentionMinSeconds
         };
         using var core = new EngineCore(opt);
         core.Start();
-        // 不用固定 Task.Delay(10) 赌首轮没跑完：高负载共享 runner 上定时器可能实际过去数秒，
-        // worker 早已跑完首轮导致误判。改为直接轮询「已领块但尚未完成首轮的 worker 数 == 线程数」，
-        // 所有 worker 同时处于首轮未完成的确定性时刻立即发停。
         bool allInFirstPass = SpinWait.SpinUntil(
             () => core.WorkersWithoutFullPass == opt.Threads, TimeSpan.FromSeconds(15));
         Assert.True(allInFirstPass, $"15 秒内未等到全部 worker 处于首轮未完成状态（当前 withoutFull={core.WorkersWithoutFullPass}）");

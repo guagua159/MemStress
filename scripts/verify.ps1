@@ -11,7 +11,7 @@
 #   3. 跳过≠通过：跳过矩阵时显式打一行，不让人误以为跑过了。
 # 不迁移的：并行拆 job——那是跨 runner 的做法，同机并行已证实让吞吐数字失真。
 #
-# 用法：pwsh -NoProfile -File scripts/verify.ps1 [-Full] [-NoMatrix] [-NoBuild]
+# 用法：pwsh -NoProfile -File scripts/verify.ps1 [-Full] [-NoMatrix] [-NoBuild] [-BaseSha <sha> -HeadSha <sha>]
 #   -Full     无视门控，强制跑矩阵（对应 CI 的 workflow_dispatch + force_matrix）
 #   -NoMatrix 跳过矩阵（只跑 14 项：12 条 CLI 自检 + dotnet test + BOM 守卫）
 #   -NoBuild  跳过构建（刚 build 过时用）
@@ -19,7 +19,9 @@
 param(
   [switch]$Full,
   [switch]$NoMatrix,
-  [switch]$NoBuild
+  [switch]$NoBuild,
+  [string]$BaseSha = '',
+  [string]$HeadSha = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -130,6 +132,16 @@ if ($NoMatrix) {
   }
   Push-Location $root
   try {
+    if ($BaseSha -and $HeadSha) {
+      # pre-push 传入的真实推送区间：与云端 CI 的 BASE..HEAD 口径完全一致（不再退化成看工作树/HEAD~1）。
+      # diff 失败时保持 $changed 为空，下面走「无法判断范围，保守全跑」的 fail-closed 分支。
+      $diffOut = @(git -c core.quotePath=false diff --name-only $BaseSha $HeadSha 2>$null)
+      if ($LASTEXITCODE -eq 0) {
+        $changed = @($diffOut | Where-Object { $_ })
+      } else {
+        $changed = @()
+      }
+    } else {
     $porcelain = @(git -c core.quotePath=false status --porcelain | ForEach-Object {
       $line = $_.ToString()
       if ($line.Length -gt 3) {
@@ -142,6 +154,7 @@ if ($NoMatrix) {
     $changed = @($porcelain + $untracked | Where-Object { $_ -and -not $_.StartsWith('tmp/') -and -not $_.StartsWith('logs/') } | Sort-Object -Unique)
     # 工作树干净时看最近一次提交，刚 commit 完还没 push 的场景也能覆盖
     if (-not $changed) { $changed = @(git -c core.quotePath=false diff --name-only HEAD~1 HEAD 2>$null) }
+    }
   } finally { Pop-Location }
   $hits = @($changed | Where-Object { $_ -match $sensitive })
   if ($hits.Count -gt 0) {
@@ -167,6 +180,12 @@ if ($runMatrix) {
 } else {
   Write-Output ('     矩阵门控：跳过 —— ' + $reason)
   Write-Output '     跳过不等于通过：检测力在本改动上未经校验。要校验用 -Full。'
+}
+
+# ---------- 4. 发行包 5 文件中英文隔离冒烟（与云端新版 CI 最后一步一致；放在矩阵后避免覆盖被测 exe） ----------
+Step '发行包 5 文件 zip 中英文冒烟' {
+  $o = & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'release-smoke.ps1') 2>&1 | Out-String
+  [pscustomobject]@{ Code = $LASTEXITCODE; Text = $o }
 }
 
 # ---------- 汇总 ----------

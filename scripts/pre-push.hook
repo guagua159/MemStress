@@ -1,9 +1,22 @@
 #!/bin/sh
-# pre-push：推送前跑一遍本地自检，红的 CI 在本地就拦住。
-# 安装：cp scripts/pre-push.hook .git/hooks/pre-push && chmod +x .git/hooks/pre-push（见 MAINTENANCE.md）
-# 
-# 用 -Full：推上去的东西 CI 会全跑矩阵，本地也该全跑，不看工作树门控
-# （push 时工作树通常是干净的，门控会退化成「看最近一次提交」，不如直接全跑）。
-# 
-# 想跳过：git push --no-verify。CI 还是会跑，只是把红灯从本地挪到了 Actions 页。
-exec pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -Full
+# pre-push：本地推送前按新版 CI 的门控规则自检（替换旧的每次 -Full 强跑矩阵做法）。
+# git 推送时通过 stdin 逐行传入：<local ref> <local sha> <remote ref> <remote sha>。
+# 用真实 remote_sha..local_sha 提交区间交给 scripts/verify.ps1，矩阵门控与云端 CI 同一份判据：
+# 改界面/文案/测试等不命中检测力的改动跳过矩阵，核心检测改动照常跑满 64 格。
+# 安装：cp scripts/pre-push.hook .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+base=""
+head_sha=""
+while IFS=' ' read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "$local_sha" ] && continue
+  [ "$local_sha" = "0000000000000000000000000000000000000000" ] && continue
+  head_sha="$local_sha"
+  if [ -z "$base" ] && [ -n "$remote_sha" ] && [ "$remote_sha" != "0000000000000000000000000000000000000000" ]; then
+    base="$remote_sha"
+  fi
+done
+
+if [ -n "$base" ] && [ -n "$head_sha" ]; then
+  exec pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -BaseSha "$base" -HeadSha "$head_sha"
+fi
+# 非 git push 标准输入（例如手动调用）时回退到默认门控逻辑
+exec pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1
