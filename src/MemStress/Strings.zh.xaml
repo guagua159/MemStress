@@ -32,6 +32,7 @@
   <s:String x:Key="Hint.Patterns">勾选想跑的模式。至少要勾选一种才能开始测试。</s:String>
   <s:String x:Key="Pattern.Summary">包含：{0}</s:String>
   <s:String x:Key="Pattern.NoneSelected">（一个模式都没勾，请勾选至少一种）</s:String>
+  <s:String x:Key="Pattern.DescLineFormat">• {0}（{1}）：{2}</s:String>
   
   
 

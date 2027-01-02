@@ -227,4 +227,34 @@ public sealed class LocalizationEnglishTests
             RestoreLanguage(prev);
         }
     }
+    [Fact]
+    public void PatternCardLine_ShowsModeNameOnlyOnce_InBothLanguages()
+    {
+        string prev = UiLanguage.Current;
+        try
+        {
+            UiLanguage.Apply("zh");
+            Assert.Equal("• 移动反转（MovingInversion）：走到哪先校验该位置再写补码，正反各一趟，压数据总线与写缓冲",
+                MemStress.MainWindow.FormatPatternLine(PatternKind.MovingInversion));
+
+            UiLanguage.Apply("en");
+            string enLine = MemStress.MainWindow.FormatPatternLine(PatternKind.MovingInversion);
+            Assert.Equal("• Moving inversion (MovingInversion): verify then invert at each step, one forward and one backward pass; stresses the data bus and write buffers.", enLine);
+            Assert.False(CjkRegex.IsMatch(enLine), "英文说明行仍含中文：" + enLine);
+
+            foreach (PatternKind k in Enum.GetValues<PatternKind>())
+            {
+                UiLanguage.Apply("zh");
+                string z = MemStress.MainWindow.FormatPatternLine(k);
+                string sn = Patterns.ShortName(k);
+                int count = 0, idx = 0;
+                while ((idx = z.IndexOf(sn, idx, StringComparison.Ordinal)) >= 0) { count++; idx += sn.Length; }
+                Assert.Equal(1, count);
+            }
+        }
+        finally
+        {
+            RestoreLanguage(prev);
+        }
+    }
 }

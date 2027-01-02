@@ -690,15 +690,27 @@ private bool _finalWheaMonitoringGap;
         foreach (var p in selected)
         {
             if (!Patterns.TryParse(p, out var k)) continue;
-            sb.AppendLine($"• {Patterns.ShortName(k)}（{Patterns.Name(k)}）");
-            sb.AppendLine($"  {Patterns.Description(k)}");
+            sb.AppendLine(FormatPatternLine(k));
         }
-        PatternText.Text = sb.ToString();
+        PatternText.Text = sb.ToString().TrimEnd();
 
         // 摘要：非自定义档时勾选区是折叠的，这里用一行告诉用户跑的是哪几种。
         var names = new List<string>();
         foreach (var p in selected)
             if (Patterns.TryParse(p, out var k)) names.Add(Patterns.ShortName(k));
         PatternSummary.Text = UiLanguage.L("Pattern.Summary", string.Join("、", names));
+    }
+
+    /// <summary>
+    /// 说明卡片单条格式：每个模式一行 bullet，去掉 Description 自带的「模式名：」前缀，
+    /// 避免标题行已有名字、正文又重复一遍。Patterns.Description 本身保留原样（别处报告仍在用）。
+    /// </summary>
+    internal static string FormatPatternLine(PatternKind k)
+    {
+        string desc = Patterns.Description(k);
+        int colon = desc.IndexOf('：');
+        if (colon < 0) colon = desc.IndexOf(':');
+        string body = colon >= 0 ? desc[(colon + 1)..].TrimStart() : desc;
+        return UiLanguage.L("Pattern.DescLineFormat", Patterns.ShortName(k), Patterns.Name(k), body);
     }
 }

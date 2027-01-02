@@ -35,6 +35,7 @@
   <s:String x:Key="Hint.Patterns">Tick the patterns you want. At least one must be ticked to start a test.</s:String>
   <s:String x:Key="Pattern.Summary">Includes: {0}</s:String>
   <s:String x:Key="Pattern.NoneSelected">(No pattern ticked — please tick at least one)</s:String>
+  <s:String x:Key="Pattern.DescLineFormat">• {0} ({1}): {2}</s:String>
   
   
 
