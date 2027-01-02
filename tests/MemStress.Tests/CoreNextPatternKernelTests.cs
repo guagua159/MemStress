@@ -12,9 +12,9 @@ using Xunit;
 namespace MemStress.Tests;
 
 /// <summary>
-/// 阶段 3 新内核热路径测试：纯提取等价性（逐字节对比旧内核终态）、96 格分段故障检出矩阵、
+/// 阶段 3 新内核热路径测试：纯提取等价性（逐字节对比门面内核与直接 Next 内核终态）、96 格分段故障检出矩阵、
 /// 哨兵页越界守卫、WalkSet 首次读定位、热路径零堆分配，以及 Next Start/WorkerLoop/Stop 端到端闭环。
-/// 生产 StressEngine 门面本阶段未切换，本文件全部直接驱动 Next.EngineCore。
+/// 阶段 4 起生产 StressEngine 门面亦委托 Next.EngineCore，本文件同时覆盖门面入口与直接驱动 EngineCore 两条路径。
 /// </summary>
 public sealed class CoreNextPatternKernelTests
 {
