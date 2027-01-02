@@ -13,7 +13,54 @@ public static partial class SelfTest
     /// <summary>测试专用日志根目录覆盖；默认 null 时与原先完全一致（AppPaths.LogsRoot）。</summary>
     internal static string? LogRootOverrideForTests;
 
+    private sealed class ResultJsonCapture
+    {
+        public string Outcome { get; set; } = "未跑到汇总";
+        public long Errors { get; set; }
+        public long IntermittentApplied { get; set; }
+        public long IntermittentSkipped { get; set; }
+        public bool WorkerFaulted { get; set; }
+    }
+
     public static int Run(string[] args)
+    {
+        string resultJson = GetString(args, "--result-json", "");
+        var cap = new ResultJsonCapture();
+        int code = RunInner(args, cap);
+        return resultJson.Length == 0 ? code : WriteResultJson(resultJson, code, cap);
+    }
+
+    private static int WriteResultJson(string path, int exitCode, ResultJsonCapture r)
+    {
+        try
+        {
+            string full = Path.GetFullPath(path);
+            string? dir = Path.GetDirectoryName(full);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var payload = new
+            {
+                exitCode = exitCode,
+                passed = exitCode == 0,
+                errors = r.Errors,
+                intermittentApplied = r.IntermittentApplied,
+                intermittentSkipped = r.IntermittentSkipped,
+                workerFaulted = r.WorkerFaulted,
+                outcome = r.Outcome
+            };
+            string tmp = full + ".tmp";
+            File.WriteAllText(tmp, System.Text.Json.JsonSerializer.Serialize(payload,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), new System.Text.UTF8Encoding(false));
+            File.Move(tmp, full, overwrite: true);
+            return exitCode;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[selftest] 结果 JSON 写入失败：{ex.Message}");
+            return exitCode == 0 ? 2 : exitCode;
+        }
+    }
+
+    private static int RunInner(string[] args, ResultJsonCapture cap)
     {
         // 自检的控制台输出固定中文（面向 CI 日志与开发者，grep 断言依赖它），
         // 但 report.md 是给用户看的，应当跟随界面语言。这里只初始化语言，
@@ -223,6 +270,8 @@ public static partial class SelfTest
         else if (!opt.InjectError && whea.MonitoringGap) outcome = "监控出现间断";
         else outcome = "正常完成";
 
+        cap.Outcome = outcome; cap.Errors = errorTotal; cap.WorkerFaulted = workerFaulted;
+        cap.IntermittentApplied = engine.IntermittentApplied; cap.IntermittentSkipped = engine.IntermittentSkipped;
         string stopReason = outcome switch
         {
             "worker 异常" => "worker 异常中止（未跑完）",

@@ -27,7 +27,8 @@ function Invoke-SelfTestSmoke {
 
     $psi = [Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = Join-Path $ExtractDir 'MemStress.exe'
-    $psi.Arguments = '--selftest --seconds 2 --percent 0.04 --chunk 64 --skip-sysinfo'
+    $jsonPath = Join-Path $ExtractDir 'selftest-result.json'
+    $psi.Arguments = '--selftest --seconds 2 --percent 0.04 --chunk 64 --skip-sysinfo --result-json "' + $jsonPath + '"'
     $psi.WorkingDirectory = $ExtractDir
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
@@ -51,6 +52,12 @@ function Invoke-SelfTestSmoke {
         $stderr = $errTask.GetAwaiter().GetResult()
     } finally {
         $p.Dispose()
+    }
+
+    if (-not (Test-Path -LiteralPath $jsonPath)) { throw "[$Lang] 未生成 --result-json 结果文件" }
+    $rj = Get-Content -LiteralPath $jsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($rj.exitCode -ne 0 -or $rj.passed -ne $true -or [int64]$rj.errors -ne 0 -or $rj.workerFaulted -eq $true) {
+        throw "[$Lang] JSON 自检结果不达标：exit=$($rj.exitCode) passed=$($rj.passed) errors=$($rj.errors) workerFaulted=$($rj.workerFaulted)"
     }
 
     if ($code -ne 0 -or -not $stdout.Contains('[selftest] PASS')) {

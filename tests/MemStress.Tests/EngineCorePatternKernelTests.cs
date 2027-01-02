@@ -224,10 +224,11 @@ public sealed class EngineCorePatternKernelTests
 
     // ---------- 6. Next Start / WorkerLoop / Stop 端到端闭环 ----------
 
-    private static async Task<EngineCore> RunNextUntilDoneAsync(TestOptions opt, double timeoutSec, TimeSpan? settle = null)
+    private static async Task<EngineCore> RunNextUntilDoneAsync(TestOptions opt, double timeoutSec, TimeSpan? settle = null, IEngineClock? clock = null)
     {
         var core = new EngineCore(opt);
         if (settle.HasValue) core.SettleSleepForTests = settle.Value;
+        if (clock is not null) core.ClockForTests = clock;
         var sw = Stopwatch.StartNew();
         core.Start();
         while (core.IsRunning && sw.Elapsed.TotalSeconds < timeoutSec)
@@ -245,7 +246,8 @@ public sealed class EngineCorePatternKernelTests
             FixedMiB = 256, ChunkMiB = 64, Threads = 2, DurationSeconds = 8,
             Profile = StressProfile.Quick
         };
-        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 40);
+        // 步进时钟每次读 Elapsed 前进 2s：worker 跑完首轮后在第 4~5 次时钟读取到达 8s 虚拟时长即停（真实耗时毫秒级）。
+        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 40, clock: new StepEngineClock(TimeSpan.FromSeconds(2)));
 
         // worker 自然跑完后、Stop/CompleteRun 前：计时停住、Arena 仍保留供报告读 TotalBytes
         Assert.False(core.IsRunning);
@@ -254,6 +256,7 @@ public sealed class EngineCorePatternKernelTests
         Assert.Null(core.Outcome);
 
         var o = core.Stop();
+        Assert.True(o.Elapsed.TotalSeconds >= 8.0, $"虚拟时钟自然结束时长应 >= 8s，实际 {o.Elapsed.TotalSeconds:F2}s");
         Assert.Equal(RunOutcomeKind.CompletedDuration, o.Kind);
         Assert.Equal(RunPhase.Terminal, core.Phase);
         Assert.False(core.IsRunning);
@@ -277,6 +280,8 @@ public sealed class EngineCorePatternKernelTests
         };
         // 并发 2 线程下故障不得被其它 worker「偷走」落到别的块（审计 B 项回归）。
         using var core = new EngineCore(opt);
+        // 步进 100ms：首轮内只读一次时钟（0.1s 虚拟 < 2s 预算），首轮注入 ByteFlip 完整检出后毫秒级到点。
+        core.ClockForTests = new StepEngineClock(TimeSpan.FromMilliseconds(100));
         var blocksSeen = new List<int>();
         var gate = new object();
         core.ErrorFound += e => { lock (gate) blocksSeen.Add(e.BlockIndex); };
@@ -321,7 +326,8 @@ public sealed class EngineCorePatternKernelTests
             FixedMiB = 128, ChunkMiB = 64, Threads = 1, DurationSeconds = 10,
             OnlyPattern = "MovingInversion", InjectError = true, FaultKind = FaultKind.Intermittent
         };
-        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 40);
+        // 步进 100ms：虚拟 10s 到点只需约百次时钟读取，真实约百轮压测（1s 量级）替代真睡 10s。
+        using var core = await RunNextUntilDoneAsync(opt, timeoutSec: 40, clock: new StepEngineClock(TimeSpan.FromMilliseconds(100)));
         var o = core.Stop();
         Assert.True(core.IntermittentApplied > 0, "间歇注入从未落地");
         Assert.True(core.IntermittentSkipped > 0, "间歇注入从未跳过");

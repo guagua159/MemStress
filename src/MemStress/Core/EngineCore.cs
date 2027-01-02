@@ -16,13 +16,20 @@ internal sealed unsafe partial class EngineCore
     private readonly EngineStateMachine _fsm = new();
     private readonly ErrorLedger _ledger;
     private readonly ArenaOwner _arenaOwner;
-    private readonly Stopwatch _clock = new();
+    private IEngineClock _clock = new StopwatchEngineClock();
 
     private CancellationTokenSource? _cts;
     private int _ctsDisposed;
 
     /// <summary>仅测试与收尾断言用：CTS 是否已在确认全部 worker 退出后释放。</summary>
     internal bool CtsDisposed => Volatile.Read(ref _ctsDisposed) == 1;
+
+    /// <summary>测试专用排程时钟替换（须在 Start 前设置）；生产默认始终为真实 Stopwatch 时钟。</summary>
+    internal IEngineClock ClockForTests
+    {
+        get => _clock;
+        set => _clock = value ?? throw new ArgumentNullException(nameof(value));
+    }
     private IReadOnlyList<IWorkerHandle> _workers = Array.Empty<IWorkerHandle>();
     private readonly TimeSpan _stopJoinBudget;
 

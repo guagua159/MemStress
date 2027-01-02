@@ -76,6 +76,12 @@ public sealed unsafe class StressEngine : IDisposable
         }
     }
 
+    internal IEngineClock ClockForTests
+    {
+        get => _core.ClockForTests;
+        set => _core.ClockForTests = value;
+    }
+
     internal void SetBeatState(Heartbeat.State s) => _core.SetBeatState(s);
 
     public Metrics Snapshot() => _core.Snapshot();

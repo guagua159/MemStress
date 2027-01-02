@@ -39,6 +39,8 @@ public sealed class RetentionScheduleTests
         };
         using var engine = new StressEngine(opt);
         engine.SettleSleepForTests = TimeSpan.FromMilliseconds(60);
+        // 步进 0.5s 虚拟时钟：每轮预算检查读两次时钟约推进 1s，几轮内到达虚拟 4s 时长即停（真实 ~0.3s）。
+        engine.ClockForTests = new StepEngineClock(TimeSpan.FromSeconds(0.5));
 
         RunUntilNaturalStop(engine, timeoutSeconds: 15);
 
@@ -47,8 +49,8 @@ public sealed class RetentionScheduleTests
         Assert.False(engine.StoppedByErrorLimit);
         Assert.False(engine.RetentionCoverageIncomplete, "正常跑完时长却被记成 Retention 静置不足");
         Assert.False(engine.CoverageIncomplete, "正常跑完时长却被记成首轮覆盖不完整");
-        // 用亚秒模拟静置验证「按设定时长自然停而非无限循环」；CI 共享机有 JIT/争用抖动，上界留足裕量。
-        Assert.InRange(engine.ElapsedSeconds, 3.7, 12.0);
+        // 虚拟时钟 Stop 后冻结，断言针对精确虚拟时长，不再受 CI 共享机负载影响。
+        Assert.InRange(engine.ElapsedSeconds, 4.0, 20.0);
         Assert.True(engine.Snapshot().BytesDone > 0, "已完成静置与回读的批次未计入有效覆盖字节");
         Assert.Equal(0, engine.Errors);
     }
@@ -68,6 +70,7 @@ public sealed class RetentionScheduleTests
         };
         using var engine = new StressEngine(opt);
         engine.SettleSleepForTests = TimeSpan.FromMilliseconds(40);
+        engine.ClockForTests = new StepEngineClock(TimeSpan.FromSeconds(0.5));
 
         RunUntilNaturalStop(engine, timeoutSeconds: 30);
 
@@ -75,8 +78,8 @@ public sealed class RetentionScheduleTests
         Assert.False(engine.StoppedByWorkerFault);
         Assert.False(engine.RetentionCoverageIncomplete);
         Assert.False(engine.CoverageIncomplete);
-        // CI 开 coverlet 插桩后首轮混合写读可能显著变慢，给足首轮覆盖预算；语义判据不变。
-        Assert.InRange(engine.ElapsedSeconds, 9.0, 28.0);
+        // 步进虚拟时钟后首轮写读远小于虚拟 10s 预算（首轮必完整覆盖），到点精确停止。
+        Assert.InRange(engine.ElapsedSeconds, 10.0, 30.0);
         Assert.True(engine.Snapshot().BytesDone > 0);
     }
 
@@ -121,6 +124,8 @@ public sealed class RetentionScheduleTests
         };
         using var engine = new StressEngine(opt);
         engine.SettleSleepForTests = TimeSpan.FromMilliseconds(50);
+        // 步进 200ms：第 1 轮预算闸虚拟剩余时间充足，保证写→静置→回读完整跑完 1 轮检出注入错误后再到点停。
+        engine.ClockForTests = new StepEngineClock(TimeSpan.FromMilliseconds(200));
 
         RunUntilNaturalStop(engine, timeoutSeconds: 10);
 

@@ -47,6 +47,7 @@ public static partial class SelfTest
           --stop-on-first-error 检出第一条错误后立即提前结束自检（矩阵默认模式使用）
           --skip-sysinfo        跳过机器信息 WMI/PowerShell 采集（CI/矩阵加速用）
           --report PATH         报告输出路径（默认本次会话目录下的 report.md）
+          --result-json PATH    自检结束时把机器可读结果（exitCode/errors/intermittentApplied/Skipped 等）原子写入该 JSON 文件；不传则不写
 
         退出码约定：
           0  自检通过、帮助已打印，或 --toolscan 正常完成扫描

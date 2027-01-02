@@ -107,6 +107,10 @@ Step 'xUnit 单元测试'            {
   $o = & dotnet test (Join-Path $root 'tests/MemStress.Tests/MemStress.Tests.csproj') --nologo -v q 2>&1 | Out-String
   [pscustomobject]@{ Code = $LASTEXITCODE; Text = $o }
 }
+Step '英文启动偏好单测冒烟'      {
+  $o = & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-en-start.ps1') 2>&1 | Out-String
+  [pscustomobject]@{ Code = $LASTEXITCODE; Text = $o }
+}
 Step 'BOM 守卫 check-bom'        {
   $o = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'check-bom.ps1') 2>&1 | Out-String
   [pscustomobject]@{ Code = $LASTEXITCODE; Text = $o }

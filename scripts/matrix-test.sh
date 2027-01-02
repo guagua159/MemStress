@@ -53,21 +53,27 @@ fail=0
 total=0
 int_total=0
 t0=$(date +%s)
+# 机器可读判据：--result-json 逐格写 JSON，不再 grep 中文输出文案；每格跑前删旧文件防串格。
+RES_JSON=$(mktemp "${TMPDIR:-/tmp}/ms-matrix-result-XXXXXX.json")
+trap 'rm -f "$RES_JSON"' EXIT
 
 for p in $PATTERNS; do
   for f in $FAULTS; do
     total=$((total + 1))
     ts=$(date +%s)
-    out=$("$EXE" --selftest --seconds "$SECONDS_ARG" --percent "$PCT" --chunk 64 \
-            --pattern "$p" --inject-error --inject-fault "$f" --skip-sysinfo \
-            --stop-on-first-error 2>&1)
+    ts=$(date +%s)
+    rm -f "$RES_JSON"
+    out=$("$EXE" --selftest --seconds "$SECONDS_ARG" --percent "$PCT" --chunk 64 --pattern "$p" --inject-error --inject-fault "$f" --skip-sysinfo --stop-on-first-error --result-json "$RES_JSON" 2>&1)
     rc=$?
     cell=$(( $(date +%s) - ts ))
-    # 自检输出形如「内存中 64 条错误」；取不到即为 0
-    n=$(echo "$out" | grep -oE "内存中 [0-9]+" | grep -oE "[0-9]+" | head -1)
-    n=${n:-0}
-    if [ "$rc" -ne 0 ] || [ "$n" -eq 0 ]; then
-      echo "FAIL $p/$f exit=$rc errors=$n"
+    # 从 JSON 读真实计数：进程退出码与 JSON exitCode 必须一致且都为 0，errors > 0。
+    # 解析失败/文件缺失时各字段回退默认值，全部走 FAIL 分支（fail-closed）。
+vals=$(python -c "import json,sys;d=json.load(open(sys.argv[1],encoding='utf-8'));print(d['exitCode'],d['errors'],d['intermittentApplied'],d['intermittentSkipped'])" "$RES_JSON" 2>/dev/null)
+    jrc=1; n=0; applied=0; skipped=0
+    read -r jrc n applied skipped <<< "${vals:-1 0 0 0}"
+    jrc=${jrc:-1}; n=${n:-0}; applied=${applied:-0}; skipped=${skipped:-0}
+    if [ "$rc" -ne 0 ] || [ "$jrc" -ne 0 ] || [ "$rc" -ne "$jrc" ] || [ "$n" -eq 0 ]; then
+      echo "FAIL $p/$f exit=$rc jsonExit=$jrc errors=$n"
       echo "$out" | tail -5
       fail=$((fail + 1))
     else
@@ -80,7 +86,7 @@ done
 # 为什么不按 CSV 行缺行判：SelfTest/引擎对同一 (块, 模式) 最多逐条记录 200 条，超过即截断。
 # 实测 6s 内 Intermittent 真实报错数千条，CSV 却只有 200 行且集中在头几轮，后续轮次全被 200 条上限吞掉，
 # 于是旧判据「找缺行 pass」把「持续不断的故障」误判成「间歇正常」，必然假通过！
-# 新判据：直接读引擎输出的真实计数行「间歇注入 实际 A / 周期跳过 S」（在错误输出段直接打印，不受 CSV 截断影响），
+# 新判据：直接读 --result-json 写出的真实引擎计数 intermittentApplied / intermittentSkipped（不受 CSV 截断影响，也不依赖控制台文案）。
 # 同时要求：① exit=0 且确有检出；② A >= MIN_APPLIED；③ S >= MIN_SKIPPED；
 # ④ 跳过占比 skipPct = S/(A+S) 落在 [MIN_SKIP_PCT, MAX_SKIP_PCT]（默认 [15%, 50%]）窗口内。
 # 不加 --stop-on-first-error，否则第 1 条就停。
@@ -88,26 +94,19 @@ if [ -z "$PATTERN_FILTER" ] || [ "$PATTERN_FILTER" = "MovingInversion" ]; then
   total=$((total + 1))
   int_total=1
   ts=$(date +%s)
-  out=$("$EXE" --selftest --seconds "${MATRIX_INTERMITTENT_SECONDS:-6}" --percent "$PCT" --chunk 64 \
-          --pattern MovingInversion --inject-error --inject-fault Intermittent --skip-sysinfo 2>&1)
+  rm -f "$RES_JSON"
+  out=$("$EXE" --selftest --seconds "${MATRIX_INTERMITTENT_SECONDS:-6}" --percent "$PCT" --chunk 64 --pattern MovingInversion --inject-error --inject-fault Intermittent --skip-sysinfo --result-json "$RES_JSON" 2>&1)
   rc=$?
   cell=$(( $(date +%s) - ts ))
-  n=$(echo "$out" | grep -oE "内存中 [0-9]+" | grep -oE "[0-9]+" | head -1)
-  n=${n:-0}
-  # 取最后一行「间歇注入 实际 A / 周期跳过 S」计数；解析不到一律按 0 处理（fail-closed，绝不默认放行）。
-  pair=$(echo "$out" | grep -oE '间歇注入 实际 [0-9]+ / 周期跳过 [0-9]+' | tail -1)
-  applied=$(echo "$pair" | grep -oE '实际 [0-9]+' | grep -oE '[0-9]+')
-  skipped=$(echo "$pair" | grep -oE '周期跳过 [0-9]+' | grep -oE '[0-9]+')
-  applied=${applied:-0}; skipped=${skipped:-0}
+vals=$(python -c "import json,sys;d=json.load(open(sys.argv[1],encoding='utf-8'));print(d['exitCode'],d['errors'],d['intermittentApplied'],d['intermittentSkipped'])" "$RES_JSON" 2>/dev/null)
+  jrc=1; n=0; applied=0; skipped=0
+  read -r jrc n applied skipped <<< "${vals:-1 0 0 0}"
+  jrc=${jrc:-1}; n=${n:-0}; applied=${applied:-0}; skipped=${skipped:-0}
   denom=$((applied + skipped))
   skip_pct=0
   if [ "$denom" -gt 0 ]; then skip_pct=$((skipped * 100 / denom)); fi
-  if [ "$rc" -ne 0 ] || [ "$n" -eq 0 ] \
-     || [ "$applied" -lt "$INTERMITTENT_MIN_APPLIED" ] \
-     || [ "$skipped" -lt "$INTERMITTENT_MIN_SKIPPED" ] \
-     || [ "$skip_pct" -lt "$INTERMITTENT_MIN_SKIP_PCT" ] \
-     || [ "$skip_pct" -gt "$INTERMITTENT_MAX_SKIP_PCT" ]; then
-    echo "FAIL Intermittent/gap exit=$rc errors=$n applied=$applied skipped=$skipped skipPct=${skip_pct}%（要求 applied>=$INTERMITTENT_MIN_APPLIED、skipped>=$INTERMITTENT_MIN_SKIPPED、skipPct 在 ${INTERMITTENT_MIN_SKIP_PCT}~${INTERMITTENT_MAX_SKIP_PCT}%）"
+  if [ "$rc" -ne 0 ] || [ "$jrc" -ne 0 ] || [ "$rc" -ne "$jrc" ] || [ "$n" -eq 0 ] || [ "$applied" -lt "$INTERMITTENT_MIN_APPLIED" ] || [ "$skipped" -lt "$INTERMITTENT_MIN_SKIPPED" ] || [ "$skip_pct" -lt "$INTERMITTENT_MIN_SKIP_PCT" ] || [ "$skip_pct" -gt "$INTERMITTENT_MAX_SKIP_PCT" ]; then
+    echo "FAIL Intermittent/gap exit=$rc jsonExit=$jrc errors=$n applied=$applied skipped=$skipped skipPct=${skip_pct}%（要求 applied>=$INTERMITTENT_MIN_APPLIED、skipped>=$INTERMITTENT_MIN_SKIPPED、skipPct 在 ${INTERMITTENT_MIN_SKIP_PCT}~${INTERMITTENT_MAX_SKIP_PCT}%）"
     echo "$out" | tail -8
     fail=$((fail + 1))
   else

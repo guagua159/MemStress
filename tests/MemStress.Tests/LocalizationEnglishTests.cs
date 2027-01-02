@@ -11,8 +11,30 @@ namespace MemStress.Tests;
 /// 英文模式漏翻回归测试：英文语言包不得残留汉字，英文模式生成的完整 report.md 不得夹带中文；
 /// 同时锁定中文语言包下所有复用旧文案与原文逐字一致（CLI stdout 与 zh 报告零变化）。
 /// </summary>
+[Collection("MemStressSerial")]
 public sealed class LocalizationEnglishTests
 {
+    [Fact]
+    public void StartupLanguage_FilePreferenceOverridesLocale()
+    {
+        string prefPath = UiLanguage.PreferencePath;
+        string prevLang = UiLanguage.Current;
+        byte[]? backup = File.Exists(prefPath) ? File.ReadAllBytes(prefPath) : null;
+        try
+        {
+            File.WriteAllText(prefPath, "en");
+            Assert.Equal("en", UiLanguage.ResolveStartupLanguage());
+            File.WriteAllText(prefPath, "zh");
+            Assert.Equal("zh", UiLanguage.ResolveStartupLanguage());
+        }
+        finally
+        {
+            if (backup != null) File.WriteAllBytes(prefPath, backup);
+            else if (File.Exists(prefPath)) File.Delete(prefPath);
+            UiLanguage.Apply(prevLang);
+        }
+    }
+
     private static readonly Regex CjkRegex = new("[\\u4e00-\\u9fff]", RegexOptions.Compiled);
 
     private static Dictionary<string, string> LoadEmbeddedStrings(string lang)

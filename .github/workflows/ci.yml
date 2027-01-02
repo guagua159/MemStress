@@ -70,6 +70,13 @@ jobs:
             echo "::notice::仓库里没有 tests/MemStress.Tests，跳过单元测试。"
           fi
 
+      # 英文启动偏好冒烟：临时写 ui-lang.txt=en 跑语言测试（脚本 finally 恢复原偏好文件），
+      # 与英文系统环境互为补充；共享 scripts/check-en-start.ps1，本地 pre-push 也跑同一份脚本。
+      - name: 英文启动偏好单测冒烟（ui-lang.txt=en）
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./scripts/check-en-start.ps1
+
       # BOM 守卫：含非 ASCII 的 .ps1/.manifest 必须带 UTF-8 BOM（PowerShell 5.1 / SxS 按代码页读）。
       # 本地 pre-commit 钩子会自动修；这里是兜底，抓 --no-verify 绕过钩子的提交。
       # 这一步用 pwsh（7.x，默认 UTF-8）而不是 powershell（5.1）——脚本自己带 BOM 两者都能跑，
