@@ -372,6 +372,7 @@ public sealed class SerialSelfTestBlackBoxTests
         var outWriter = new StringWriter();
         var oldOut = Console.Out;
         string? prevOverride = SelfTest.LogRootOverrideForTests;
+        string prevLang = MemStress.Core.UiLanguage.Current;
         try
         {
             var baseTime = DateTime.Now;
@@ -402,6 +403,8 @@ public sealed class SerialSelfTestBlackBoxTests
         {
             Console.SetOut(oldOut);
             SelfTest.LogRootOverrideForTests = prevOverride;
+            // SelfTest.Run 内部会按启动语言调 UiLanguage.Apply；进程内调用完必须还原，避免英文 CI 上污染全局语言。
+            MemStress.Core.UiLanguage.Apply(prevLang);
         }
     }
 }
