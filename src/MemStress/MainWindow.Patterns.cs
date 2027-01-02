@@ -50,8 +50,10 @@ public partial class MainWindow
     private void InitPatternList()
     {
         var items = new ObservableCollection<PatternItem>();
-        foreach (PatternKind k in Enum.GetValues<PatternKind>())
+        // 顺序与报告、说明卡片、执行顺序一致按 TestOptions.AllPatterns（Retention 固定排最后独立位）。
+        foreach (string name in TestOptions.AllPatterns)
         {
+            PatternKind k = Patterns.Parse(name);
             // 勾选框只显示短名，完整说明留给下方的「测试模式说明」区。
             // 文案不固化在构造时——见 PatternItem.Title 的说明（切语言要跟着变）。
             items.Add(new PatternItem(Patterns.Name(k)));
@@ -76,7 +78,7 @@ public partial class MainWindow
 
     /// <summary>
     /// 按档位设置勾选组合。
-    /// 「快速」3 种、「彻底」全部 8 种、「自定义」保持当前勾选不变。
+    /// 「快速」3 种、「彻底」全部 9 种、「自定义」保持当前勾选不变。
     /// </summary>
     private void ApplyProfilePatterns(StressProfile profile)
     {
@@ -332,7 +334,7 @@ public partial class MainWindow
 
     /// <summary>
     /// 当前勾选组合对应哪个档位。完全匹配某个预设就返回那个；否则是「自定义」。
-    /// 「彻底」匹配全部 8 种——注意自定义也可能正好勾满 8 种，那它与「彻底」无差别，
+    /// 「彻底」匹配全部 9 种——注意自定义也可能正好勾满 9 种，那它与「彻底」无差别，
     /// 显示「彻底」更准确。
     /// </summary>
     private StressProfile MatchProfile()

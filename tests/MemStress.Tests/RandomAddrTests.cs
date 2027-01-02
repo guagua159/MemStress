@@ -6,6 +6,19 @@ namespace MemStress.Tests;
 public sealed unsafe class RandomAddrTests
 {
     [Fact]
+    public void AllPatterns_PutsRandomAddrAfterRandomFill_RetentionLast_AllNineOnce()
+    {
+        var all = TestOptions.AllPatterns;
+        Assert.Equal(9, all.Length);
+        Assert.Equal(9, all.Distinct().Count());
+        Assert.Equal(1, Array.IndexOf(all, "RandomAddr") - Array.IndexOf(all, "RandomFill")); // 紧跟随机填充
+        Assert.Equal("Retention", all[^1]); // Retention 固定排最后独立位
+        // GUI 勾选列表按 AllPatterns 生成时必须正好覆盖全部枚举模式一个不漏
+        Assert.Equal(Enum.GetValues<PatternKind>().Select(Patterns.Name).OrderBy(x => x).ToArray(),
+                     all.OrderBy(x => x).ToArray());
+    }
+
+    [Fact]
     public void Permutation_IsBijectiveDeterministicAndNonSequential()
     {
         const int n = 8192;
